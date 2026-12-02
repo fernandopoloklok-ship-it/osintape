@@ -3,12 +3,12 @@ import type { ComponentType, ReactNode } from "react";
 import {
   Search, Bot, Cpu, Eye, Radar, Mail, Globe, MapPin, UserSearch, Split, Bitcoin,
   Network, History, Bell, Megaphone, CircleHelp, Home, ChevronRight,
-  ChevronDown, Terminal, Trash2, Menu, Link2,
+  ChevronDown, Menu, Link2,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { useStore } from "../../lib/store";
 import { timeAgo } from "../../lib/engine";
-import { Dot, Modal, Tag, Wordmark, DiscordGlyph, RobloxGlyph, TikTokGlyph, RedditGlyph, GithubGlyph, useAutoScroll } from "../ui";
+import { Dot, Modal, Tag, Wordmark, DiscordGlyph, RobloxGlyph, TikTokGlyph, RedditGlyph, GithubGlyph } from "../ui";
 
 /* ============================= nav registry ============================= */
 
@@ -51,7 +51,7 @@ export const NAV: NavSection[] = [
     ],
   },
   {
-    title: "Activity",
+    title: "Records",
     items: [{ id: "history", label: "History", icon: History }],
   },
 ];
@@ -273,57 +273,6 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
       )}
 
     </div>
-  );
-}
-
-/* ============================= activity rail ============================= */
-
-const KIND_TONE: Record<string, string> = {
-  cmd: "text-ink-100", ok: "text-signal", warn: "text-amberish", err: "text-danger", info: "text-ink-400",
-};
-
-export function ActivityRail({ onClose }: { onClose?: () => void }) {
-  const { activity, clearActivity, sessionLookups } = useStore();
-  const scrollRef = useAutoScroll(activity.length);
-
-  return (
-    <aside className="h-full w-[280px] shrink-0 border-l border-ink-800 bg-ink-900/70 backdrop-blur-md flex flex-col">
-      <div className="h-11 shrink-0 flex items-center gap-2 px-4 border-b border-ink-800">
-        <Terminal size={12} className="text-ink-400" />
-        <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-400">activity</span>
-        <div className="flex-1" />
-        {activity.length > 0 && (
-          <button onClick={clearActivity} className="focusable text-ink-500 hover:text-ink-200 cursor-pointer" title="Clear feed">
-            <Trash2 size={12} />
-          </button>
-        )}
-        {onClose && (
-          <button onClick={onClose} className="focusable text-ink-500 hover:text-ink-200 cursor-pointer xl:hidden font-mono text-[11px]">✕</button>
-        )}
-      </div>
-
-      <div ref={scrollRef} className="flex-1 overflow-y-auto px-3 py-3 font-mono text-[10.5px] leading-[1.7]">
-        {activity.length === 0 ? (
-          <div className="h-full flex flex-col items-center justify-center text-center">
-            <div className="font-mono text-[22px] text-ink-600 mb-2 caret">&gt;_</div>
-            <div className="text-[11px] text-ink-500">Waiting for activity</div>
-          </div>
-        ) : (
-          activity.map((e) => (
-            <div key={e.id} className="flex gap-2 anim-fade">
-              <span className="text-ink-600 shrink-0">{new Date(e.ts).toTimeString().slice(0, 8)}</span>
-              <span className={cn("break-words min-w-0", KIND_TONE[e.kind])}>
-                {e.kind === "cmd" ? "» " : ""}{e.text}
-              </span>
-            </div>
-          ))
-        )}
-      </div>
-
-      <div className="shrink-0 border-t border-ink-800 px-4 py-2.5 flex items-center justify-between font-mono text-[9.5px] text-ink-500">
-        <span>session · {sessionLookups} lookups</span>
-      </div>
-    </aside>
   );
 }
 

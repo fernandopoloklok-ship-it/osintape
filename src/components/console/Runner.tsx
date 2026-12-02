@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp } from "lucide-react";
 import type { ModuleResult, SelType } from "../../lib/engine";
-import { detectType, normalize, planModules, runLookup } from "../../lib/engine";
+import { detectType, extractDiscordId, inviteCode, normalize, planModules, runLookup } from "../../lib/engine";
 import { useStore } from "../../lib/store";
 import { ModuleCard, PendingCard, ResultsHeader } from "./Results";
 import { cn } from "../../utils/cn";
@@ -28,9 +28,19 @@ export default function Runner({ type, placeholder, examples, only, label }: {
     return () => { mounted.current = false; cancelRef.current = true; };
   }, []);
 
+  const invalidHint =
+    !q.trim() ? null
+    : type === "discord" && !extractDiscordId(q)
+      ? "not a valid Discord ID — use 17–19 digits, <@mention>, or a profile link"
+      : type === "invite" && !inviteCode(q)
+        ? "not a valid Discord invite — use discord.gg/code or a bare code"
+        : null;
+
   const run = useCallback(async (raw: string) => {
     const query = raw.trim();
     if (!query || running) return;
+    if (type === "discord" && !extractDiscordId(query)) return;
+    if (type === "invite" && !inviteCode(query)) return;
     cancelRef.current = false;
     const t = type === "auto" ? detectType(query) : (type as Exclude<SelType, "auto">);
     const nq = normalize(query, t);
@@ -67,7 +77,7 @@ export default function Runner({ type, placeholder, examples, only, label }: {
         />
         <button
           onClick={() => (running ? (cancelRef.current = true) : run(q))}
-          disabled={!q.trim() && !running}
+          disabled={(!q.trim() && !running) || !!invalidHint}
           className={cn(
             "focusable size-8 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-30",
             running ? "bg-ink-600 text-ink-100" : "bg-ink-100 text-ink-950 hover:bg-blood hover:text-ink-100",
@@ -76,6 +86,10 @@ export default function Runner({ type, placeholder, examples, only, label }: {
           {running ? <span className="block size-2 bg-ink-100 rounded-[4px]" /> : <ArrowUp size={14} strokeWidth={2.5} />}
         </button>
       </div>
+
+      {invalidHint && (
+        <div className="mt-2 font-mono text-[10.5px] text-blood tracking-wide">⚠ {invalidHint}</div>
+      )}
 
       {examples && !meta && (
         <div className="flex flex-wrap items-center gap-1.5 mt-3">

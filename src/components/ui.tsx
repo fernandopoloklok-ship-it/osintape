@@ -262,10 +262,10 @@ export function GithubGlyph({ size = 14, className }: { size?: number; className
 export function Wordmark({ className, compact }: { className?: string; compact?: boolean }) {
   return (
     <div className={cn("flex items-center gap-2.5 select-none", className)}>
-      <img src={jesterUrl} alt="proxy.rape" className="size-7 rounded-lg border border-ink-700" draggable={false} />
+      <img src={jesterUrl} alt="proxy.dox" className="size-7 rounded-lg border border-ink-700" draggable={false} />
       {!compact && (
         <span className="font-disp font-semibold tracking-tight text-[15px] text-ink-100">
-          proxy<span className="text-blood">.rape</span>
+          proxy<span className="text-blood">.dox</span>
         </span>
       )}
     </div>

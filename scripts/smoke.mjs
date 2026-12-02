@@ -22,12 +22,15 @@ const dom = new JSDOM(html, {
 const { window } = dom;
 const { document } = window;
 // in-memory capture vault mock (real stores unreachable from sandbox) + fast-fail elsewhere
-const vaultDB = {}; let vaultSeq = 1;
+const vaultDB = {}; let vaultSeq = 1; let vaultDown = false;
 function vresp(status, data){ return { ok: status < 400, status, json: async () => data, text: async () => JSON.stringify(data), headers: { get: () => null } }; }
 window.fetch = (url, opts = {}) => {
   const u = String(url); const m = (opts.method || "GET").toUpperCase();
   if (u.startsWith("https://json.extendsclass.com/bin")) {
-    if (m === "POST") { const id = "bin" + (vaultSeq++); vaultDB[id] = JSON.parse(opts.body || "{}"); return Promise.resolve(vresp(200, { id })); }
+    if (m === "POST") {
+      if (vaultDown) return Promise.reject(new Error("vault down"));
+      const id = "bin" + (vaultSeq++); vaultDB[id] = JSON.parse(opts.body || "{}"); return Promise.resolve(vresp(200, { id }));
+    }
     const id = u.split("/bin")[1].replace(/^\//, "");
     if (m === "PUT") { vaultDB[id] = JSON.parse(opts.body || "{}"); return Promise.resolve(vresp(200, {})); }
     return Promise.resolve(vresp(200, vaultDB[id] ?? { captures: [] }));
@@ -72,7 +75,8 @@ const clickMain = (label) => clickText("main button", label);
 await sleep(1200);
 
 // ---- landing ----
-has("proxy.rape") ? ok("proxy.rape wordmark") : fail("proxy.rape wordmark missing");
+has("proxy.dox") ? ok("proxy.dox wordmark") : fail("proxy.dox wordmark missing");
+if (has("proxy.rape")) fail("old proxy.rape brand remnants present"); else ok("old brand fully renamed");
 if (has("fuck") || has("fed.gov") || has("extort")) fail("old brand remnants present"); else ok("old brands fully removed");
 has("Investigate") ? ok("Investigate CTA present") : fail("Investigate CTA missing");
 if (has("passive intelligence")) fail("kicker still present"); else ok("kicker removed");
@@ -93,7 +97,8 @@ document.querySelector(".scanlines") ? fail("scanlines still present") : ok("no 
 clickText("button", "Investigate");
 await sleep(1400);
 has("What would you like to investigate?") ? ok("console search hero") : fail("console hero missing");
-has("Waiting for activity") ? ok("activity rail idle") : fail("activity rail idle missing");
+has("Waiting for activity") ? fail("activity rail still present") : ok("activity rail removed");
+document.querySelector('button[title="Activity feed"]') ? fail("rail toggle still present") : ok("rail toggle removed");
 if (has("New changelog released") || has("New update")) fail("update UI still present"); else ok("update UI removed");
 if (has("Join Discord")) fail("Join Discord still present"); else ok("Join Discord removed");
 has("Intelligence") && has("Platforms") && has("Tools") ? ok("sidebar sections") : fail("sidebar sections missing");
@@ -192,6 +197,23 @@ if (dcInput) {
   (has("GitHub") && has("Steam") && has("Spotify")) ? ok("connected platforms rendered with pivots") : fail("connected platforms missing");
   if (has("Server sightings") || has("Server trace") || has("Live presence") || has("Server tag")) fail("vibecoded server filler still present"); else ok("server filler removed");
   if (has("japi") || has("roproxy")) fail("api names leaked into results"); else ok("no api names in results");
+
+  // ---- invalid discord id: inline validation blocks the run ----
+  const setter2 = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+  setter2.call(dcInput, "0");
+  dcInput.dispatchEvent(new window.Event("input", { bubbles: true }));
+  await sleep(150);
+  has("not a valid Discord ID") ? ok("invalid id inline hint shown") : fail("invalid id inline hint missing");
+  dcInput.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await sleep(400);
+  has("not a valid Discord snowflake") ? fail("invalid id run was not blocked") : ok("invalid id run blocked");
+  has("created (UTC)") ? ok("previous valid results kept after blocked run") : fail("results lost after blocked run");
+
+  // ---- mention paste resolves to the same id ----
+  setter2.call(dcInput, "<@175928847299117063>");
+  dcInput.dispatchEvent(new window.Event("input", { bubbles: true }));
+  await sleep(150);
+  has("not a valid Discord ID") ? fail("mention treated as invalid") : ok("mention accepted as valid id");
 } else fail("discord input missing");
 
 // ---- history replay ----
@@ -273,6 +295,21 @@ clickMain("Test on myself");
 await sleep(1000);
 has("results · 1") ? ok("click capture landed in live results") : fail("capture not in results");
 
+// ---- grabify local mode: vault unreachable → campaign still arms + generates ----
+vaultDown = true;
+clickMain("Disarm");
+await sleep(200);
+clickMain("Arm campaign");
+await sleep(700);
+has("local mode") ? ok("vault-down falls back to local mode") : fail("local mode note missing");
+[...document.querySelectorAll("main button")].some(b => /Connect vault/.test(b.textContent || "")) ? ok("vault retry offered in local mode") : fail("connect vault button missing");
+clickMain("Batch of 5");
+await sleep(250);
+has("decoy links · 5") ? ok("local mode generates links") : fail("local mode link generation blocked");
+clickMain("Test on myself");
+await sleep(1000);
+has("results · 2") ? ok("local mode captures land in results") : fail("local mode capture missing");
+
 // ---- tiktok relay fallback ----
 clickNav("TikTok");
 await sleep(200);
@@ -291,6 +328,16 @@ if (ttInput) {
 clickNav("History");
 await sleep(250);
 has("ghost04") ? ok("search run recorded in history") : fail("search run not recorded");
+
+// ---- everything persists to localStorage ----
+const persisted = window.localStorage.getItem("proxy_v1") || "";
+persisted.includes("ghost04") ? ok("history persisted to localStorage") : fail("history not saved to localStorage");
+persisted.includes("torvalds") ? ok("seeded history survived persistence") : fail("seeded history lost on save");
+try {
+  const parsed = JSON.parse(persisted);
+  Array.isArray(parsed.notifs) && parsed.notifs.length ? ok("notifications persisted") : fail("notifications not persisted");
+  Array.isArray(parsed.watchlist) && parsed.watchlist.length ? ok("watchlist persisted") : fail("watchlist not persisted");
+} catch { fail("persisted state is not valid JSON"); }
 
 // ---- settings & profile removed ----
 if (has("Settings")) fail("settings nav still present"); else ok("settings removed");
