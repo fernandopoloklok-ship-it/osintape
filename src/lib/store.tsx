@@ -16,12 +16,14 @@ interface Persisted {
   history: LookupRecord[];
   watchlist: WatchItem[];
   opts: EngineOpts;
+  notifs: Notif[];
 }
 
 const KEY = "proxy_v1";
+const HISTORY_CAP = 150;
 const DEFAULTS: Persisted = {
   motion: true,
-  history: [], watchlist: [], opts: DEFAULT_OPTS,
+  history: [], watchlist: [], opts: DEFAULT_OPTS, notifs: [],
 };
 
 const SEED_WATCH: WatchItem[] = [
@@ -61,11 +63,22 @@ const SEED_HISTORY: LookupRecord[] = [
 ];
 
 function load(): Persisted {
+  const fresh: Persisted = { ...DEFAULTS, watchlist: SEED_WATCH, history: SEED_HISTORY, notifs: SEED_NOTIFS };
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return { ...DEFAULTS, watchlist: SEED_WATCH, history: SEED_HISTORY };
-    return { ...DEFAULTS, ...JSON.parse(raw) };
-  } catch { return DEFAULTS; }
+    if (!raw) return fresh;
+    const p = JSON.parse(raw);
+    if (!p || typeof p !== "object") return fresh;
+    return {
+      motion: typeof p.motion === "boolean" ? p.motion : DEFAULTS.motion,
+      history: Array.isArray(p.history)
+        ? p.history.filter((h: any) => h && typeof h.q === "string" && Array.isArray(h.results))
+        : fresh.history,
+      watchlist: Array.isArray(p.watchlist) ? p.watchlist : fresh.watchlist,
+      opts: { ...DEFAULTS.opts, ...(p.opts && typeof p.opts === "object" ? p.opts : {}) },
+      notifs: Array.isArray(p.notifs) ? p.notifs : fresh.notifs,
+    };
+  } catch { return fresh; }
 }
 
 interface Store {
@@ -117,15 +130,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [watchlist, setWatchlist] = useState<WatchItem[]>(init.current.watchlist);
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const [notifs, setNotifs] = useState<Notif[]>(SEED_NOTIFS);
+  const [notifs, setNotifs] = useState<Notif[]>(init.current.notifs);
   const [sessionLookups, setSessionLookups] = useState(0);
   const [searchSeed, setSearchSeed] = useState<string | null>(null);
   const [replay, setReplay] = useState<LookupRecord | null>(null);
 
   useEffect(() => {
-    const p: Persisted = { motion, history: history.slice(0, 60), watchlist, opts };
+    const p: Persisted = { motion, history: history.slice(0, HISTORY_CAP), watchlist, opts, notifs };
     try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* full */ }
-  }, [motion, history, watchlist, opts]);
+  }, [motion, history, watchlist, opts, notifs]);
 
   const pushEvent = useCallback((kind: EvKind, text: string) => {
     setActivity((a) => [...a.slice(-160), { id: uid(), ts: Date.now(), kind, text }]);
@@ -149,12 +162,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     motion, setMotion,
     opts, setOpts,
     history,
-    addHistory: (r) => setHistory((h) => [r, ...h].slice(0, 60)),
+    addHistory: (r) => setHistory((h) => [r, ...h].slice(0, HISTORY_CAP)),
     removeHistory: (id) => {
       setHistory((h) => {
         const item = h.find((x) => x.id === id);
         if (item) {
-          toast(`Deleted "${item.q}"`, "warn", () => setHistory((cur) => [item, ...cur].slice(0, 60)));
+          toast(`Deleted "${item.q}"`, "warn", () => setHistory((cur) => [item, ...cur].slice(0, HISTORY_CAP)));
         }
         return h.filter((x) => x.id !== id);
       });

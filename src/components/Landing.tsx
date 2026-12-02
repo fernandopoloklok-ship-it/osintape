@@ -35,7 +35,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
               className="anim-rise font-disp font-bold lowercase leading-[0.92] tracking-[-0.04em] text-[clamp(2.9rem,8vw,6.75rem)] text-ink-100"
               style={{ animationDelay: "0.3s" }}
             >
-              proxy<span className="text-blood">.rape</span>
+              proxy<span className="text-blood">.dox</span>
             </h1>
 
             <p className="anim-rise mt-4 font-disp font-medium text-[14px] sm:text-[16px] tracking-[0.06em] text-ink-200" style={{ animationDelay: "0.42s" }}>

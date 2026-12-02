@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bot, Play, Plus, RefreshCw, Search as SearchIcon, Trash2, ExternalLink, Fingerprint, Hash, Eye, Radar } from "lucide-react";
 import type { ModuleResult } from "../../lib/engine";
-import { TYPE_LABEL, detectType, dns, normalize, planModules, runLookup, parseUA, identifyHash, snowflakeRows } from "../../lib/engine";
+import { TYPE_LABEL, detectType, dns, normalize, planModules, runLookup, parseUA, identifyHash, snowflakeRows, inviteCode } from "../../lib/engine";
 import { useStore } from "../../lib/store";
 import type { WatchItem } from "../../lib/store";
 import { Btn, CopyBtn, Dot, Empty, KV, Panel, PanelTitle, Seg, Tag, inputCls } from "../ui";
@@ -252,8 +252,9 @@ async function lightCheck(item: WatchItem): Promise<{ status: WatchItem["status"
       return rows ? { status: "hit", note: `created ${rows[0].v.slice(0, 10)} · offline decode` } : { status: "fail", note: "invalid snowflake" };
     }
     if (t === "invite") {
-      const code = item.target.split("/").pop();
-      const res = await fetch(`https://discord.com/api/v10/invites/${code}?with_counts=true`);
+      const code = inviteCode(item.target);
+      if (!code) return { status: "fail", note: "not a valid invite code" };
+      const res = await fetch(`https://discord.com/api/v10/invites/${encodeURIComponent(code)}?with_counts=true`);
       if (res.ok) { const j = await res.json(); return { status: "hit", note: `${j.guild?.name ?? "server"} · ${j.approximate_member_count ?? "?"} members` }; }
       return { status: "clear", note: "invite dead / expired" };
     }
