@@ -1,0 +1,108 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowUp } from "lucide-react";
+import type { ModuleResult, SelType } from "../../lib/engine";
+import { detectType, normalize, planModules, runLookup } from "../../lib/engine";
+import { useStore } from "../../lib/store";
+import { ModuleCard, PendingCard, ResultsHeader } from "./Results";
+import { cn } from "../../utils/cn";
+
+export default function Runner({ type, placeholder, examples, only, label }: {
+  type: SelType;
+  placeholder: string;
+  examples?: string[];
+  only?: string[];
+  label?: string;
+}) {
+  const { opts, pushEvent, addHistory, bumpSession } = useStore();
+  const [q, setQ] = useState("");
+  const [results, setResults] = useState<ModuleResult[]>([]);
+  const [meta, setMeta] = useState<{ q: string; type: string; ms: number } | null>(null);
+  const [running, setRunning] = useState(false);
+  const [planNames, setPlanNames] = useState<string[]>([]);
+  const cancelRef = useRef(false);
+  const mounted = useRef(true);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; cancelRef.current = true; };
+  }, []);
+
+  const run = useCallback(async (raw: string) => {
+    const query = raw.trim();
+    if (!query || running) return;
+    cancelRef.current = false;
+    const t = type === "auto" ? detectType(query) : (type as Exclude<SelType, "auto">);
+    const nq = normalize(query, t);
+    setPlanNames(planModules(nq, t, opts, only).map((m) => m.name));
+    setResults([]);
+    setMeta({ q: nq, type: t, ms: 0 });
+    setRunning(true);
+    bumpSession();
+    const rec = await runLookup(query, type, opts,
+      (r) => { if (mounted.current) setResults((rs) => [...rs, r]); },
+      (kind, text) => pushEvent(kind, text),
+      () => cancelRef.current || !mounted.current,
+      only,
+    );
+    if (!mounted.current) return;
+    setRunning(false);
+    setMeta({ q: rec.q, type: rec.type, ms: rec.ms });
+    if (rec.results.length) addHistory(rec);
+  }, [running, type, opts, only, pushEvent, bumpSession, addHistory]);
+
+  return (
+    <div>
+      <div className="flex items-center gap-2 rounded-xl border border-ink-700 bg-ink-850/90 backdrop-blur-md pl-4 pr-2 py-2">
+        {label && <span className="font-mono text-[10px] uppercase tracking-widest text-ink-500 shrink-0 hidden sm:inline">{label}</span>}
+        <input
+          ref={inputRef}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter") run(q); if (e.key === "Escape" && running) cancelRef.current = true; }}
+          placeholder={placeholder}
+          spellCheck={false}
+          autoFocus
+          className="flex-1 bg-transparent h-9 text-[13.5px] text-ink-100 placeholder:text-ink-500 min-w-0"
+        />
+        <button
+          onClick={() => (running ? (cancelRef.current = true) : run(q))}
+          disabled={!q.trim() && !running}
+          className={cn(
+            "focusable size-8 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-30",
+            running ? "bg-ink-600 text-ink-100" : "bg-ink-100 text-ink-950 hover:bg-blood hover:text-ink-100",
+          )}
+        >
+          {running ? <span className="block size-2 bg-ink-100 rounded-[4px]" /> : <ArrowUp size={14} strokeWidth={2.5} />}
+        </button>
+      </div>
+
+      {examples && !meta && (
+        <div className="flex flex-wrap items-center gap-1.5 mt-3">
+          <span className="font-mono text-[9.5px] text-ink-600 uppercase tracking-widest mr-1">try</span>
+          {examples.map((ex) => (
+            <button key={ex} onClick={() => { setQ(ex); inputRef.current?.focus(); }}
+              className="focusable font-mono text-[10.5px] px-2 py-1 rounded-md border border-ink-750 text-ink-400 hover:text-ink-100 hover:border-ink-400 transition-colors cursor-pointer">
+              {ex}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {meta && (
+        <div className="mt-6">
+          <ResultsHeader
+            record={{ q: meta.q, type: meta.type as any, ms: meta.ms, results }}
+            running={running}
+            onReset={() => { cancelRef.current = true; setMeta(null); setResults([]); setQ(""); }}
+            onRerun={() => run(meta.q)}
+          />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {results.map((r, i) => <ModuleCard key={r.id} r={r} index={i} />)}
+            {running && planNames[results.length] && <PendingCard name={planNames[results.length]} />}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

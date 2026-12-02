@@ -1,0 +1,204 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { DEFAULT_OPTS, uid } from "./engine";
+import type { EngineOpts, EvKind, LookupRecord } from "./engine";
+
+export interface ActivityEvent { id: string; ts: number; kind: EvKind; text: string }
+export interface Toast { id: string; text: string; kind: "ok" | "warn" | "err" | "info"; undo?: () => void }
+export interface WatchItem {
+  id: string; target: string; type: string; added: number;
+  lastCheck: number | null; status: "idle" | "clear" | "hit" | "fail"; note: string;
+}
+export interface Notif { id: string; title: string; body: string; ts: number; read: boolean }
+
+interface Persisted {
+  motion: boolean;
+  history: LookupRecord[];
+  watchlist: WatchItem[];
+  opts: EngineOpts;
+}
+
+const KEY = "proxy_v1";
+const DEFAULTS: Persisted = {
+  motion: true,
+  history: [], watchlist: [], opts: DEFAULT_OPTS,
+};
+
+const SEED_WATCH: WatchItem[] = [
+  { id: "w1", target: "torvalds", type: "username", added: Date.now() - 86400e3 * 2, lastCheck: Date.now() - 3600e3 * 3, status: "hit", note: "GitHub live · 8 repos · followers climbing" },
+  { id: "w2", target: "github.com", type: "domain", added: Date.now() - 86400e3 * 2, lastCheck: Date.now() - 3600e3 * 3, status: "hit", note: "resolves → 140.82.121.3" },
+  { id: "w3", target: "8.8.8.8", type: "ip", added: Date.now() - 86400e3, lastCheck: null, status: "idle", note: "never checked" },
+];
+
+const SEED_HISTORY: LookupRecord[] = [
+  {
+    id: "h-seed-1", q: "torvalds", type: "username", ts: Date.now() - 3600e3 * 2, ms: 1840,
+    results: [
+      {
+        id: "hs1", title: "GitHub", source: "api.github.com", status: "ok", conf: 98,
+        rows: [
+          { k: "login", v: "torvalds", mono: true }, { k: "id", v: "1024025", mono: true },
+          { k: "created", v: "2011-09-03", mono: true }, { k: "repos / followers", v: "8 / 240000+", mono: true },
+          { k: "name", v: "Linus Torvalds" }, { k: "location", v: "Portland, OR" },
+          { k: "site", v: "kernel.org", mono: true },
+        ],
+        images: [{ label: "avatar", url: "https://github.com/torvalds.png?size=256" }],
+        links: [{ label: "Profile", url: "https://github.com/torvalds" }, { label: "Gists", url: "https://gist.github.com/torvalds" }],
+        tags: ["account confirmed"],
+      },
+      {
+        id: "hs2", title: "Presence sweep", source: "pattern index", status: "ok", conf: 61,
+        rows: [
+          { k: "X / Twitter", v: "no signal" }, { k: "GitLab", v: "probable · 71%" },
+          { k: "Keybase", v: "probable · 66%" }, { k: "Steam", v: "no signal" },
+          { k: "Lichess", v: "probable · 58%" },
+        ],
+        links: [{ label: "GitLab", url: "https://gitlab.com/torvalds" }, { label: "Keybase", url: "https://keybase.io/torvalds" }],
+        tags: ["3/22 probable"],
+      },
+    ],
+  },
+];
+
+function load(): Persisted {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return { ...DEFAULTS, watchlist: SEED_WATCH, history: SEED_HISTORY };
+    return { ...DEFAULTS, ...JSON.parse(raw) };
+  } catch { return DEFAULTS; }
+}
+
+interface Store {
+  view: string;
+  go: (v: string) => void;
+  motion: boolean; setMotion: (b: boolean) => void;
+  opts: EngineOpts; setOpts: (o: EngineOpts) => void;
+  history: LookupRecord[];
+  addHistory: (r: LookupRecord) => void;
+  removeHistory: (id: string) => void;
+  clearHistory: () => void;
+  watchlist: WatchItem[];
+  addWatch: (target: string, type: string) => void;
+  removeWatch: (id: string) => void;
+  updateWatch: (id: string, patch: Partial<WatchItem>) => void;
+  activity: ActivityEvent[];
+  pushEvent: (kind: EvKind, text: string) => void;
+  clearActivity: () => void;
+  toasts: Toast[];
+  toast: (text: string, kind?: Toast["kind"], undo?: () => void) => void;
+  dismissToast: (id: string) => void;
+  notifs: Notif[];
+  markNotifsRead: () => void;
+  pushNotif: (title: string, body: string) => void;
+  sessionLookups: number;
+  bumpSession: () => void;
+  searchSeed: string | null;
+  requestSearch: (q: string) => void;
+  clearSeed: () => void;
+  replay: LookupRecord | null;
+  setReplay: (r: LookupRecord | null) => void;
+}
+
+const Ctx = createContext<Store | null>(null);
+
+const SEED_NOTIFS: Notif[] = [
+  { id: "n1", title: "All tiers burned", body: "Quotas, credits and paywalls removed. Every module is unrestricted.", ts: Date.now() - 3600e3 * 2, read: false },
+  { id: "n2", title: "The Collector is watching", body: "Erasure engine online — the figure renders, seethes, and is unmade.", ts: Date.now() - 3600e3 * 9, read: false },
+  { id: "n3", title: "New corpora wired", body: "Breach corpora, comment archives, TikTok relay, geo fallback.", ts: Date.now() - 3600e3 * 30, read: false },
+  { id: "n4", title: "Zero-contact guarantee", body: "Every module queries public sources only. Targets are never touched.", ts: Date.now() - 3600e3 * 49, read: true },
+];
+
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const init = useRef(load());
+  const [view, setView] = useState("search");
+  const [motion, setMotion] = useState(init.current.motion);
+  const [opts, setOpts] = useState<EngineOpts>(init.current.opts);
+  const [history, setHistory] = useState<LookupRecord[]>(init.current.history);
+  const [watchlist, setWatchlist] = useState<WatchItem[]>(init.current.watchlist);
+  const [activity, setActivity] = useState<ActivityEvent[]>([]);
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const [notifs, setNotifs] = useState<Notif[]>(SEED_NOTIFS);
+  const [sessionLookups, setSessionLookups] = useState(0);
+  const [searchSeed, setSearchSeed] = useState<string | null>(null);
+  const [replay, setReplay] = useState<LookupRecord | null>(null);
+
+  useEffect(() => {
+    const p: Persisted = { motion, history: history.slice(0, 60), watchlist, opts };
+    try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* full */ }
+  }, [motion, history, watchlist, opts]);
+
+  const pushEvent = useCallback((kind: EvKind, text: string) => {
+    setActivity((a) => [...a.slice(-160), { id: uid(), ts: Date.now(), kind, text }]);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => setToasts((t) => t.filter((x) => x.id !== id)), []);
+
+  const toast = useCallback((text: string, kind: Toast["kind"] = "info", undo?: () => void) => {
+    const id = uid();
+    setToasts((t) => [...t.slice(-3), { id, text, kind, undo }]);
+    window.setTimeout(() => dismissToast(id), undo ? 6500 : 3800);
+  }, [dismissToast]);
+
+  const go = useCallback((v: string) => {
+    setView(v);
+    if (!v.startsWith("search")) setReplay(null);
+  }, []);
+
+  const store: Store = useMemo(() => ({
+    view, go,
+    motion, setMotion,
+    opts, setOpts,
+    history,
+    addHistory: (r) => setHistory((h) => [r, ...h].slice(0, 60)),
+    removeHistory: (id) => {
+      setHistory((h) => {
+        const item = h.find((x) => x.id === id);
+        if (item) {
+          toast(`Deleted "${item.q}"`, "warn", () => setHistory((cur) => [item, ...cur].slice(0, 60)));
+        }
+        return h.filter((x) => x.id !== id);
+      });
+    },
+    clearHistory: () => {
+      setHistory((h) => {
+        const snap = h;
+        if (snap.length) toast(`Cleared ${snap.length} records`, "warn", () => setHistory(snap));
+        return [];
+      });
+    },
+    watchlist,
+    addWatch: (target, type) => {
+      setWatchlist((w) => [{ id: uid(), target, type, added: Date.now(), lastCheck: null, status: "idle", note: "never checked" }, ...w]);
+      toast(`Watching ${target}`, "ok");
+      pushEvent("info", `monitor + ${target}`);
+    },
+    removeWatch: (id) => {
+      setWatchlist((w) => {
+        const item = w.find((x) => x.id === id);
+        if (item) toast(`Removed ${item.target}`, "warn", () => setWatchlist((cur) => [item, ...cur]));
+        return w.filter((x) => x.id !== id);
+      });
+    },
+    updateWatch: (id, patch) => setWatchlist((w) => w.map((x) => (x.id === id ? { ...x, ...patch } : x))),
+    activity, pushEvent,
+    clearActivity: () => setActivity([]),
+    toasts, toast, dismissToast,
+    notifs,
+    markNotifsRead: () => setNotifs((n) => n.map((x) => ({ ...x, read: true }))),
+    pushNotif: (title, body) => setNotifs((n) => [{ id: uid(), title, body, ts: Date.now(), read: false }, ...n]),
+    sessionLookups,
+    bumpSession: () => setSessionLookups((n) => n + 1),
+    searchSeed,
+    requestSearch: (q) => { setSearchSeed(q); setReplay(null); setView("search"); },
+    clearSeed: () => setSearchSeed(null),
+    replay, setReplay,
+  }), [view, go, motion, opts, history, watchlist, activity, toasts, notifs, sessionLookups, searchSeed, replay, pushEvent, toast, dismissToast]);
+
+  return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
+}
+
+export function useStore(): Store {
+  const s = useContext(Ctx);
+  if (!s) throw new Error("store missing");
+  return s;
+}
