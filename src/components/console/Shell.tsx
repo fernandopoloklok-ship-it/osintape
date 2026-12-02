@@ -3,7 +3,7 @@ import type { ComponentType, ReactNode } from "react";
 import {
   Search, Bot, Cpu, Eye, Radar, Mail, Globe, MapPin, UserSearch, Split, Bitcoin,
   Network, History, Bell, Megaphone, CircleHelp, Home, ChevronRight,
-  ChevronDown, Menu, Link2,
+  ChevronDown, Menu, Link2, FileSearch, ImageDown, Clapperboard,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { useStore } from "../../lib/store";
@@ -46,6 +46,9 @@ export const NAV: NavSection[] = [
       { id: "person", label: "Person Search", icon: UserSearch },
       { id: "doublecounter", label: "Double Counter", icon: Split },
       { id: "grabify", label: "Grabify", icon: Link2 },
+      { id: "metadata", label: "Metadata", icon: FileSearch },
+      { id: "converter", label: "Converter", icon: ImageDown },
+      { id: "youtube", label: "YouTube", icon: Clapperboard },
       { id: "crypto", label: "Crypto", icon: Bitcoin },
       { id: "network", label: "Network", icon: Network, children: [{ id: "network:subnet", label: "Subnet" }, { id: "network:ports", label: "Ports" }, { id: "network:oui", label: "MAC / OUI" }] },
     ],
@@ -152,6 +155,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.2", date: "2026-12-02", items: ["Rebrand — the site is now proxy.dox", "Activity feed removed", "Metadata extractor & privacy checker", "Image converter — webp / png / jpg", "YouTube → mp4 / mp3", "Rounded interface pass — no more boxy corners", "Module fetches relay-backed for accurate results everywhere"] },
   { v: "v2.1", date: "2026-02-19", items: ["Every module unrestricted — tiers, credits and paywalls burned", "Erasure engine — the Collector renders, seethes, and is unmade behind you", "Breach corpus wired into Email", "Comment archive wired into Reddit", "TikTok live relay with offline fallback", "Geo fallback relays + BTC ledger fallback"] },
   { v: "v2.0", date: "2026-02-11", items: ["Agent pipelines — chained module runs with live plan", "Chain footprint — BTC / ETH / LTC balances via public ledgers", "Network toolkit — subnet math, port intel, OUI vendor", "Snowflake decoder rebuilt — fully offline", "Hardened relay routes for Roblox", "Liquid ink background engine (WebGL)"] },
   { v: "v1.4", date: "2026-01-08", items: ["RDAP registry lookups replace legacy whois", "Gravatar identity anchor probe", "Double Counter similarity engine"] },

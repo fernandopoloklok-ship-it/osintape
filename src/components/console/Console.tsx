@@ -7,6 +7,7 @@ import { AgentView, MachineView, MonitorView, DeepSearchView, EmailView, DomainV
 import { DiscordView, RobloxView, TikTokView, GithubView, RedditView } from "./PlatformViews";
 import { GeolocationView, PersonView, DoubleCounterView, CryptoView, NetworkView } from "./ToolViews";
 import { GrabifyView } from "./Grabify";
+import { MetadataView, ConverterView, YouTubeView } from "./MediaViews";
 import { HistoryView } from "./HistorySettings";
 
 function ViewRouter() {
@@ -27,6 +28,9 @@ function ViewRouter() {
   if (view === "person") return <PersonView />;
   if (view === "doublecounter") return <DoubleCounterView />;
   if (view === "grabify") return <GrabifyView />;
+  if (view === "metadata") return <MetadataView />;
+  if (view === "converter") return <ConverterView />;
+  if (view === "youtube") return <YouTubeView />;
   if (view === "crypto") return <CryptoView />;
   if (view.startsWith("network")) return <NetworkView />;
   if (view === "history") return <HistoryView />;
