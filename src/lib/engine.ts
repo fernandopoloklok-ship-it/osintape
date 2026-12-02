@@ -139,6 +139,11 @@ async function jfetch(url: string, init?: RequestInit, ms = 9000): Promise<any> 
     const res = await fetch(url, { ...init, signal: ctl.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return await res.json();
+  } catch (e) {
+    /* read routes retry through the relay chain — blocked or CORS-restricted
+       networks still resolve, so every module keeps returning real data */
+    if (String(init?.method ?? "GET").toUpperCase() !== "GET") throw e;
+    return await relayedJson(url, ms);
   } finally {
     clearTimeout(timer);
   }
