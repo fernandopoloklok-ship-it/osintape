@@ -238,9 +238,26 @@ export function DoubleCounterView() {
 
   const verdict = !analysis ? null : analysis.score >= 75 ? { t: "SAME OPERATOR — LIKELY", tone: "green" as const } : analysis.score >= 45 ? { t: "POSSIBLE ALT", tone: "amber" as const } : { t: "UNRELATED — LIKELY", tone: "red" as const };
 
+  /* Discord snowflake → account creation date (offline bit-decode) */
+  const [dcid, setDcid] = useState("");
+  const dcAge = useMemo(() => {
+    const id = dcid.trim();
+    if (!/^\d{17,20}$/.test(id)) return null;
+    try {
+      const ms = Number((BigInt(id) >> 22n) + 1420070400000n);
+      const created = new Date(ms);
+      const years = (Date.now() - ms) / 31557600000;
+      return {
+        date: created.toISOString().slice(0, 10),
+        time: created.toISOString().slice(11, 16),
+        age: years >= 1 ? `${Math.floor(years)}y` : `${Math.max(1, Math.round(years * 12))}mo`,
+      };
+    } catch { return null; }
+  }, [dcid]);
+
   return (
     <div>
-      <ViewHead title="Double Counter" sub="two selectors in · same-operator probability out · fully offline" />
+      <ViewHead title="Double Counter" sub="two selectors in · same-operator probability out · fully offline · id decoder" />
       <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-3 items-end mb-5">
         <Field label="selector A"><input value={a} onChange={(e) => setA(e.target.value)} className={cn(inputCls, "font-mono")} spellCheck={false} /></Field>
         <Btn kind="line" className="h-9 mb-0" onClick={() => { setA(b); setB(a); }} title="Swap"><ArrowLeftRight size={13} /></Btn>
@@ -270,6 +287,39 @@ export function DoubleCounterView() {
       ) : (
         <Empty icon={<Split size={26} />} title="Feed two selectors" />
       )}
+
+      <div className="mt-4 grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-4">
+        <Panel>
+          <PanelTitle>discord id decoder</PanelTitle>
+          <Field label="discord user id" hint={dcid.trim() && !dcAge ? "17–20 digit id from Developer Mode → Copy User ID" : undefined}>
+            <input value={dcid} onChange={(e) => setDcid(e.target.value)} placeholder="123456789012345678"
+              spellCheck={false} className={cn(inputCls, "font-mono text-[12px]", dcid.trim() && !dcAge && "border-danger/50")} />
+          </Field>
+          {dcAge && (
+            <div className="mt-3 anim-fade">
+              <KV k="created" v={`${dcAge.date} ${dcAge.time} UTC`} mono />
+              <KV k="account age" v={dcAge.age} mono />
+              <KV k="snowflake" v={dcid.trim()} mono />
+            </div>
+          )}
+        </Panel>
+
+        <Panel>
+          <PanelTitle>what double counter sees</PanelTitle>
+          <KV k="links accounts by" v="shared IP + browser + device signals captured when someone verifies" />
+          <KV k="vpn joins" v="flagged at the door as a VPN intrusion (hosting / proxy / torrent)" />
+          <KV k="record window" v="24 months after last verification — detection records up to 36" />
+          <KV k="public search" v="Doogle (Double Counter's own search) grades linked accounts Certain / Medium / Possible — 1 free search per week" />
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Btn kind="line" onClick={() => window.open("https://doogle.gg/", "_blank", "noreferrer")}>Open Doogle ↗</Btn>
+            <Btn kind="line" onClick={() => window.open("https://docs.doublecounter.gg/double-counter-en/alt-detections-and-vpn-intrusions", "_blank", "noreferrer")}>How detection works ↗</Btn>
+          </div>
+          <p className="mt-3 text-[11px] text-ink-500 leading-relaxed">
+            No public API — the record itself lives behind Doogle's sign-in. This tool stays offline: it compares two selectors,
+            decodes snowflake ids, and hands you the official lookup. Confirm any match with cross-platform anchors from a full Search run.
+          </p>
+        </Panel>
+      </div>
     </div>
   );
 }
