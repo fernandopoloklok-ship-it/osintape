@@ -80,7 +80,7 @@ if (has("proxy.rape")) fail("old proxy.rape brand remnants present"); else ok("o
 if (has("fuck") || has("fed.gov") || has("extort")) fail("old brand remnants present"); else ok("old brands fully removed");
 has("Investigate") ? ok("Investigate CTA present") : fail("Investigate CTA missing");
 has("Continue with Google") ? ok("landing google sign-up present") : fail("landing google sign-up missing");
-has("Continue with GitHub") ? ok("landing github sign-up present") : fail("landing github sign-up missing");
+has("Connect GitHub") ? ok("landing github connect present") : fail("landing github connect missing");
 if (has("passive intelligence")) fail("kicker still present"); else ok("kicker removed");
 const rf = document.querySelector(".reaper-fallback");
 rf && (rf.getAttribute("src")||"").startsWith("data:image") ? ok("soul-reaper texture wired (fallback path)") : fail("reaper fallback img missing");
