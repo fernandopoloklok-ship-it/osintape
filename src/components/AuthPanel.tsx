@@ -3,7 +3,10 @@ import { RefreshCw, ShieldCheck } from "lucide-react";
 import { timeAgo } from "../lib/engine";
 import { useStore } from "../lib/store";
 import { startGitHubOAuth } from "../lib/cloud";
-import { GOOGLE_AUTHORIZED_ORIGINS } from "../lib/auth.config";
+import { GOOGLE_AUTHORIZED_ORIGINS, GOOGLE_CLIENT_ID } from "../lib/auth.config";
+
+/** Google renders only when a Client ID ships in auth.config (parked until then). */
+const GG_ON = GOOGLE_CLIENT_ID.trim().length > 0;
 import { Btn, GithubGlyph, GoogleGlyph, Panel, Tag } from "./ui";
 
 /* ------------------------------ flow ------------------------------ */
@@ -41,7 +44,7 @@ function useAuthFlow(opts: { onSignedIn?: () => void; dest: string }) {
 function GoogleSetupHint() {
   const [copied, setCopied] = useState(false);
   const copy = () => {
-    void navigator.clipboard?.writeText(GOOGLE_AUTHORIZED_ORIGINS.join("\\n"));
+    void navigator.clipboard?.writeText(GOOGLE_AUTHORIZED_ORIGINS.join("\n"));
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1600);
   };
@@ -145,15 +148,14 @@ export function AuthCard() {
             <div className="min-w-0 flex-1">
               <div className="text-[13px] font-semibold text-ink-100">Sign in to sync your history</div>
               <div className="text-[11.5px] text-ink-400 mt-0.5 leading-relaxed">
-                One click — pick your Google account or connect GitHub. Every research run then saves into
-                a real SQLite database kept in <b className="text-ink-300 font-medium">your</b> Drive or{" "}
-                <b className="text-ink-300 font-medium">your</b> GitHub, so it survives cleared caches,
-                closed tabs and new machines.
+                One click — connect GitHub. Every research run then saves into a real SQLite database
+                kept in <b className="text-ink-300 font-medium">your</b> GitHub, so it survives cleared
+                caches, closed tabs and new machines.
               </div>
             </div>
             <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
-              <GoogleBtn f={f} />
-              <GitHubBtn f={f} />
+              {GG_ON && <GoogleBtn f={f} />}
+              <GitHubBtn f={f} className={GG_ON ? undefined : "w-full sm:w-auto"} />
             </div>
           </div>
           <AuthError f={f} />
@@ -194,7 +196,7 @@ export function LandingAuth({ onSignedIn }: { onSignedIn: () => void }) {
         <span className="h-px flex-1 bg-ink-800" />
       </div>
       <div className="flex flex-col sm:flex-row gap-2">
-        <GoogleBtn f={f} className="flex-1" />
+        {GG_ON && <GoogleBtn f={f} className="flex-1" />}
         <GitHubBtn f={f} className="flex-1" />
       </div>
       <AuthError f={f} />
