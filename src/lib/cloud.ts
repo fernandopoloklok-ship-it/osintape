@@ -15,13 +15,14 @@ import initSqlJs from "sql.js/dist/sql-wasm-inline.js";
 import type { SqlJsDatabase, SqlJsStatic } from "sql.js/dist/sql-wasm-inline.js";
 import type { EngineOpts, LookupRecord } from "./engine";
 import type { Notif, WatchItem } from "./store";
+import { GITHUB_CLIENT_ID, GOOGLE_CLIENT_ID, OAUTH_EXCHANGE_URL } from "./auth.config";
 
 const TOKEN_KEY = "proxy_gh_token_v1";
 const GIST_KEY = "proxy_gh_gist_v1";
 const USER_KEY = "proxy_gh_user_v1";
 const GIST_FILE = "research.sqlite.b64";
 
-const GID_KEY = "proxy_g_gid_v1";
+const GH_OAUTH_KEY = "proxy_gh_oauth_v1";
 const GUSER_KEY = "proxy_g_user_v1";
 const GFILE_KEY = "proxy_g_file_v1";
 const GFILE_NAME = "osintape-research.sqlite.b64";
@@ -230,14 +231,11 @@ interface GisErr { type?: string; message?: string }
 interface GisTokenClient { requestAccessToken(override?: { prompt?: string }): void }
 
 function getGoogleClientId(): string {
-  try { return localStorage.getItem(GID_KEY) || ""; } catch { return ""; }
+  return GOOGLE_CLIENT_ID.trim();
 }
 
-export function setGoogleClientId(id: string): void {
-  localStorage.setItem(GID_KEY, id.trim());
-}
-
-export function hasGoogleClientId(): boolean { return !!getGoogleClientId(); }
+const GH_NOT_CONNECTED = "GitHub sign-in isn't connected on this deployment yet.";
+const GG_NOT_CONNECTED = "Google sign-in isn't connected on this deployment yet.";
 
 function loadGisScript(): Promise<void> {
   const g = (window as unknown as { google?: { accounts?: { oauth2?: unknown } } }).google;
@@ -275,7 +273,7 @@ function gisClient(callback: (r: GisResp) => void, error_callback?: (e: GisErr) 
 /** current access token, silently re-issued when expired */
 async function ensureGToken(): Promise<string> {
   if (gAccessToken && Date.now() < gExpiresAt) return gAccessToken;
-  if (!getGoogleClientId()) throw new Error("Google Client ID not set.");
+  if (!getGoogleClientId()) throw new Error(GG_NOT_CONNECTED);
   await loadGisScript();
   return new Promise((resolve, reject) => {
     let client: GisTokenClient;
@@ -370,7 +368,7 @@ function decodeIdToken(idToken: string): Record<string, string> {
 
 /** Full Google sign-in (button → popup). */
 export async function connectGoogle(): Promise<CloudUser> {
-  if (!getGoogleClientId()) throw new Error("Set your Google Client ID first.");
+  if (!getGoogleClientId()) throw new Error(GG_NOT_CONNECTED);
   emit({ state: "connecting", error: null });
   try {
     await loadGisScript();
@@ -562,12 +560,93 @@ if (typeof document !== "undefined") {
   window.addEventListener("pagehide", () => { void cloudSyncNow(); });
 }
 
-/* auto reconnect on app start */
+/* boot: finish a pending GitHub oauth return, then auto reconnect */
 if (typeof localStorage !== "undefined") {
-  const ghToken = localStorage.getItem(TOKEN_KEY);
-  if (ghToken) {
-    void connectGitHub(ghToken).catch(() => { /* status already set */ });
-  } else if (localStorage.getItem(GUSER_KEY) && localStorage.getItem(GID_KEY)) {
-    void reconnectGoogle().catch(() => { /* status already set */ });
+  void (async () => {
+    try {
+      await finishGitHubOAuthIfPending();
+      if (status.state === "on") return; // oauth path already connected
+    } catch { /* fall through to normal reconnect */ }
+    const ghToken = localStorage.getItem(TOKEN_KEY);
+    if (ghToken) {
+      void connectGitHub(ghToken).catch(() => { /* status already set */ });
+    } else if (localStorage.getItem(GUSER_KEY) && getGoogleClientId()) {
+      void reconnectGoogle().catch(() => { /* status already set */ });
+    }
+  })();
+}
+
+/* --------------------- github oauth (one click) ---------------------- */
+
+interface GhOAuthPending { state: string; dest: string; ts: number }
+
+/**
+ * "Connect GitHub" → top-level redirect to GitHub's own authorize page
+ * (the real connect experience — no codes, no tokens, no forms). Comes
+ * back to ?code=… which finishGitHubOAuthIfPending() exchanges via the
+ * Vercel serverless function (GitHub's token endpoint has no CORS).
+ */
+export function startGitHubOAuth(dest: string): void {
+  if (!GITHUB_CLIENT_ID) throw new Error(GH_NOT_CONNECTED);
+  const state = Array.from(crypto.getRandomValues(new Uint8Array(16)))
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  const pending: GhOAuthPending = { state, dest, ts: Date.now() };
+  sessionStorage.setItem(GH_OAUTH_KEY, JSON.stringify(pending));
+  const params = new URLSearchParams({
+    client_id: GITHUB_CLIENT_ID,
+    redirect_uri: window.location.origin + window.location.pathname,
+    scope: "gist",
+    state,
+    allow_signup: "false",
+  });
+  window.location.assign(`https://github.com/login/oauth/authorize?${params}`);
+}
+
+/** Runs at boot: if we landed back with ?code=…, finish the flow. */
+export async function finishGitHubOAuthIfPending(): Promise<void> {
+  const url = new URL(window.location.href);
+  const code = url.searchParams.get("code");
+  const retState = url.searchParams.get("state");
+  const oauthErr = url.searchParams.get("error");
+  const raw = sessionStorage.getItem(GH_OAUTH_KEY);
+
+  if (!code && !oauthErr && !raw) return;
+
+  // always clean the address bar, whatever happens below
+  const clean = window.location.pathname + (window.location.hash || "");
+  window.history.replaceState({}, "", clean);
+
+  if (oauthErr) {
+    sessionStorage.removeItem(GH_OAUTH_KEY);
+    emit({ error: oauthErr === "access_denied" ? "GitHub sign-in was cancelled." : oauthErr });
+    return;
+  }
+  if (!code || !raw) return;
+
+  let pending: GhOAuthPending | null = null;
+  try { pending = JSON.parse(raw) as GhOAuthPending; } catch { pending = null; }
+  sessionStorage.removeItem(GH_OAUTH_KEY);
+  if (!pending || pending.state !== retState || Date.now() - pending.ts > 10 * 60e3) {
+    emit({ error: "GitHub sign-in expired — try again." });
+    return;
+  }
+
+  emit({ state: "connecting", error: null });
+  try {
+    const res = await fetch(OAUTH_EXCHANGE_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code,
+        redirect_uri: window.location.origin + window.location.pathname,
+      }),
+    });
+    const j = await res.json() as { access_token?: string; error?: string; error_description?: string };
+    if (!j.access_token) throw new Error(j.error_description || j.error || "GitHub sign-in failed.");
+    await connectGitHub(j.access_token);
+    if (pending.dest) window.location.hash = pending.dest;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    emit({ state: "off", user: null, provider: null, error: msg });
   }
 }

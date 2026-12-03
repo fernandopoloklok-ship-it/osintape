@@ -2,106 +2,40 @@ import { useState } from "react";
 import { RefreshCw, ShieldCheck } from "lucide-react";
 import { timeAgo } from "../lib/engine";
 import { useStore } from "../lib/store";
-import { hasGoogleClientId, setGoogleClientId } from "../lib/cloud";
-import { Btn, GithubGlyph, GoogleGlyph, Panel, Tag, inputCls } from "./ui";
-import { cn } from "../utils/cn";
+import { startGitHubOAuth } from "../lib/cloud";
+import { Btn, GithubGlyph, GoogleGlyph, Panel, Tag } from "./ui";
 
-/* ------------------------------ shared bits ------------------------------ */
+/* ------------------------------ flow ------------------------------ */
 
-function useAuthFlow(onSignedIn?: () => void) {
-  const { signInGitHub, signInGoogle, toast } = useStore();
-  const [pat, setPat] = useState("");
-  const [patOpen, setPatOpen] = useState(false);
-  const [gidOpen, setGidOpen] = useState(false);
-  const [gid, setGid] = useState("");
-  const [busy, setBusy] = useState<"gh" | "gg" | null>(null);
+function useAuthFlow(opts: { onSignedIn?: () => void; dest: string }) {
+  const { signInGoogle, toast } = useStore();
+  const [busy, setBusy] = useState<"gg" | null>(null);
   const [err, setErr] = useState<string | null>(null);
-
-  const fail = (e: unknown) => setErr(e instanceof Error ? e.message : String(e));
-
-  const doGitHub = async () => {
-    setBusy("gh"); setErr(null);
-    try {
-      const u = await signInGitHub(pat);
-      setPat(""); setPatOpen(false);
-      toast(`Signed in as ${u.login} — GitHub database connected`, "ok");
-      onSignedIn?.();
-    } catch (e) { fail(e); } finally { setBusy(null); }
-  };
 
   const doGoogle = async () => {
     setBusy("gg"); setErr(null);
-    if (!hasGoogleClientId()) { setGidOpen(true); setBusy(null); return; }
     try {
       const u = await signInGoogle();
       toast(`Signed in with Google — ${u.login}`, "ok");
-      onSignedIn?.();
-    } catch (e) { fail(e); } finally { setBusy(null); }
+      opts.onSignedIn?.();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally { setBusy(null); }
   };
 
-  const saveGid = () => {
-    if (!gid.trim()) return;
-    setGoogleClientId(gid);
-    setGid(""); setGidOpen(false);
-    void doGoogle();
+  /* full-page redirect to GitHub's own authorize page — no forms here */
+  const doGitHub = () => {
+    setErr(null);
+    try { startGitHubOAuth(opts.dest); }
+    catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
   };
 
-  return {
-    pat, setPat, patOpen, setPatOpen, gidOpen, setGidOpen, gid, setGid,
-    busy, err, setErr, doGitHub, doGoogle, saveGid,
-  };
-}
-
-function GoogleClientIdBox({ f }: { f: ReturnType<typeof useAuthFlow> }) {
-  if (!f.gidOpen) return null;
-  return (
-    <div className="mt-2 rounded-lg border border-ink-700 bg-ink-900 p-3 anim-fade">
-      <div className="text-[11.5px] text-ink-300 mb-1.5">
-        Google Client ID <span className="text-ink-500">— one-time setup, stays in this browser</span>
-      </div>
-      <div className="flex gap-2">
-        <input
-          value={f.gid} onChange={(e) => f.setGid(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") f.saveGid(); }}
-          placeholder="1234567890-xxxx.apps.googleusercontent.com"
-          className={cn(inputCls, "font-mono text-[12px]")}
-        />
-        <Btn kind="line" disabled={!f.gid.trim()} onClick={f.saveGid}>Save</Btn>
-      </div>
-      <div className="mt-2 text-[10.5px] text-ink-500 leading-relaxed">
-        Free · about a minute:{" "}
-        <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer"
-          className="underline text-ink-400 hover:text-ink-200">Google Cloud → Credentials</a>{" "}
-        → Create credentials → OAuth client ID (Web application) → paste it above and add this exact
-        Authorized JavaScript origin:
-        <code className="block mt-1 font-mono text-[10px] text-ink-400 bg-ink-850 rounded px-1.5 py-1 break-all">
-          {window.location.origin}
-        </code>
-      </div>
-    </div>
-  );
-}
-
-function GitHubPatBox({ f }: { f: ReturnType<typeof useAuthFlow> }) {
-  if (!f.patOpen) return null;
-  return (
-    <div className="mt-2 flex gap-2 anim-fade">
-      <input
-        type="password" value={f.pat} onChange={(e) => f.setPat(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter" && f.pat.trim() && !f.busy) void f.doGitHub(); }}
-        placeholder="GitHub token · gist scope"
-        className={cn(inputCls, "font-mono")}
-      />
-      <Btn kind="solid" disabled={f.busy === "gh" || !f.pat.trim()} onClick={() => void f.doGitHub()}>
-        {f.busy === "gh" ? "Connecting…" : "Connect"}
-      </Btn>
-    </div>
-  );
+  return { busy, err, setErr, doGoogle, doGitHub };
 }
 
 function GoogleBtn({ f, className }: { f: ReturnType<typeof useAuthFlow>; className?: string }) {
   return (
-    <Btn kind="line" className={cn("justify-center", className)} disabled={f.busy === "gg"} onClick={() => void f.doGoogle()}>
+    <Btn kind="line" className={className} disabled={f.busy === "gg"} onClick={() => void f.doGoogle()}>
       <GoogleGlyph size={14} /> {f.busy === "gg" ? "Connecting…" : "Continue with Google"}
     </Btn>
   );
@@ -109,11 +43,17 @@ function GoogleBtn({ f, className }: { f: ReturnType<typeof useAuthFlow>; classN
 
 function GitHubBtn({ f, className }: { f: ReturnType<typeof useAuthFlow>; className?: string }) {
   return (
-    <Btn kind="line" className={cn("justify-center", className)}
-      onClick={() => { f.setErr(null); f.setPatOpen((v) => !v); }}>
-      <GithubGlyph size={14} /> Continue with GitHub
+    <Btn kind="line" className={className} onClick={f.doGitHub}>
+      <GithubGlyph size={14} /> Connect GitHub
     </Btn>
   );
+}
+
+function AuthError({ f }: { f: ReturnType<typeof useAuthFlow> }) {
+  const { cloud } = useStore();
+  const msg = f.err || (cloud.state !== "on" ? cloud.error : null);
+  if (!msg) return null;
+  return <div className="mt-2 text-[11.5px] text-danger anim-fade">{msg}</div>;
 }
 
 /* --------------------------- signed-in row --------------------------- */
@@ -155,7 +95,7 @@ function SignedInRow() {
 /** Full card — used on the History page. */
 export function AuthCard() {
   const { cloud } = useStore();
-  const f = useAuthFlow();
+  const f = useAuthFlow({ dest: window.location.hash || "#console" });
   const signedIn = cloud.state === "on" && !!cloud.user;
 
   return (
@@ -166,9 +106,10 @@ export function AuthCard() {
             <div className="min-w-0 flex-1">
               <div className="text-[13px] font-semibold text-ink-100">Sign in to sync your history</div>
               <div className="text-[11.5px] text-ink-400 mt-0.5 leading-relaxed">
-                Every research run saves into a real SQLite database kept in <b className="text-ink-300 font-medium">your</b> Google Drive
-                or <b className="text-ink-300 font-medium">your</b> GitHub — close the tab, clear the cache, new machine:
-                sign back in and it is all still here.
+                One click — pick your Google account or connect GitHub. Every research run then saves into
+                a real SQLite database kept in <b className="text-ink-300 font-medium">your</b> Drive or{" "}
+                <b className="text-ink-300 font-medium">your</b> GitHub, so it survives cleared caches,
+                closed tabs and new machines.
               </div>
             </div>
             <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
@@ -176,14 +117,9 @@ export function AuthCard() {
               <GitHubBtn f={f} />
             </div>
           </div>
-          <GoogleClientIdBox f={f} />
-          <GitHubPatBox f={f} />
-          {f.err && <div className="mt-2 text-[11.5px] text-danger">{f.err}</div>}
+          <AuthError f={f} />
           <div className="mt-2.5 text-[10.5px] text-ink-500">
-            tokens stay in this browser only — no server of ours. GitHub needs a classic token with{" "}
-            <span className="text-ink-400">gist</span> scope:{" "}
-            <a href="https://github.com/settings/tokens/new?scopes=gist&description=osintape" target="_blank" rel="noreferrer"
-              className="underline text-ink-400 hover:text-ink-200">create one →</a>
+            no forms, no tokens to paste — the database is created inside your own account on first sign-in.
           </div>
         </>
       )}
@@ -194,7 +130,7 @@ export function AuthCard() {
 /** Compact block for the landing page — signs in, then walks into the console. */
 export function LandingAuth({ onSignedIn }: { onSignedIn: () => void }) {
   const { cloud } = useStore();
-  const f = useAuthFlow(onSignedIn);
+  const f = useAuthFlow({ onSignedIn, dest: "#console" });
   const signedIn = cloud.state === "on" && !!cloud.user;
 
   if (signedIn && cloud.user) {
@@ -220,9 +156,7 @@ export function LandingAuth({ onSignedIn }: { onSignedIn: () => void }) {
         <GoogleBtn f={f} className="flex-1" />
         <GitHubBtn f={f} className="flex-1" />
       </div>
-      <GoogleClientIdBox f={f} />
-      <GitHubPatBox f={f} />
-      {f.err && <div className="mt-2 text-[11.5px] text-danger anim-fade">{f.err}</div>}
+      <AuthError f={f} />
       <p className="mt-2.5 text-[10.5px] text-ink-600 leading-relaxed">
         optional — research stays saved on this device either way. signed in, it follows you everywhere.
       </p>
