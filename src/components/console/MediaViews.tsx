@@ -378,20 +378,77 @@ function extractYouTubeId(raw: string): string | null {
   return null;
 }
 
+/* Community cobalt backends (the official api.cobalt.tools is bot-walled) */
 const COBALT = [
-  "https://api.cobalt.tools/",
-  "https://cobalt-api.kwiatekmiki.com",
-  "https://capi.3kh0.net",
+  "https://cobalt-api.meowing.de",
+  "https://yuuri-c.meowing.de",
   "https://cobalt-backend.canine.tools",
+  "https://capi.3kh0.net",
+  "https://lime.clxxped.lol",
+  "https://melon.clxxped.lol",
+  "https://cobalt-api.lamps-dev.dev",
+  "https://api.cobalt.rpkiinval.id",
+  "https://cobaltapi.kittycat.boo",
+  "https://cobaltapi.squair.xyz",
+  "https://kitty.tame.gg",
+  "https://rue-cobalt.xenon.zone",
+  "https://cobaltapi.cjs.nz",
+  "https://api.qwkuns.me",
   "https://downloadapi.stuff.solutions",
+  "https://cobalt-api.kwiatekmiki.com",
 ];
+/* Piped backends — verified current + live list below */
+const PIPED = [
+  "https://api.piped.private.coffee",
+  "https://pipedapi.ducks.party",
+];
+/* Invidious — live-verified first, then the stable public nodes */
 const INVIDIOUS = [
+  "https://yt.chocolatemoo53.com",
+  "https://invidious.ritoge.com",
+  "https://iv.catgirl.cloud",
   "https://inv.nadeko.net",
   "https://yewtu.be",
   "https://invidious.nerdvpn.de",
   "https://iv.melmac.space",
   "https://invidious.f5.si",
 ];
+
+/* live instance directories (GitHub raw, CORS-open) — refreshed every 15 min */
+let liveCache: { at: number; piped: string[]; inv: string[] } | null = null;
+function getTimeout(ms: number): [AbortSignal, () => void] {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  return [ctl.signal, () => clearTimeout(t)];
+}
+async function liveLists(): Promise<{ piped: string[]; inv: string[] }> {
+  if (liveCache && Date.now() - liveCache.at < 15 * 60e3) return liveCache;
+  const out = { piped: [] as string[], inv: [] as string[] };
+  const [sig1, done1] = getTimeout(6000);
+  const [sig2, done2] = getTimeout(6000);
+  await Promise.allSettled([
+    fetch("https://raw.githubusercontent.com/jayxdcode/piped-instances/main/public/minimal.json", { signal: sig1 })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: any) => {
+        for (const it of j?.instances ?? []) {
+          if (it?.isLatest && typeof it.api_url === "string") out.piped.push(String(it.api_url));
+        }
+      }).catch(() => {}),
+    fetch("https://raw.githubusercontent.com/train233kei/invidious-watch/main/instances.json", { signal: sig2 })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: any) => {
+        for (const u of j?.endpoints?.video?.working_instances ?? []) {
+          if (typeof u === "string") out.inv.push(String(u));
+        }
+      }).catch(() => {}),
+  ]);
+  done1(); done2();
+  liveCache = { at: Date.now(), ...out };
+  return liveCache;
+}
+function dedupe(hosts: string[]): string[] {
+  return [...new Set(hosts.map((h) => h.replace(/\/+$/, "")))];
+}
 
 async function firstUrl(jobs: Array<() => Promise<string | null>>): Promise<string | null> {
   return new Promise((resolve) => {
@@ -424,6 +481,28 @@ async function cobaltTry(base: string, url: string, mode: "mp4" | "mp3"): Promis
     const j = await r.json();
     if ((j?.status === "tunnel" || j?.status === "redirect") && typeof j.url === "string") return j.url;
     return null;
+  } catch { return null; }
+}
+
+async function pipedTry(base: string, id: string, mode: "mp4" | "mp3"): Promise<string | null> {
+  try {
+    const [sig, done] = getTimeout(9000);
+    const r = await fetch(`${base}/streams/${id}`, { signal: sig });
+    done();
+    if (!r.ok) return null;
+    const j = await r.json();
+    if (mode === "mp4") {
+      const vids = (j?.videoStreams ?? []).filter((s: any) => s?.url);
+      if (!vids.length) return null;
+      const muxed = vids.filter((s: any) => s.videoOnly === false);
+      const pool = muxed.length ? muxed : vids;
+      pool.sort((a: any, b: any) => (Number(b.height) || 0) - (Number(a.height) || 0));
+      return String(pool[0].url);
+    }
+    const aud = (j?.audioStreams ?? []).filter((s: any) => s?.url);
+    if (!aud.length) return null;
+    aud.sort((a: any, b: any) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+    return String(aud[0].url);
   } catch { return null; }
 }
 
@@ -466,14 +545,25 @@ export function YouTubeView() {
     pushEvent("cmd", `youtube ${mode} · ${id}`);
     const watch = `https://www.youtube.com/watch?v=${id}`;
 
+    // live directories load in parallel with the cobalt race — zero added latency
+    const listsP = liveLists();
+
     let hit = await firstUrl(COBALT.map((base) => () => cobaltTry(base, watch, mode)));
     let source = "cobalt";
     let note = mode === "mp3" ? "mp3 · 320kbps via cobalt" : "mp4 · h264 via cobalt";
 
     if (!hit) {
-      hit = await firstUrl(INVIDIOUS.map((base) => () => invidiousTry(base, id, mode)));
+      const lists = await listsP;
+      hit = await firstUrl(dedupe([...lists.piped, ...PIPED]).map((base) => () => pipedTry(base, id, mode)));
+      source = "piped";
+      note = mode === "mp3" ? "audio stream via piped — cobalt instances refused" : "mp4 via piped — cobalt instances refused";
+    }
+
+    if (!hit) {
+      const lists = await listsP;
+      hit = await firstUrl(dedupe([...lists.inv, ...INVIDIOUS]).map((base) => () => invidiousTry(base, id, mode)));
       source = "invidious";
-      note = mode === "mp3" ? "audio stream (m4a) via invidious — cobalt instances rate-limited" : "mp4 via invidious";
+      note = mode === "mp3" ? "audio stream (m4a) via invidious — cobalt + piped refused" : "mp4 via invidious — cobalt + piped refused";
     }
 
     if (hit) {
@@ -517,7 +607,7 @@ export function YouTubeView() {
               </div>
               <div className="font-mono text-[10.5px] text-ink-400 mt-1">
                 {id
-                  ? "community cobalt instances are rate-limited and invidious nodes rotate — retry in a minute or try another network"
+                  ? "cobalt, piped and invidious all refused — public instances rotate fast, retry in a minute or try another network"
                   : "paste a watch, youtu.be, shorts or music link"}
               </div>
             </div>
@@ -544,7 +634,7 @@ export function YouTubeView() {
         <Panel>
           <PanelTitle>how it works</PanelTitle>
           <div className="space-y-1.5">
-            {["mp4 — cobalt first, invidious fallback", "mp3 — cobalt transcode, m4a fallback", "links open directly in your browser", "nothing is stored on any server"].map((r) => (
+            {["mp4 — cobalt → piped → invidious", "mp3 — cobalt transcode, stream fallback", "live instance lists refresh every 15 min", "nothing is stored on any server"].map((r) => (
               <div key={r} className="flex items-center gap-2.5 font-mono text-[11px] text-ink-300">
                 <span className="size-1 bg-ink-400 shrink-0" />{r}
               </div>

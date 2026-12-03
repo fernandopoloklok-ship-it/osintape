@@ -409,7 +409,7 @@ export function CaptureScreen({ payload }: { payload: GrabPayload }) {
             </div>
           </div>
         )}
-        <div className="mt-4 text-center font-mono text-[9px] tracking-[0.2em] text-ink-600 uppercase">proxy.dox · link intelligence</div>
+        <div className="mt-4 text-center font-mono text-[9px] tracking-[0.2em] text-ink-600 uppercase">auth.spy · link intelligence</div>
       </div>
     </div>
   );
