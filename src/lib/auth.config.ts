@@ -22,11 +22,11 @@ export const GITHUB_CLIENT_ID = "";
  * Hosted by the Vercel serverless function in /api/oauth (CORS open on
  * purpose so the GitHub Pages build can use it too).
  */
-export const OAUTH_EXCHANGE_URL = "https://osintape.vercel.app/api/oauth";
+export const OAUTH_EXCHANGE_URL = "https://proxy-rape.vercel.app/api/oauth";
 
 /** Authorized origins to register with Google (informational — set on Google's side) */
 export const GOOGLE_AUTHORIZED_ORIGINS = [
-  "https://osintape.vercel.app",
+  "https://proxy-rape.vercel.app",
   "https://fernandopoloklok-ship-it.github.io",
   "http://localhost:5173",
 ];

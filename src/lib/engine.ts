@@ -233,7 +233,7 @@ async function relayedText(url: string, ms = 6500): Promise<string> {
   cacheWrite(ck, out);
   return out;
 }
-async function relayedJson(url: string, ms = 6500, skipCache = false): Promise<any> {
+export async function relayedJson(url: string, ms = 6500, skipCache = false): Promise<any> {
   const ck = "j:" + url;
   if (!skipCache) {
     const cached = cacheRead<any>(ck);

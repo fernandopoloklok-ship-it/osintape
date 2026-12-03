@@ -2,7 +2,7 @@ import { useState } from "react";
 import { RefreshCw, ShieldCheck } from "lucide-react";
 import { timeAgo } from "../lib/engine";
 import { useStore } from "../lib/store";
-import { startGitHubOAuth } from "../lib/cloud";
+import { humanError, startGitHubOAuth } from "../lib/cloud";
 import { GOOGLE_AUTHORIZED_ORIGINS, GOOGLE_CLIENT_ID } from "../lib/auth.config";
 
 /** Google renders only when a Client ID ships in auth.config (parked until then). */
@@ -95,7 +95,7 @@ function AuthError({ f }: { f: ReturnType<typeof useAuthFlow> }) {
   const { cloud } = useStore();
   const msg = f.err || (cloud.state !== "on" ? cloud.error : null);
   if (!msg) return null;
-  return <div className="mt-2 text-[11.5px] text-danger anim-fade">{msg}</div>;
+  return <div className="mt-2 text-[11.5px] text-danger anim-fade">{humanError(msg)}</div>;
 }
 
 /* --------------------------- signed-in row --------------------------- */
