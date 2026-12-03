@@ -2,6 +2,7 @@ import { ArrowRight } from "lucide-react";
 import LiquidBackground from "./LiquidBackground";
 import { Wordmark, jesterUrl } from "./ui";
 import { useStore } from "../lib/store";
+import { LandingAuth } from "./AuthPanel";
 
 export default function Landing({ onEnter }: { onEnter: () => void }) {
   const { motion } = useStore();
@@ -50,6 +51,10 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
                 Investigate
                 <ArrowRight size={15} className="transition-transform duration-200 group-hover:translate-x-1" />
               </button>
+            </div>
+
+            <div className="anim-rise mt-7" style={{ animationDelay: "0.66s" }}>
+              <LandingAuth onSignedIn={onEnter} />
             </div>
           </div>
         </main>
