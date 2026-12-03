@@ -682,12 +682,18 @@ export function YouTubeView() {
     if (hit) {
       setResult({ url: hit, source, note });
       pushEvent("ok", `media link resolved · ${source}`);
-      /* the file starts downloading immediately — no extra click, no new tab */
-      const filename = saveName(id, mode, note);
-      void autoSave(hit, filename).then((ok) => {
-        toast(ok ? `Download started · ${filename}` : "Direct save blocked by the source — opened in a new tab instead",
-              ok ? "ok" : "warn");
-      });
+      if (mode === "mp3") {
+        /* audio saves straight to disk — small and CORS-friendly */
+        const filename = saveName(id, mode, note);
+        void autoSave(hit, filename).then((ok) => {
+          toast(ok ? `Download started · ${filename}` : "Direct save blocked — opened in a new tab instead",
+                ok ? "ok" : "warn");
+        });
+      } else {
+        /* mp4 opens a tab — the user downloads manually from the player */
+        window.open(hit, "_blank", "noreferrer");
+        toast("Opened in a new tab — use the player's download to save the MP4", "ok");
+      }
     } else {
       setFailDetail(self.err);
       setFailed(true);
@@ -743,13 +749,18 @@ export function YouTubeView() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Btn kind="solid" onClick={async () => {
+                  if (mode === "mp4") {
+                    window.open(result.url, "_blank", "noreferrer");
+                    toast("Opened in a new tab — use the player's download to save", "ok");
+                    return;
+                  }
                   const filename = saveName(id ?? "video", mode, result.note);
                   const ok = await autoSave(result.url, filename);
                   toast(ok ? `Download started · ${filename}` : "Direct save blocked — opened in a new tab instead",
                         ok ? "ok" : "warn");
                   if (!ok) window.open(result.url, "_blank", "noreferrer");
                 }}>
-                  <Download size={13} /> Save {mode.toUpperCase()}
+                  <Download size={13} /> {mode === "mp4" ? "Open MP4" : "Save MP3"}
                 </Btn>
                 <Btn kind="line" onClick={() => navigator.clipboard?.writeText(result.url).then(() => toast("Link copied", "ok"))}>Copy link</Btn>
               </div>

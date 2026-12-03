@@ -77,10 +77,22 @@ export function GrabifyView() {
     if (!consent || arming) return;
     setArming(true); setVaultDead(false);
     setMode("local"); localStorage.setItem(MODE_KEY, "local");
-    toast("Campaign armed — generate links now", "ok");
+    toast("Campaign armed — link created below", "ok");
     pushEvent("info", "grabify · campaign armed (local)");
     await tryVault();
     setArming(false);
+  };
+
+  /* one click: arm on first use, then the link is right there */
+  const [creating, setCreating] = useState(false);
+  const createLink = async () => {
+    if (!consent || creating) return;
+    if (!armed) {
+      setCreating(true);
+      await arm();
+      setCreating(false);
+    }
+    generate(1);
   };
 
   const disarm = () => {
@@ -168,7 +180,7 @@ export function GrabifyView() {
         {armed && <Tag tone="green"><Radio size={9} /> live</Tag>}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-4">
+      <div>
         {/* builder */}
         <Panel>
           <PanelTitle right={live ? <Tag tone="green">armed</Tag> : armed ? <Tag tone="amber">local</Tag> : <Tag tone="dim">unarmed</Tag>}>create a link</PanelTitle>
@@ -201,22 +213,18 @@ export function GrabifyView() {
           </details>
 
           <div className="flex flex-wrap gap-2 mt-4">
-            {!armed ? (
-              <Btn kind="solid" onClick={arm} disabled={!consent || arming}>
-                <Radio size={13} className={arming ? "animate-pulse" : ""} /> {arming ? "Arming…" : "Arm campaign"}
-              </Btn>
-            ) : (
-              <>
-                <Btn kind="solid" onClick={() => generate(1)}><Link2 size={13} /> Generate link</Btn>
-                <Btn kind="line" onClick={() => generate(5)}><Shuffle size={13} /> Batch of 5</Btn>
-                {!live && (
-                  <Btn kind="line" onClick={async () => { setArming(true); await tryVault(); setArming(false); }} disabled={arming}>
-                    <Radio size={13} className={arming ? "animate-pulse" : ""} /> {arming ? "Connecting…" : "Connect vault"}
-                  </Btn>
-                )}
-                <Btn kind="ghost" onClick={disarm} className="text-ink-400">Disarm</Btn>
-              </>
+            <Btn kind="solid" onClick={createLink} disabled={!consent || creating}>
+              <Link2 size={13} /> {creating ? "Arming…" : "Create link"}
+            </Btn>
+            {armed && (
+              <Btn kind="line" onClick={() => generate(5)}><Shuffle size={13} /> Batch of 5</Btn>
             )}
+            {armed && !live && (
+              <Btn kind="line" onClick={async () => { setArming(true); await tryVault(); setArming(false); }} disabled={arming}>
+                <Radio size={13} className={arming ? "animate-pulse" : ""} /> {arming ? "Connecting…" : "Connect vault"}
+              </Btn>
+            )}
+            {armed && <Btn kind="ghost" onClick={disarm} className="text-ink-400">Disarm</Btn>}
             <Btn kind="line" onClick={test} disabled={testing || !consent}>
               <Crosshair size={13} className={testing ? "animate-pulse" : ""} /> {testing ? "Capturing…" : "Test on myself"}
             </Btn>
@@ -235,21 +243,21 @@ export function GrabifyView() {
               local mode — clicks capture on this device{webhookOk ? " and deliver via webhook" : ""}{vaultDead ? " · shared vault unreachable — retry with connect vault" : ""}. add a discord webhook to receive cross-device captures.
             </div>
           )}
-        </Panel>
-
-        {/* capture surface */}
-        <Panel>
-          <PanelTitle>capture surface</PanelTitle>
-          <div className="space-y-1.5">
-            {["IP address", "city · region · country", "coordinates", "ASN / organization", "browser · OS · device", "screen · viewport · DPR", "cores · memory · language", "timezone · referrer", "full user-agent"].map((f) => (
-              <div key={f} className="flex items-center gap-2 font-mono text-[10.5px] text-ink-300">
-                <span className="size-1 bg-ink-400 shrink-0" />{f}
-              </div>
-            ))}
-          </div>
-          <div className="mt-3 pt-3 border-t border-dotted border-ink-700 font-mono text-[9.5px] text-ink-500 leading-relaxed">
-            each link wears an innocuous cover domain. the click resolves the visitor, writes to your vault, and continues to the destination.
-          </div>
+          <details className="mt-4 group">
+            <summary className="focusable cursor-pointer list-none inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-500 hover:text-ink-300">
+              <ChevronRight size={11} className="transition-transform group-open:rotate-90" /> what a click captures
+            </summary>
+            <div className="mt-3 space-y-1.5">
+              {["IP address", "city · region · country", "coordinates", "ASN / organization", "browser · OS · device", "screen · viewport · DPR", "cores · memory · language", "timezone · referrer", "full user-agent"].map((f) => (
+                <div key={f} className="flex items-center gap-2 font-mono text-[10.5px] text-ink-300">
+                  <span className="size-1 bg-ink-400 shrink-0" />{f}
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 font-mono text-[9.5px] text-ink-500 leading-relaxed">
+              each link wears an innocuous cover domain. the click resolves the visitor, writes to your vault, and continues to the destination.
+            </div>
+          </details>
         </Panel>
       </div>
 

@@ -283,6 +283,9 @@ const PLATFORMS: Array<[string, (u: string) => string]> = [
   ["Medium", (u) => `https://medium.com/@${u}`],
   ["VK", (u) => `https://vk.com/${u}`],
   ["Pastebin", (u) => `https://pastebin.com/u/${u}`],
+  ["Bluesky", (u) => `https://bsky.app/profile/${u}`],
+  ["Linktree", (u) => `https://linktr.ee/${u}`],
+  ["Twitch", (u) => `https://www.twitch.tv/${u}`],
   ["DeviantArt", (u) => `https://deviantart.com/${u}`],
   ["Patreon", (u) => `https://patreon.com/${u}`],
   ["Snapchat", (u) => `https://snapchat.com/add/${u}`],
@@ -444,10 +447,36 @@ function hnMod(q: string): Mod {
 
 function redditMod(q: string): Mod {
   return async () => {
+    /* 0 — public profile: city (subreddit.location), age, karma — via read relays */
+    let prof: Row[] = [];
+    try {
+      const a = await jfetch(`https://www.reddit.com/user/${encodeURIComponent(q)}/about.json`, undefined, 6500);
+      const d = a?.data;
+      if (d?.name) {
+        const rows: Row[] = [
+          { k: "reddit id", v: String(d.id ?? "—"), mono: true },
+          { k: "created", v: d.created_utc ? new Date(d.created_utc * 1000).toISOString().slice(0, 10) : "—", mono: true },
+          { k: "karma", v: `${d.link_karma ?? 0} link · ${d.comment_karma ?? 0} comment`, mono: true },
+        ];
+        if (d.subreddit?.title) rows.push({ k: "profile title", v: String(d.subreddit.title).slice(0, 90) });
+        if (d.subreddit?.location) rows.push({ k: "city / location", v: String(d.subreddit.location) });
+        if (d.subreddit?.public_description) rows.push({ k: "bio", v: String(d.subreddit.public_description).slice(0, 150) });
+        if (d.verified) rows.push({ k: "verified", v: "yes" });
+        prof = rows;
+      }
+    } catch { /* profile private / relay refused — archives below still run */ }
+
     /* 1 — PullPush archive: CORS-open comment history */
     try {
       const j = await jfetch(`https://api.pullpush.io/reddit/search/comment/?author=${encodeURIComponent(q)}&size=25&sort=desc`, undefined, 8000);
       const data: any[] = j.data ?? [];
+      if (!data.length && prof.length) {
+        return {
+          id: uid(), title: "Reddit", source: "public profile", status: "ok", conf: 88, rows: prof,
+          links: [{ label: "Profile", url: `https://reddit.com/user/${encodeURIComponent(q)}` }],
+          tags: ["profile on file"],
+        };
+      }
       if (data.length) {
         const subs = Array.from(new Set(data.map((c) => c.subreddit))).slice(0, 5);
         const last = new Date(data[0].created_utc * 1000).toISOString().slice(0, 10);
@@ -455,6 +484,7 @@ function redditMod(q: string): Mod {
         return {
           id: uid(), title: "Reddit", source: "comment archive", status: "ok", conf: 93,
           rows: [
+            ...prof,
             { k: "last activity", v: last, mono: true },
             { k: "archive sample", v: `${data.length} recent comments`, mono: true },
             { k: "active subs", v: subs.map((s) => "r/" + s).join("  "), mono: true },
@@ -596,12 +626,30 @@ function gravatarMod(email: string): Mod {
   return async () => {
     const hash = md5(email.trim().toLowerCase());
     const found = await probeImage(`https://www.gravatar.com/avatar/${hash}?d=404&s=80`);
+
+    /* public profile JSON — display name + city when the account published it */
+    let extra: Row[] = [];
+    try {
+      const j = await jfetch(`https://en.gravatar.com/${hash}.json`, undefined, 5500);
+      const e = Array.isArray(j?.entry) ? j.entry[0] : null;
+      if (e) {
+        if (e.displayName) extra.push({ k: "display name", v: String(e.displayName) });
+        const loc = e.current_location || e.location;
+        if (loc) extra.push({ k: "city / location", v: String(loc) });
+        if (Array.isArray(e.jobs) && e.jobs[0]?.title) extra.push({ k: "work", v: String(e.jobs[0].title).slice(0, 90) });
+        if (Array.isArray(e.accounts) && e.accounts.length) {
+          extra.push({ k: "linked", v: e.accounts.slice(0, 6).map((a: any) => a.shortname || a.url).filter(Boolean).join(", ").slice(0, 140) });
+        }
+      }
+    } catch { /* profile not published — probe result stands */ }
+
     return {
       id: uid(), title: "Avatar anchor", source: "avatar registry",
-      status: found ? "ok" : "warn", conf: found ? 99 : undefined,
+      status: found || extra.length ? "ok" : "warn", conf: found ? 99 : undefined,
       rows: [
         { k: "md5", v: hash, mono: true },
         { k: "avatar", v: found ? "registered — image live" : "no avatar on record" },
+        ...extra,
       ],
       images: found ? [{ label: "gravatar", url: `https://www.gravatar.com/avatar/${hash}?s=400` }] : [],
       links: [
@@ -1042,6 +1090,10 @@ function gitlabMod(q: string): Mod {
           { k: "id", v: String(u.id), mono: true },
           { k: "name", v: u.name ?? "—" },
           { k: "state", v: u.state ?? "—" },
+          ...(u.location ? [{ k: "city / location", v: String(u.location) }] : []),
+          ...(u.bio ? [{ k: "bio", v: String(u.bio).slice(0, 150) }] : []),
+          ...(u.created_at ? [{ k: "created", v: String(u.created_at).slice(0, 10), mono: true }] : []),
+          ...(typeof u.followers === "number" ? [{ k: "followers", v: String(u.followers), mono: true }] : []),
         ],
         images: u.avatar_url ? [{ label: "avatar", url: String(u.avatar_url).startsWith("/") ? "https://gitlab.com" + u.avatar_url : String(u.avatar_url) }] : [],
         links: [{ label: "Profile", url: u.web_url ?? `https://gitlab.com/${q}` }],
@@ -1187,6 +1239,132 @@ function steamMod(q: string): Mod {
       return { id: uid(), title: "Steam", source: "profile relay", status: "err", rows: [{ k: "status", v: "relays refused" }], links: [{ label: "Search", url: `https://steamcommunity.com/search/users/#text=${encodeURIComponent(q)}` }] };
     }
   };
+}
+
+/* fetch a public profile page through the read relays and pull its OpenGraph */
+async function pageMeta(url: string): Promise<{ ok: boolean; title?: string; desc?: string }> {
+  try {
+    const txt = await relayedText(url, 7000);
+    if (!txt || txt.length < 200) return { ok: false };
+    const pick = (res: RegExp[]) => {
+      for (const re of res) {
+        const m = txt.match(re);
+        const v = m?.[1]?.trim();
+        if (v) return v;
+      }
+      return undefined;
+    };
+    const title = pick([
+      /<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i,
+      /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i,
+      /<title[^>]*>([^<]{2,140})<\/title>/i,
+    ]);
+    const desc = pick([
+      /<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i,
+      /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:description["']/i,
+      /<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i,
+    ]);
+    if (!title && !desc) return { ok: false };
+    if (/page not found|404 not found|doesn.t exist|could not find/i.test(`${title ?? ""} ${desc ?? ""}`)) return { ok: false };
+    return { ok: true, title, desc };
+  } catch { return { ok: false }; }
+}
+
+function metaMod(opts: {
+  title: string; handle: string; url: string; linkLabel?: string;
+  cityFrom?: "title" | "desc";
+}): Mod {
+  return async () => {
+    const m = await pageMeta(opts.url);
+    if (!m.ok) {
+      return {
+        id: uid(), title: opts.title, source: "relay", status: "warn",
+        rows: [{ k: "account", v: "no public profile at this handle" }],
+        links: [{ label: opts.linkLabel ?? opts.title, url: opts.url }],
+      };
+    }
+    const rows: Row[] = [{ k: "handle", v: "@" + opts.handle, mono: true }];
+    if (m.title) rows.push({ k: "name", v: m.title.slice(0, 120) });
+    if (m.desc) rows.push({ k: "public bio", v: m.desc.slice(0, 170) });
+    /* many profile pages put the city right in the og line — surface it verbatim */
+    const city = (m.desc ?? m.title ?? "").match(/\b([A-Z][\w .'-]{2,40},\s*[A-Z]{2,3}\b|^[A-Z][\w .'-]{2,30}$)/);
+    if (opts.cityFrom && city) rows.push({ k: "city / location line", v: city[1].trim() });
+    return {
+      id: uid(), title: opts.title, source: "profile page", status: "ok", conf: 84, rows,
+      links: [{ label: opts.linkLabel ?? "Profile", url: opts.url }],
+      tags: ["public page"],
+    };
+  };
+}
+
+function blueskyMod(q: string): Mod {
+  return async () => {
+    try {
+      const j = await jfetch(`https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(q)}`);
+      if (!j?.did) throw new Error("no profile");
+      const rows: Row[] = [
+        { k: "name", v: j.displayName ?? "—" },
+        { k: "handle", v: "@" + (j.handle ?? q), mono: true },
+        { k: "did", v: String(j.did), mono: true },
+        { k: "followers / following", v: `${j.followersCount ?? 0} / ${j.followingCount ?? 0}`, mono: true },
+        { k: "posts", v: String(j.postsCount ?? 0), mono: true },
+      ];
+      if (j.createdAt) rows.push({ k: "created", v: String(j.createdAt).slice(0, 10), mono: true });
+      if (j.description) rows.push({ k: "bio", v: String(j.description).slice(0, 160) });
+      return {
+        id: uid(), title: "Bluesky", source: "live api", status: "ok", conf: 95, rows,
+        images: j.avatar ? [{ label: "avatar", url: String(j.avatar) }] : [],
+        links: [{ label: "Profile", url: `https://bsky.app/profile/${j.handle ?? q}` }],
+        tags: ["account confirmed"],
+      };
+    } catch {
+      return {
+        id: uid(), title: "Bluesky", source: "live api", status: "warn",
+        rows: [{ k: "account", v: "no bluesky profile at this handle" }],
+        links: [{ label: "Bluesky", url: `https://bsky.app/profile/${encodeURIComponent(q)}` }],
+      };
+    }
+  };
+}
+
+function twitchMod(q: string): Mod {
+  return metaMod({ title: "Twitch", handle: q, url: `https://www.twitch.tv/${q}`, linkLabel: "Channel", cityFrom: "desc" });
+}
+function youtubeChannelMod(q: string): Mod {
+  return async () => {
+    const m = await pageMeta(`https://www.youtube.com/@${q}`);
+    if (!m.ok) {
+      return {
+        id: uid(), title: "YouTube channel", source: "relay", status: "warn",
+        rows: [{ k: "channel", v: "no public channel at this handle" }],
+        links: [{ label: "YouTube", url: `https://www.youtube.com/@${encodeURIComponent(q)}` }],
+      };
+    }
+    const blob = `${m.title ?? ""} ${m.desc ?? ""}`;
+    const subs = blob.match(/([\d.,KM]+)\s*subscribers/i)?.[1];
+    const videos = blob.match(/([\d.,KM]+)\s*videos/i)?.[1];
+    const views = blob.match(/([\d.,KM]+)\s*views/i)?.[1];
+    const rows: Row[] = [{ k: "handle", v: "@" + q, mono: true }];
+    if (m.title) rows.push({ k: "channel", v: m.title.replace(/\s*-\s*YouTube$/i, "").slice(0, 120) });
+    if (subs) rows.push({ k: "subscribers", v: subs, mono: true });
+    if (videos) rows.push({ k: "videos", v: videos, mono: true });
+    if (views) rows.push({ k: "views", v: views, mono: true });
+    if (m.desc) rows.push({ k: "about", v: m.desc.slice(0, 170) });
+    return {
+      id: uid(), title: "YouTube channel", source: "channel page", status: "ok", conf: 86, rows,
+      links: [{ label: "Channel", url: `https://www.youtube.com/@${encodeURIComponent(q)}` }],
+      tags: ["public page"],
+    };
+  };
+}
+function telegramMod(q: string): Mod {
+  return metaMod({ title: "Telegram", handle: q, url: `https://t.me/${q}`, linkLabel: "Channel" });
+}
+function linktreeMod(q: string): Mod {
+  return metaMod({ title: "Linktree", handle: q, url: `https://linktr.ee/${q}`, cityFrom: "desc" });
+}
+function soundcloudMod(q: string): Mod {
+  return metaMod({ title: "SoundCloud", handle: q, url: `https://soundcloud.com/${q}`, cityFrom: "desc" });
 }
 
 function tiktokLiveMod(q: string): Mod {
@@ -1633,6 +1811,12 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       live("minecraft", minecraftMod(q));
       live("npm", npmMod(q));
       live("dev.to", devtoMod(q));
+      live("bluesky", blueskyMod(q));
+      live("twitch", twitchMod(q));
+      live("youtube channel", youtubeChannelMod(q));
+      live("telegram", telegramMod(q));
+      live("linktree", linktreeMod(q));
+      live("soundcloud", soundcloudMod(q));
       if (opts.index) mods.push({ name: "presence sweep", run: async () => sweepModule(q) });
       pivot("dorks", () => dorkModule(q, "username"));
       break;

@@ -214,13 +214,16 @@ export default async function handler(req: any, res: any) {
     res.end(bytes);
   } catch (e: any) {
     const code = String(e?.code || "");
+    const raw = String(e?.message || e);
     const message =
       CODE_MESSAGES[code] ||
-      (String(e?.message || e) === "TIMEOUT"
+      (raw === "TIMEOUT"
         ? "YouTube took too long to answer the converter"
-        : /too large/i.test(String(e?.message || ""))
+        : /too large/i.test(raw)
           ? "that video is too large for the converter to remux"
-          : "the converter could not resolve that video");
+          : /ffmpeg|remux|source status|ENOENT|EACCES|pipeline|aborted/i.test(raw)
+            ? `mp4 remux failed — ${raw.slice(0, 140)}`
+            : "the converter could not resolve that video");
     const status = code === "INVALID_URL" || code === "NOT_FOUND" ? 400 : 502;
     if (!res.headersSent) res.status(status).json({ error: message, code: code || undefined });
   } finally {

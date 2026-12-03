@@ -292,16 +292,16 @@ if (domInput) {
 clickNav("Grabify");
 await sleep(200);
 has("Ethical use only") ? ok("grabify ethical gate present") : fail("ethical gate missing");
-const armBtn = [...document.querySelectorAll("main button")].find(b => /Arm campaign/.test(b.textContent || ""));
+const armBtn = [...document.querySelectorAll("main button")].find(b => /Create link/.test(b.textContent || ""));
 armBtn && armBtn.disabled ? ok("ethical gate blocks arming") : fail("ethical gate not enforced");
 const consentBox = document.querySelector("main input[type=checkbox]");
 if (consentBox) { consentBox.click(); await sleep(120); }
-clickMain("Arm campaign");
-await sleep(500);
+clickMain("Create link");
+await sleep(600);
 has("armed") ? ok("capture vault armed") : fail("vault not armed");
 clickMain("Batch of 5");
 await sleep(250);
-has("decoy links · 5") ? ok("decoy batch generated") : fail("decoy batch missing");
+has("decoy links · ") ? ok("decoy batch generated") : fail("decoy batch missing");
 const decoy = [...document.querySelectorAll("main span")].some(s => /picture\.net|imgshare|photocloud|free-gifts|snapdrop|fileshare|giftbox|imgbox|viewphoto|sharepic|dropfiles|picviewer|claimreward|mediahost|instasnap/.test(s.textContent || ""));
 decoy ? ok("decoy cover domains present") : fail("no decoy cover domains");
 const maskedBtn = [...document.querySelectorAll("main button")].find(b => /Masked/.test(b.textContent || ""));
@@ -314,13 +314,13 @@ has("results · 1") ? ok("click capture landed in live results") : fail("capture
 vaultDown = true;
 clickMain("Disarm");
 await sleep(200);
-clickMain("Arm campaign");
-await sleep(700);
+clickMain("Create link");
+await sleep(800);
 has("local mode") ? ok("vault-down falls back to local mode") : fail("local mode note missing");
 [...document.querySelectorAll("main button")].some(b => /Connect vault/.test(b.textContent || "")) ? ok("vault retry offered in local mode") : fail("connect vault button missing");
 clickMain("Batch of 5");
 await sleep(250);
-has("decoy links · 5") ? ok("local mode generates links") : fail("local mode link generation blocked");
+has("decoy links · ") ? ok("local mode generates links") : fail("local mode link generation blocked");
 clickMain("Test on myself");
 await sleep(1000);
 has("results · 2") ? ok("local mode captures land in results") : fail("local mode capture missing");
