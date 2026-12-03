@@ -1,14 +1,15 @@
 /**
- * cloud.ts — account sign-in + SQLite research database hosted on GitHub.
+ * cloud.ts — account sign-in + SQLite research database in the cloud.
  *
- * How it works (no server of ours anywhere):
- *  - Sign-in  : the user pastes a classic GitHub PAT (gist scope). Validated
- *               against GET /user. Token lives only in this browser.
- *  - Database : real SQLite (sql.js, wasm inlined) running in the page.
- *  - Storage  : the serialized .sqlite file (base64) lives in a *secret gist*
- *               owned by the user — the "SQL DB on GitHub". Close the tab,
- *               clear the cache, switch machines: sign back in, the research
- *               history is pulled out of the gist and restored.
+ * Two providers, one database engine:
+ *  - GitHub : classic PAT (gist scope). The serialized SQLite file lives in a
+ *             *secret gist* owned by the user.
+ *  - Google : Google Identity Services (sign-in button). The same serialized
+ *             SQLite file lives in the user's *Google Drive* (drive.file scope,
+ *             only ever sees the one file this app creates).
+ *
+ * Both are pure client-side flows — no server of ours anywhere. Close the tab,
+ * clear the cache, switch machines: sign back in, history comes back.
  */
 import initSqlJs from "sql.js/dist/sql-wasm-inline.js";
 import type { SqlJsDatabase, SqlJsStatic } from "sql.js/dist/sql-wasm-inline.js";
@@ -20,10 +21,18 @@ const GIST_KEY = "proxy_gh_gist_v1";
 const USER_KEY = "proxy_gh_user_v1";
 const GIST_FILE = "research.sqlite.b64";
 
-export interface CloudUser { login: string; avatar: string; name: string | null }
+const GID_KEY = "proxy_g_gid_v1";
+const GUSER_KEY = "proxy_g_user_v1";
+const GFILE_KEY = "proxy_g_file_v1";
+const GFILE_NAME = "osintape-research.sqlite.b64";
+const GSCOPE = "openid email profile https://www.googleapis.com/auth/drive.file";
+
+export type Provider = "github" | "google";
+export interface CloudUser { login: string; avatar: string; name: string | null; provider: Provider }
 export interface CloudStatus {
   state: "off" | "connecting" | "on";
   user: CloudUser | null;
+  provider: Provider | null;
   lastSync: number | null;
   epoch: number; // bumps on every successful connect (drives hydration)
   error: string | null;
@@ -55,7 +64,9 @@ CREATE TABLE IF NOT EXISTS kv (
 let SQL: SqlJsStatic | null = null;
 let db: SqlJsDatabase | null = null;
 let hydrated = false;
-let status: CloudStatus = { state: "off", user: null, lastSync: null, epoch: 0, error: null, syncing: false };
+let status: CloudStatus = {
+  state: "off", user: null, provider: null, lastSync: null, epoch: 0, error: null, syncing: false,
+};
 const listeners = new Set<() => void>();
 let syncTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingSnap: Snapshot | null = null;
@@ -89,6 +100,25 @@ function fromB64(b64: string): Uint8Array {
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
+}
+
+/* ------------------------------ sqlite ----------------------------- */
+
+async function ensureSql(): Promise<SqlJsStatic> {
+  if (!SQL) SQL = await initSqlJs();
+  return SQL;
+}
+
+function openDb(bytes?: Uint8Array): void {
+  if (!SQL) throw new Error("sqlite not initialized");
+  try {
+    db = bytes && bytes.length ? new SQL.Database(bytes) : new SQL.Database();
+    db.run(SCHEMA);
+  } catch {
+    // corrupt payload → fresh database (never lose the session over it)
+    db = new SQL.Database();
+    db.run(SCHEMA);
+  }
 }
 
 /* ----------------------------- github ----------------------------- */
@@ -141,7 +171,6 @@ async function putGist(content: string): Promise<void> {
       return;
     } catch (e) {
       if ((e as { status?: number }).status !== 404) throw e;
-      // gist vanished — fall through and recreate
       localStorage.removeItem(GIST_KEY);
     }
   }
@@ -156,35 +185,14 @@ async function putGist(content: string): Promise<void> {
   localStorage.setItem(GIST_KEY, g.id);
 }
 
-/* ------------------------------ sqlite ----------------------------- */
-
-async function ensureSql(): Promise<SqlJsStatic> {
-  if (!SQL) SQL = await initSqlJs();
-  return SQL;
-}
-
-function openDb(bytes?: Uint8Array): void {
-  if (!SQL) throw new Error("sqlite not initialized");
-  try {
-    db = bytes && bytes.length ? new SQL.Database(bytes) : new SQL.Database();
-    db.run(SCHEMA);
-  } catch {
-    // corrupt payload → fresh database (never lose the session over it)
-    db = new SQL.Database();
-    db.run(SCHEMA);
-  }
-}
-
-/* ---------------------------- lifecycle ---------------------------- */
-
-export async function connectCloud(pat: string): Promise<CloudUser> {
+export async function connectGitHub(pat: string): Promise<CloudUser> {
   const token = pat.trim();
   if (!token) throw new Error("Paste a GitHub token first.");
   emit({ state: "connecting", error: null });
   localStorage.setItem(TOKEN_KEY, token);
   try {
     const u = await gh<{ login: string; avatar_url: string; name: string | null }>("/user");
-    const user: CloudUser = { login: u.login, avatar: u.avatar_url, name: u.name ?? null };
+    const user: CloudUser = { login: u.login, avatar: u.avatar_url, name: u.name ?? null, provider: "github" };
     localStorage.setItem(USER_KEY, JSON.stringify(user));
 
     await ensureSql();
@@ -198,7 +206,7 @@ export async function connectCloud(pat: string): Promise<CloudUser> {
     if (!content) await putGist(toB64(db!.export()));
 
     hydrated = false;
-    emit({ state: "on", user, error: null, epoch: status.epoch + 1 });
+    emit({ state: "on", user, provider: "github", error: null, epoch: status.epoch + 1 });
     return user;
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -207,20 +215,232 @@ export async function connectCloud(pat: string): Promise<CloudUser> {
       localStorage.removeItem(TOKEN_KEY);
       localStorage.removeItem(USER_KEY);
     }
-    emit({ state: "off", user: null, error: msg });
+    emit({ state: "off", user: null, provider: null, error: msg });
     throw e instanceof Error ? e : new Error(msg);
   }
 }
 
+/* ------------------------------ google ---------------------------- */
+
+interface GisResp {
+  access_token?: string; expires_in?: number; id_token?: string;
+  error?: string; error_description?: string;
+}
+interface GisErr { type?: string; message?: string }
+interface GisTokenClient { requestAccessToken(override?: { prompt?: string }): void }
+
+function getGoogleClientId(): string {
+  try { return localStorage.getItem(GID_KEY) || ""; } catch { return ""; }
+}
+
+export function setGoogleClientId(id: string): void {
+  localStorage.setItem(GID_KEY, id.trim());
+}
+
+export function hasGoogleClientId(): boolean { return !!getGoogleClientId(); }
+
+function loadGisScript(): Promise<void> {
+  const g = (window as unknown as { google?: { accounts?: { oauth2?: unknown } } }).google;
+  if (g?.accounts?.oauth2) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>("script[data-gis]");
+    if (existing) {
+      existing.addEventListener("load", () => resolve());
+      existing.addEventListener("error", () => reject(new Error("failed to load Google sign-in script")));
+      return;
+    }
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client";
+    s.async = true;
+    s.defer = true;
+    s.dataset.gis = "1";
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error("failed to load Google sign-in script"));
+    document.head.appendChild(s);
+  });
+}
+
+function gisClient(callback: (r: GisResp) => void, error_callback?: (e: GisErr) => void): GisTokenClient {
+  const oauth2 = (window as unknown as {
+    google: { accounts: { oauth2: { initTokenClient(cfg: Record<string, unknown>): GisTokenClient } } };
+  }).google.accounts.oauth2;
+  return oauth2.initTokenClient({
+    client_id: getGoogleClientId(),
+    scope: GSCOPE,
+    callback,
+    ...(error_callback ? { error_callback } : {}),
+  });
+}
+
+/** current access token, silently re-issued when expired */
+async function ensureGToken(): Promise<string> {
+  if (gAccessToken && Date.now() < gExpiresAt) return gAccessToken;
+  if (!getGoogleClientId()) throw new Error("Google Client ID not set.");
+  await loadGisScript();
+  return new Promise((resolve, reject) => {
+    let client: GisTokenClient;
+    try {
+      client = gisClient((r) => {
+        if (r.error || !r.access_token) { reject(new Error(r.error_description || r.error || "Google token failed")); return; }
+        gAccessToken = r.access_token;
+        gExpiresAt = Date.now() + (Number(r.expires_in || 3600) - 60) * 1000;
+        resolve(gAccessToken);
+      }, (e) => reject(new Error(e.message || "Google sign-in failed")));
+    } catch (e) { reject(e); return; }
+    try { client.requestAccessToken({ prompt: "" }); }
+    catch (e) { reject(e instanceof Error ? e : new Error(String(e))); }
+  });
+}
+
+let gAccessToken: string | null = null;
+let gExpiresAt = 0;
+
+async function gfetch(url: string, init?: RequestInit): Promise<Response> {
+  const tok = await ensureGToken();
+  return fetch(url, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${tok}`,
+      ...(init?.headers as Record<string, string> | undefined),
+    },
+  });
+}
+
+async function driveFind(): Promise<string | null> {
+  const q = encodeURIComponent(`name='${GFILE_NAME}' and trashed=false`);
+  const res = await gfetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&spaces=drive`);
+  if (!res.ok) throw new Error(`Drive list failed (${res.status})`);
+  const j = await res.json() as { files?: Array<{ id: string }> };
+  return j.files?.[0]?.id ?? null;
+}
+
+async function driveDownload(id: string): Promise<string | null> {
+  const res = await gfetch(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Drive download failed (${res.status})`);
+  return res.text();
+}
+
+async function driveUpload(content: string): Promise<void> {
+  const cached = localStorage.getItem(GFILE_KEY);
+  const target = cached || await driveFind();
+  if (target) {
+    const res = await gfetch(
+      `https://www.googleapis.com/upload/drive/v3/files/${target}?uploadType=media`,
+      { method: "PATCH", headers: { "Content-Type": "text/plain" }, body: content },
+    );
+    if (res.ok) { localStorage.setItem(GFILE_KEY, target); return; }
+    if (res.status !== 404) throw new Error(`Drive update failed (${res.status})`);
+    localStorage.removeItem(GFILE_KEY);
+  }
+  const boundary = "osintape" + Math.random().toString(36).slice(2);
+  const meta = JSON.stringify({ name: GFILE_NAME, description: "osintape · research database" });
+  const body =
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n` +
+    `--${boundary}\r\nContent-Type: text/plain\r\n\r\n${content}\r\n--${boundary}--`;
+  const res = await gfetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart", {
+    method: "POST",
+    headers: { "Content-Type": `multipart/related; boundary=${boundary}` },
+    body,
+  });
+  if (!res.ok) throw new Error(`Drive create failed (${res.status})`);
+  const j = await res.json() as { id?: string };
+  if (j.id) localStorage.setItem(GFILE_KEY, j.id);
+}
+
+async function openGoogleDb(): Promise<void> {
+  await ensureSql();
+  let bytes: Uint8Array | undefined;
+  const fileId = localStorage.getItem(GFILE_KEY);
+  try {
+    const content = fileId ? await driveDownload(fileId) : await driveFind().then((id) => (id ? driveDownload(id) : null));
+    if (content) {
+      try { bytes = fromB64(content); } catch { bytes = undefined; }
+    }
+  } catch { /* offline/list hiccup → fresh local db, next sync repairs */ }
+  openDb(bytes);
+  if (!bytes) await driveUpload(toB64(db!.export()));
+}
+
+function decodeIdToken(idToken: string): Record<string, string> {
+  const part = idToken.split(".")[1] || "";
+  const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
+  return JSON.parse(atob(b64)) as Record<string, string>;
+}
+
+/** Full Google sign-in (button → popup). */
+export async function connectGoogle(): Promise<CloudUser> {
+  if (!getGoogleClientId()) throw new Error("Set your Google Client ID first.");
+  emit({ state: "connecting", error: null });
+  try {
+    await loadGisScript();
+    const profile = await new Promise<{ login: string; avatar: string; name: string | null }>((resolve, reject) => {
+      let client: GisTokenClient;
+      try {
+        client = gisClient((r) => {
+          if (r.error || !r.access_token) { reject(new Error(r.error_description || r.error || "Google sign-in was denied")); return; }
+          gAccessToken = r.access_token;
+          gExpiresAt = Date.now() + (Number(r.expires_in || 3600) - 60) * 1000;
+          try {
+            const claims = r.id_token ? decodeIdToken(r.id_token) : {};
+            resolve({
+              login: claims.email || claims.sub || "google user",
+              avatar: claims.picture || "",
+              name: claims.name || null,
+            });
+          } catch { reject(new Error("could not read Google profile")); }
+        }, (e) => reject(new Error(e.message || "Google sign-in failed")));
+      } catch (e) { reject(e); return; }
+      try { client.requestAccessToken(); }
+      catch (e) { reject(e instanceof Error ? e : new Error(String(e))); }
+    });
+
+    const user: CloudUser = { ...profile, provider: "google" };
+    localStorage.setItem(GUSER_KEY, JSON.stringify(user));
+
+    await openGoogleDb();
+
+    hydrated = false;
+    emit({ state: "on", user, provider: "google", error: null, epoch: status.epoch + 1 });
+    return user;
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    emit({ state: "off", user: null, provider: null, error: msg });
+    throw e instanceof Error ? e : new Error(msg);
+  }
+}
+
+/** Silent re-login for Google after a reload (no popup if consent stands). */
+async function reconnectGoogle(): Promise<void> {
+  const raw = localStorage.getItem(GUSER_KEY);
+  if (!raw || !getGoogleClientId()) return;
+  emit({ state: "connecting", error: null });
+  try {
+    await ensureGToken();
+    const user = JSON.parse(raw) as CloudUser;
+    user.provider = "google";
+    await openGoogleDb();
+    hydrated = false;
+    emit({ state: "on", user, provider: "google", error: null, epoch: status.epoch + 1 });
+  } catch {
+    emit({ state: "off", user: null, provider: null, error: null });
+  }
+}
+
+/* --------------------------- lifecycle ----------------------------- */
+
 export function disconnectCloud(): void {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem(USER_KEY);
+  localStorage.removeItem(GUSER_KEY);
+  gAccessToken = null;
+  gExpiresAt = 0;
   try { db?.close(); } catch { /* noop */ }
   db = null;
   hydrated = false;
   pendingSnap = null;
   if (syncTimer) { clearTimeout(syncTimer); syncTimer = null; }
-  emit({ state: "off", user: null, lastSync: null, error: null, syncing: false });
+  emit({ state: "off", user: null, provider: null, lastSync: null, error: null, syncing: false });
 }
 
 /** Pull the cloud snapshot out of SQLite. Called once per connect by the store. */
@@ -295,6 +515,12 @@ function writeSnapshot(snap: Snapshot): void {
   }
 }
 
+async function uploadDb(): Promise<void> {
+  const b64 = toB64(db!.export());
+  if (status.provider === "google") await driveUpload(b64);
+  else await putGist(b64);
+}
+
 export async function cloudSyncNow(): Promise<void> {
   if (status.state !== "on" || !db || !hydrated) return;
   const snap = pendingSnap;
@@ -303,13 +529,13 @@ export async function cloudSyncNow(): Promise<void> {
   if (inFlight) {
     try { await inFlight; } catch { /* previous attempt already reported */ }
   }
-  if (!snap && status.lastSync) return; // manual press with nothing new → no-op
+  if (!snap && status.lastSync) return; // nothing new since last sync
 
   const run = (async () => {
     emit({ syncing: true });
     try {
       if (snap) writeSnapshot(snap);
-      await putGist(toB64(db!.export()));
+      await uploadDb();
       emit({ lastSync: Date.now(), error: null, syncing: false });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -337,6 +563,11 @@ if (typeof document !== "undefined") {
 }
 
 /* auto reconnect on app start */
-if (typeof localStorage !== "undefined" && localStorage.getItem(TOKEN_KEY)) {
-  void connectCloud(localStorage.getItem(TOKEN_KEY)!).catch(() => { /* status already set */ });
+if (typeof localStorage !== "undefined") {
+  const ghToken = localStorage.getItem(TOKEN_KEY);
+  if (ghToken) {
+    void connectGitHub(ghToken).catch(() => { /* status already set */ });
+  } else if (localStorage.getItem(GUSER_KEY) && localStorage.getItem(GID_KEY)) {
+    void reconnectGoogle().catch(() => { /* status already set */ });
+  }
 }

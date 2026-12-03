@@ -1,89 +1,11 @@
 import { useMemo, useState } from "react";
-import { Download, History as HistoryIcon, RefreshCw, Search, Trash2 } from "lucide-react";
+import { Download, History as HistoryIcon, Search, Trash2 } from "lucide-react";
 import { TYPE_LABEL, download, timeAgo } from "../../lib/engine";
 import { useStore } from "../../lib/store";
-import { Btn, Dot, Empty, GithubGlyph, Panel, Tag, inputCls } from "../ui";
+import { Btn, Dot, Empty, Panel, Tag, inputCls } from "../ui";
+import { AuthCard } from "../AuthPanel";
 import { ViewHead } from "./Shell";
 import { cn } from "../../utils/cn";
-
-function CloudCard() {
-  const { cloud, signIn, signOut, syncNow, toast } = useStore();
-  const [pat, setPat] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  const doSignIn = async () => {
-    setBusy(true); setErr(null);
-    try {
-      const u = await signIn(pat);
-      setPat("");
-      toast(`Signed in as ${u.login} — database connected`, "ok");
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
-    } finally { setBusy(false); }
-  };
-
-  if (cloud.state === "on" && cloud.user) {
-    return (
-      <Panel className="mb-4">
-        <div className="flex items-center gap-3 flex-wrap">
-          <img src={cloud.user.avatar} alt="" referrerPolicy="no-referrer"
-            className="size-9 rounded-full border border-ink-600 bg-ink-800 shrink-0" />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="text-[13px] font-semibold text-ink-100">{cloud.user.login}</span>
-              <Tag tone="green">sqlite · synced</Tag>
-            </div>
-            <div className="font-mono text-[10.5px] text-ink-500 mt-0.5">
-              research.sqlite.b64 on github{cloud.lastSync ? ` · last sync ${timeAgo(cloud.lastSync)}` : " · not synced yet"}
-            </div>
-          </div>
-          <div className="ml-auto flex gap-2">
-            <Btn kind="line" disabled={cloud.syncing} onClick={() => { void syncNow(); toast("Syncing database…", "info"); }}>
-              <RefreshCw size={12} className={cloud.syncing ? "animate-spin" : undefined} /> {cloud.syncing ? "Syncing" : "Sync now"}
-            </Btn>
-            <Btn kind="line" onClick={() => { signOut(); toast("Signed out — history stays on this device", "warn"); }}>Sign out</Btn>
-          </div>
-        </div>
-        {cloud.error && <div className="mt-2.5 text-[11.5px] text-amberish">sync issue: {cloud.error}</div>}
-      </Panel>
-    );
-  }
-
-  return (
-    <Panel className="mb-4">
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-        <div className="size-9 rounded-lg border border-ink-600 bg-ink-800 grid place-items-center shrink-0 text-ink-200">
-          <GithubGlyph size={16} />
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="text-[13px] font-semibold text-ink-100">Sign in to sync your history</div>
-          <div className="text-[11.5px] text-ink-400 mt-0.5 leading-relaxed">
-            Every research run saves into a real SQLite database kept on your GitHub account —
-            close the tab, clear the cache, new machine: sign back in and it is all still here.
-          </div>
-        </div>
-        <div className="flex gap-2 w-full sm:w-auto">
-          <input
-            type="password" value={pat} onChange={(e) => setPat(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && pat.trim() && !busy) void doSignIn(); }}
-            placeholder="GitHub token · gist scope"
-            className={cn(inputCls, "sm:w-[230px] font-mono")}
-          />
-          <Btn kind="solid" disabled={busy || !pat.trim()} onClick={() => void doSignIn()}>
-            {busy ? "Connecting…" : "Connect"}
-          </Btn>
-        </div>
-      </div>
-      {err && <div className="mt-2 text-[11.5px] text-danger">{err}</div>}
-      <div className="mt-2.5 text-[10.5px] text-ink-500">
-        classic token, <span className="text-ink-400">gist</span> scope only — stored in this browser, never on a server of ours.{" "}
-        <a href="https://github.com/settings/tokens/new?scopes=gist&description=osintape" target="_blank" rel="noreferrer"
-          className="underline text-ink-400 hover:text-ink-200">create one →</a>
-      </div>
-    </Panel>
-  );
-}
 
 export function HistoryView() {
   const { history, removeHistory, clearHistory, setReplay, go, toast, cloud } = useStore();
@@ -121,7 +43,7 @@ export function HistoryView() {
           </div>
         } />
 
-      <CloudCard />
+      <AuthCard />
 
       <div className="flex flex-col sm:flex-row gap-2 mb-4">
         <div className="flex items-center gap-2 flex-1 rounded-lg border border-ink-600 bg-ink-900 px-3 h-9">

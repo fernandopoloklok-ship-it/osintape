@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from "react";
 import { DEFAULT_OPTS, uid } from "./engine";
 import type { EngineOpts, EvKind, LookupRecord } from "./engine";
-import { cloudLoad, cloudScheduleSync, cloudSyncNow, connectCloud, disconnectCloud, getCloudStatus, subscribeCloud } from "./cloud";
+import { cloudLoad, cloudScheduleSync, cloudSyncNow, connectGitHub, connectGoogle, disconnectCloud, getCloudStatus, subscribeCloud } from "./cloud";
 import type { CloudStatus, CloudUser } from "./cloud";
 
 export interface ActivityEvent { id: string; ts: number; kind: EvKind; text: string }
@@ -113,7 +113,8 @@ interface Store {
   replay: LookupRecord | null;
   setReplay: (r: LookupRecord | null) => void;
   cloud: CloudStatus;
-  signIn: (pat: string) => Promise<CloudUser>;
+  signInGitHub: (pat: string) => Promise<CloudUser>;
+  signInGoogle: () => Promise<CloudUser>;
   signOut: () => void;
   syncNow: () => Promise<void>;
 }
@@ -248,7 +249,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     clearSeed: () => setSearchSeed(null),
     replay, setReplay,
     cloud,
-    signIn: (pat) => connectCloud(pat),
+    signInGitHub: (pat) => connectGitHub(pat),
+    signInGoogle: () => connectGoogle(),
     signOut: () => { cloudHydrated.current = false; disconnectCloud(); },
     syncNow: () => cloudSyncNow(),
   }), [view, go, motion, opts, history, watchlist, activity, toasts, notifs, sessionLookups, searchSeed, replay, cloud, pushEvent, toast, dismissToast]);
