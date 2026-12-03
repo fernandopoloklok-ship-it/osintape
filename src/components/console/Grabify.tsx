@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Trash2, Crosshair, ExternalLink, Check, ShieldAlert, Download, Eye, Link2, Shuffle, Radio, ChevronDown } from "lucide-react";
+import { Copy, Trash2, Crosshair, ExternalLink, Check, ShieldAlert, Download, Eye, Link2, Shuffle, Radio, ChevronDown, ChevronRight } from "lucide-react";
 import type { Capture, GrabPayload, StoredCapture, Vault } from "../../lib/engine";
 import { captureVisitor, encodeGrab, sendCapture, download, timeAgo, createVault, vaultRead, vaultAppend, parseVault, vaultToken, randomCover } from "../../lib/engine";
 import { useStore } from "../../lib/store";
@@ -171,19 +171,34 @@ export function GrabifyView() {
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-4">
         {/* builder */}
         <Panel>
-          <PanelTitle right={live ? <Tag tone="green">armed</Tag> : armed ? <Tag tone="amber">local</Tag> : <Tag tone="dim">unarmed</Tag>}>campaign</PanelTitle>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <Field label="destination" hint="visitor lands here after the grab">
-              <input value={dest} onChange={(e) => setDest(e.target.value)} placeholder="https://…" spellCheck={false} className={inputCls} />
-            </Field>
-            <Field label="campaign label">
-              <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="campaign-01" spellCheck={false} className={inputCls} />
-            </Field>
+          <PanelTitle right={live ? <Tag tone="green">armed</Tag> : armed ? <Tag tone="amber">local</Tag> : <Tag tone="dim">unarmed</Tag>}>create a link</PanelTitle>
+          {/* the whole flow, in order — nothing else to figure out */}
+          <div className="mb-3.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-500">
+            {["1 · consent", "2 · arm", "3 · generate", "4 · share"].map((s, i) => (
+              <span key={s} className="flex items-center gap-2">
+                {i > 0 && <span className="text-ink-700">→</span>}
+                <span className={armed || i === 0 ? "text-ink-300" : ""}>{s}</span>
+              </span>
+            ))}
           </div>
-          <Field label="discord webhook" hint="optional · extra delivery channel">
-            <input value={webhook} onChange={(e) => setWebhook(e.target.value)} placeholder="https://discord.com/api/webhooks/…" spellCheck={false}
-              className={cn(inputCls, "font-mono text-[11.5px] mt-3", webhook && !webhookOk && "border-danger/50")} />
+          <Field label="destination" hint="where visitors land after the grab — this is the only field you need">
+            <input value={dest} onChange={(e) => setDest(e.target.value)} placeholder="https://…" spellCheck={false} className={inputCls} />
           </Field>
+
+          <details className="mt-3 group">
+            <summary className="focusable cursor-pointer list-none inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-500 hover:text-ink-300">
+              <ChevronRight size={11} className="transition-transform group-open:rotate-90" /> advanced — label & webhook
+            </summary>
+            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label="campaign label">
+                <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="campaign-01" spellCheck={false} className={inputCls} />
+              </Field>
+              <Field label="discord webhook" hint="optional · extra delivery channel">
+                <input value={webhook} onChange={(e) => setWebhook(e.target.value)} placeholder="https://discord.com/api/webhooks/…" spellCheck={false}
+                  className={cn(inputCls, "font-mono text-[11.5px]", webhook && !webhookOk && "border-danger/50")} />
+              </Field>
+            </div>
+          </details>
 
           <div className="flex flex-wrap gap-2 mt-4">
             {!armed ? (
@@ -205,6 +220,9 @@ export function GrabifyView() {
             <Btn kind="line" onClick={test} disabled={testing || !consent}>
               <Crosshair size={13} className={testing ? "animate-pulse" : ""} /> {testing ? "Capturing…" : "Test on myself"}
             </Btn>
+          </div>
+          <div className="mt-3 font-mono text-[9.5px] text-ink-500 leading-relaxed">
+            tip — arm once, generate as many links as you want, share them: every click lands in results below. use <b className="text-ink-300 font-medium">Test on myself</b> to see it instantly.
           </div>
           {live && (
             <div className="mt-3 font-mono text-[9.5px] text-ink-500 flex items-center gap-2">

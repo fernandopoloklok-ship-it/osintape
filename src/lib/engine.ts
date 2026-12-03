@@ -1192,11 +1192,109 @@ function steamMod(q: string): Mod {
 function tiktokLiveMod(q: string): Mod {
   return async () => {
     const r = await tiktokRelay(q);
-    return r ?? {
+    if (r) return r;
+    /* second source: TikTok's own oEmbed endpoint through the read relays */
+    try {
+      const j = await relayedJson(
+        `https://www.tiktok.com/oembed?url=${encodeURIComponent(`https://www.tiktok.com/@${q}`)}`,
+        7000,
+      );
+      if (j?.title) {
+        return {
+          id: uid(), title: "TikTok", source: "oembed", status: "ok", conf: 82,
+          rows: [
+            { k: "handle", v: "@" + q, mono: true },
+            { k: "title", v: String(j.title).slice(0, 140) },
+            ...(j.author_name ? [{ k: "author", v: String(j.author_name) }] : []),
+            ...(j.author_unique_id ? [{ k: "unique id", v: String(j.author_unique_id), mono: true }] : []),
+          ],
+          images: j.thumbnail_url ? [{ label: "thumb", url: String(j.thumbnail_url) }] : [],
+          links: [{ label: "Profile", url: `https://www.tiktok.com/@${encodeURIComponent(q)}` }],
+          tags: ["oembed relay"],
+        };
+      }
+    } catch { /* both sources down — honest state below */ }
+    return {
       id: uid(), title: "TikTok", source: "relay", status: "warn",
-      rows: [{ k: "relay", v: "dark — TikTok tool carries the index fallback" }],
+      rows: [{ k: "relay", v: "tikwm + oEmbed both refused — retry shortly" }],
       links: [{ label: "Profile", url: `https://www.tiktok.com/@${encodeURIComponent(q)}` }],
     };
+  };
+}
+
+/* ---- npm: real registry lookup (maintainer search) ---- */
+function npmMod(q: string): Mod {
+  return async () => {
+    try {
+      const j = await jfetch(`https://registry.npmjs.org/-/v1/search?text=maintainer:${encodeURIComponent(q)}&size=5`);
+      const objs = Array.isArray(j?.objects) ? j.objects : [];
+      const total = Number(j?.total ?? objs.length);
+      if (!total) {
+        return {
+          id: uid(), title: "npm", source: "registry", status: "warn",
+          rows: [{ k: "packages", v: "no packages maintained by this handle" }],
+          links: [{ label: "npm search", url: `https://www.npmjs.com/search?q=maintainer:${encodeURIComponent(q)}` }],
+        };
+      }
+      const rows: Row[] = [{ k: "maintained", v: `${total} package${total === 1 ? "" : "s"}`, mono: true }];
+      for (const o of objs.slice(0, 5)) {
+        const p = o?.package ?? {};
+        const wk = p?.downloads?.weekly;
+        rows.push({
+          k: "package",
+          v: `${p.name ?? "?"} · v${p.version ?? "?"}${typeof wk === "number" ? ` · ${wk}/wk` : ""}`,
+          mono: true,
+        });
+      }
+      return {
+        id: uid(), title: "npm", source: "registry", status: "ok", conf: 94, rows,
+        links: [
+          { label: "npm", url: `https://www.npmjs.com/search?q=maintainer:${encodeURIComponent(q)}` },
+          ...(objs[0]?.package?.links?.npm ? [{ label: "top package", url: String(objs[0].package.links.npm) }] : []),
+        ],
+        tags: ["registry confirmed"],
+      };
+    } catch {
+      return {
+        id: uid(), title: "npm", source: "registry", status: "warn",
+        rows: [{ k: "status", v: "npm registry unreachable — retry the lookup" }],
+        links: [{ label: "npm search", url: `https://www.npmjs.com/search?q=maintainer:${encodeURIComponent(q)}` }],
+      };
+    }
+  };
+}
+
+/* ---- dev.to: real profile lookup ---- */
+function devtoMod(q: string): Mod {
+  return async () => {
+    try {
+      const j = await jfetch(`https://dev.to/api/users/by_username.json?username=${encodeURIComponent(q)}`);
+      if (!j?.username) throw new Error("no profile");
+      const rows: Row[] = [
+        { k: "name", v: j.name ?? j.username },
+        { k: "handle", v: "@" + j.username, mono: true },
+      ];
+      if (j.location) rows.push({ k: "location", v: j.location });
+      if (j.joined_at) rows.push({ k: "joined", v: String(j.joined_at).slice(0, 10), mono: true });
+      if (j.bio) rows.push({ k: "bio", v: String(j.bio).slice(0, 140) });
+      if (j.github_username) rows.push({ k: "github", v: String(j.github_username), mono: true });
+      if (j.twitter_username) rows.push({ k: "twitter", v: "@" + String(j.twitter_username), mono: true });
+      return {
+        id: uid(), title: "dev.to", source: "live api", status: "ok", conf: 93, rows,
+        images: j.profile_image ? [{ label: "avatar", url: String(j.profile_image) }] : [],
+        links: [
+          { label: "Profile", url: `https://dev.to/${j.username}` },
+          ...(j.website_url ? [{ label: "site", url: String(j.website_url) }] : []),
+        ],
+        tags: ["account confirmed"],
+      };
+    } catch {
+      return {
+        id: uid(), title: "dev.to", source: "live api", status: "warn",
+        rows: [{ k: "account", v: "no dev.to profile at this handle" }],
+        links: [{ label: "dev.to", url: `https://dev.to/${encodeURIComponent(q)}` }],
+      };
+    }
   };
 }
 
@@ -1533,6 +1631,8 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       live("chess.com", chessMod(q));
       live("lichess", lichessMod(q));
       live("minecraft", minecraftMod(q));
+      live("npm", npmMod(q));
+      live("dev.to", devtoMod(q));
       if (opts.index) mods.push({ name: "presence sweep", run: async () => sweepModule(q) });
       pivot("dorks", () => dorkModule(q, "username"));
       break;
