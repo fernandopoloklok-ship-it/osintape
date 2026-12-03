@@ -354,15 +354,21 @@ function dorkModule(q: string, kind: string): ModuleResult {
 
 type Mod = () => Promise<ModuleResult>;
 
+function ageYears(iso: string): string {
+  const y = (Date.now() - new Date(iso).getTime()) / 31557600000;
+  return y >= 1 ? `${Math.floor(y)}y` : `${Math.max(1, Math.round(y * 12))}mo`;
+}
+
 function githubMod(q: string): Mod {
   return async () => {
     try {
-      const j = await jfetch(`https://api.github.com/users/${encodeURIComponent(q)}`);
+      const uname = encodeURIComponent(q);
+      const j = await jfetch(`https://api.github.com/users/${uname}`);
       const rows: Row[] = [
         { k: "login", v: j.login, mono: true },
         { k: "id", v: String(j.id), mono: true },
-        { k: "created", v: String(j.created_at).slice(0, 10), mono: true },
-        { k: "repos / followers", v: `${j.public_repos} / ${j.followers}`, mono: true },
+        { k: "created", v: `${String(j.created_at).slice(0, 10)} · ${ageYears(String(j.created_at))}`, mono: true },
+        { k: "repos / gists / followers", v: `${j.public_repos} / ${j.gists} / ${j.followers}`, mono: true },
       ];
       if (j.name) rows.push({ k: "name", v: j.name });
       if (j.company) rows.push({ k: "company", v: j.company });
@@ -370,6 +376,29 @@ function githubMod(q: string): Mod {
       if (j.blog) rows.push({ k: "site", v: j.blog, mono: true });
       if (j.twitter_username) rows.push({ k: "twitter", v: "@" + j.twitter_username, mono: true });
       if (j.bio) rows.push({ k: "bio", v: String(j.bio).slice(0, 120) });
+
+      /* deeper specifics — best effort, a failed side-call never kills the module */
+      const [repos, events, orgs] = await Promise.all([
+        jfetch(`https://api.github.com/users/${uname}/repos?per_page=100&sort=updated`).catch(() => null),
+        jfetch(`https://api.github.com/users/${uname}/events/public?per_page=10`).catch(() => null),
+        jfetch(`https://api.github.com/users/${uname}/orgs`).catch(() => null),
+      ]);
+      if (Array.isArray(events) && events.length) {
+        rows.push({ k: "last active", v: String(events[0]?.created_at ?? "").slice(0, 10), mono: true });
+      }
+      if (Array.isArray(repos) && repos.length) {
+        const top = [...repos]
+          .sort((a: any, b: any) => (b.stargazers_count ?? 0) - (a.stargazers_count ?? 0))
+          .slice(0, 5);
+        for (const rp of top) {
+          rows.push({ k: "top repo", v: `${rp.name} ★${rp.stargazers_count ?? 0}${rp.language ? ` · ${rp.language}` : ""}`, mono: true });
+        }
+        const recent = repos[0];
+        if (recent?.pushed_at) rows.push({ k: "last push", v: String(recent.pushed_at).slice(0, 10), mono: true });
+      }
+      if (Array.isArray(orgs) && orgs.length) {
+        rows.push({ k: "orgs", v: orgs.map((o: any) => o?.login).filter(Boolean).join(", ") });
+      }
       return {
         id: uid(), title: "GitHub", source: "live", status: "ok", conf: 98, rows,
         images: j.avatar_url ? [{ label: "avatar", url: `${j.avatar_url}${String(j.avatar_url).includes("?") ? "&" : "?"}s=256` }] : [],

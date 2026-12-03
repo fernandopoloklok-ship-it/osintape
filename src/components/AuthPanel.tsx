@@ -147,11 +147,6 @@ export function AuthCard() {
           <div className="flex flex-col sm:flex-row sm:items-center gap-3">
             <div className="min-w-0 flex-1">
               <div className="text-[13px] font-semibold text-ink-100">Sign in to sync your history</div>
-              <div className="text-[11.5px] text-ink-400 mt-0.5 leading-relaxed">
-                One click — connect GitHub. Every research run then saves into a real SQLite database
-                kept in <b className="text-ink-300 font-medium">your</b> GitHub, so it survives cleared
-                caches, closed tabs and new machines.
-              </div>
             </div>
             <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
               {GG_ON && <GoogleBtn f={f} />}
@@ -160,10 +155,6 @@ export function AuthCard() {
           </div>
           <AuthError f={f} />
           {f.ggOpen && <GoogleSetupHint />}
-          <div className="mt-2.5 text-[10.5px] text-ink-500">
-            no forms, no tokens to paste — GitHub registers itself on first connect; the database is created
-            inside your own account.
-          </div>
         </>
       )}
     </Panel>
@@ -172,7 +163,7 @@ export function AuthCard() {
 
 /** Compact block for the landing page — signs in, then walks into the console. */
 export function LandingAuth({ onSignedIn }: { onSignedIn: () => void }) {
-  const { cloud } = useStore();
+  const { cloud, signOut, toast } = useStore();
   const f = useAuthFlow({ onSignedIn, dest: "#console" });
   const signedIn = cloud.state === "on" && !!cloud.user;
 
@@ -184,6 +175,10 @@ export function LandingAuth({ onSignedIn }: { onSignedIn: () => void }) {
           : <span className="text-ink-400"><ShieldCheck size={14} /></span>}
         <span className="text-[12px] text-ink-200 truncate">signed in as <b className="text-ink-100 font-medium">{cloud.user.login}</b></span>
         <Tag tone="green" className="ml-auto shrink-0">synced</Tag>
+        <button
+          onClick={() => { signOut(); toast("Signed out — history stays on this device", "warn"); }}
+          className="focusable ml-1 text-[10.5px] font-mono text-ink-500 hover:text-ink-200 cursor-pointer shrink-0"
+        >sign out</button>
       </div>
     );
   }
@@ -191,11 +186,10 @@ export function LandingAuth({ onSignedIn }: { onSignedIn: () => void }) {
   return (
     <div className="max-w-[460px]">
       <div className="rounded-2xl border border-ink-700 bg-ink-900/85 backdrop-blur-sm p-4 sm:p-5 shadow-[0_18px_50px_-20px_rgba(0,0,0,0.9)]">
-        <div className="flex items-baseline justify-between gap-3 mb-3.5">
+        <div className="mb-3.5">
           <span className="font-disp font-semibold text-[15.5px] tracking-[0.03em] text-ink-100">
             auth<span className="text-blood">.spy</span>
           </span>
-          <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-ink-500 shrink-0">no forms · no tokens</span>
         </div>
 
         <div className="flex flex-col sm:flex-row gap-2">
@@ -210,11 +204,6 @@ export function LandingAuth({ onSignedIn }: { onSignedIn: () => void }) {
 
         <AuthError f={f} />
         {f.ggOpen && <GoogleSetupHint />}
-
-        <p className="mt-3 text-[11.5px] text-ink-500 leading-relaxed">
-          one click — every research run saves into a real SQLite database inside your own GitHub account.
-          cleared cache, closed tab, new machine: it's all still there.
-        </p>
       </div>
     </div>
   );

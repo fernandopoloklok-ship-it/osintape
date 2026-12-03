@@ -79,6 +79,8 @@ has("auth.spy") ? ok("auth.spy wordmark") : fail("auth.spy wordmark missing");
 if (has("proxy.dox")) { fail("proxy.dox brand remnants present"); } else { ok("old proxy.dox fully renamed"); }
 if (has("proxy.rape")) fail("old proxy.rape brand remnants present"); else ok("old brand fully renamed");
 if (has("fuck") || has("fed.gov") || has("extort")) fail("old brand remnants present"); else ok("old brands fully removed");
+if (has("no forms")) fail("'no forms' copy present"); else ok("no-forms copy removed");
+if (has("every research run saves") || has("Every research run then saves")) fail("persistence pitch present"); else ok("persistence pitch removed");
 has("Investigate") ? ok("Investigate CTA present") : fail("Investigate CTA missing");
 has("Connect GitHub") ? ok("landing github connect present") : fail("landing github connect missing");
 has("Continue with Google") ? fail("google button should be parked until a client id ships") : ok("google button parked (github-only)");
@@ -96,9 +98,14 @@ if (has("How it works") || has("how it works")) fail("forbidden 'how it works' c
 document.querySelector(".ticker-track") ? fail("rolling ticker still present") : ok("no rolling ticker");
 document.querySelector(".scanlines") ? fail("scanlines still present") : ok("no scanline overlay");
 
-// ---- enter console ----
+// ---- enter console: signed-out visitors hit the gate first ----
 clickText("button", "Investigate");
 await sleep(1400);
+has("sign-in required") ? ok("signed-out console gate present") : fail("console gate missing");
+has("Connect GitHub") ? ok("gate offers Connect GitHub") : fail("gate connect button missing");
+window.localStorage.setItem("proxy_gate_bypass", "1");
+window.dispatchEvent(new window.Event("authspy-bypass"));
+await sleep(500);
 has("What would you like to investigate?") ? ok("console search hero") : fail("console hero missing");
 has("Waiting for activity") ? fail("activity rail still present") : ok("activity rail removed");
 document.querySelector('button[title="Activity feed"]') ? fail("rail toggle still present") : ok("rail toggle removed");

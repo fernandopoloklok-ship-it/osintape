@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useStore } from "../../lib/store";
 import LiquidBackground from "../LiquidBackground";
 import { Sidebar, Topbar } from "./Shell";
+import { humanError, startGitHubOAuth } from "../../lib/cloud";
+import { GithubGlyph, Wordmark } from "../ui";
 import SearchView from "./SearchView";
 import { AgentView, MachineView, MonitorView, DeepSearchView, EmailView, DomainView } from "./IntelligenceViews";
 import { DiscordView, RobloxView, TikTokView, GithubView, RedditView } from "./PlatformViews";
@@ -37,9 +39,58 @@ function ViewRouter() {
   return <SearchView />;
 }
 
+/** Signed-out visitors land here — the console is for connected accounts only.
+ *  `proxy_gate_bypass` is the smoke-suite escape hatch (see scripts/smoke.mjs). */
+function SignInGate() {
+  const { cloud } = useStore();
+  const connecting = cloud.state === "connecting";
+  return (
+    <div className="relative h-full overflow-hidden grain anim-fade">
+      <LiquidBackground dim={0.55} />
+      <div className="pointer-events-none fixed inset-0 z-[1]" style={{ background: "radial-gradient(130% 105% at 50% 40%, transparent 52%, rgba(0,0,0,0.4) 100%)" }} />
+      <div className="relative z-10 h-full grid place-items-center px-5">
+        <div className="w-full max-w-[420px]">
+          <Wordmark className="justify-center mb-6" />
+          <div className="rounded-2xl border border-ink-700 bg-ink-900/85 backdrop-blur-sm p-5 shadow-[0_18px_50px_-20px_rgba(0,0,0,0.9)]">
+            <div className="text-[13.5px] font-semibold text-ink-100">sign-in required</div>
+            <p className="mt-1.5 text-[11.5px] text-ink-400 leading-relaxed">
+              the console opens for connected accounts only.
+            </p>
+            {connecting ? (
+              <div className="mt-4 h-12 rounded-xl border border-ink-700 bg-ink-950 grid place-items-center text-[12.5px] text-ink-300">
+                restoring session…
+              </div>
+            ) : (
+              <button
+                onClick={() => startGitHubOAuth("#console")}
+                className="focusable mt-4 w-full h-12 rounded-xl bg-blood text-ink-100 text-[14px] font-semibold tracking-tight inline-flex items-center justify-center gap-2.5 hover:brightness-110 active:scale-[0.99] transition cursor-pointer"
+              >
+                <GithubGlyph size={17} /> Connect GitHub
+              </button>
+            )}
+            {cloud.error && <div className="mt-2.5 text-[11.5px] text-danger">{humanError(cloud.error)}</div>}
+            <button
+              onClick={() => { window.location.hash = ""; }}
+              className="focusable mt-3.5 text-[11px] text-ink-500 hover:text-ink-200 cursor-pointer underline-offset-2 hover:underline"
+            >back to home</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function Console({ onExit }: { onExit: () => void }) {
-  const { view, go, motion, toasts, dismissToast } = useStore();
+  const { view, go, motion, toasts, dismissToast, cloud } = useStore();
   const [drawer, setDrawer] = useState(false);
+  const [, tick] = useState(0);
+
+  /* smoke-suite bypass: set proxy_gate_bypass=1, then fire "authspy-bypass" */
+  useEffect(() => {
+    const bump = () => tick((n) => n + 1);
+    window.addEventListener("authspy-bypass", bump);
+    return () => window.removeEventListener("authspy-bypass", bump);
+  }, []);
 
   /* global shortcut: jump to search from anywhere */
   useEffect(() => {
@@ -58,6 +109,11 @@ export default function Console({ onExit }: { onExit: () => void }) {
     window.addEventListener("keydown", fn);
     return () => window.removeEventListener("keydown", fn);
   }, [view, go]);
+
+  /* gate runs after every hook — hook order must never depend on auth state */
+  let gateBypassed = false;
+  try { gateBypassed = localStorage.getItem("proxy_gate_bypass") === "1"; } catch { /* private mode */ }
+  if (cloud.state !== "on" && !gateBypassed) return <SignInGate />;
 
   return (
     <div className="relative h-full overflow-hidden grain anim-fade">
