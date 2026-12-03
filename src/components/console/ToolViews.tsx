@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Crosshair, Locate, MapPin, Network as NetIcon, Search, Split, UserSearch, ArrowLeftRight, Bitcoin, ExternalLink } from "lucide-react";
+import { Crosshair, Locate, MapPin, Network as NetIcon, Search, Split, UserSearch, ArrowLeftRight, Bitcoin, ExternalLink, ChevronRight } from "lucide-react";
 import { OUI, PORTS, calcSubnet, levenshtein, usernamePermutations } from "../../lib/engine";
 import { useStore } from "../../lib/store";
 import { Btn, CopyBtn, Empty, Field, KV, Panel, PanelTitle, Seg, Tag, inputCls } from "../ui";
@@ -257,7 +257,13 @@ export function DoubleCounterView() {
 
   return (
     <div>
-      <ViewHead title="Double Counter" sub="two selectors in · same-operator probability out · fully offline · id decoder" />
+      <ViewHead title="Double Counter" sub="two names in · same-person chance out · same-operator probability · runs in your browser" />
+
+      <div className="mb-5 rounded-lg border border-ink-700 bg-ink-850/70 px-3.5 py-3 text-[11.5px] text-ink-400 leading-relaxed">
+        paste two names — you get one score: how likely they are the same person. nothing leaves your browser.
+        the <b className="text-ink-200">official Double Counter record</b> (which alt accounts are linked, VPN joins) lives in Doogle — use the panel below.
+      </div>
+
       <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-3 items-end mb-5">
         <Field label="selector A"><input value={a} onChange={(e) => setA(e.target.value)} className={cn(inputCls, "font-mono")} spellCheck={false} /></Field>
         <Btn kind="line" className="h-9 mb-0" onClick={() => { setA(b); setB(a); }} title="Swap"><ArrowLeftRight size={13} /></Btn>
@@ -274,14 +280,20 @@ export function DoubleCounterView() {
             </div>
           </Panel>
           <Panel>
-            <PanelTitle>signal breakdown</PanelTitle>
-            <KV k="edit distance" v={`${analysis.dist} substitutions (normalized core)`} mono />
-            <KV k="string similarity" v={`${analysis.sim}%`} mono />
-            <KV k="shared tokens" v={analysis.shared.length ? analysis.shared.join(", ") : "none"} mono />
-            <KV k="longest common run" v={analysis.common ? `"${analysis.common}" · ${analysis.common.length} chars` : "none"} mono />
-            <KV k="containment" v={analysis.containment ? "one handle embeds the other" : "no"} />
-            <KV k="digit suffix" v={/\d+$/.test(b) !== /\d+$/.test(a) ? "asymmetric — classic alt pattern" : "symmetric"} />
-            <p className="mt-3 text-[11px] text-ink-500 leading-relaxed">Heuristic comparison only. Confirm with cross-platform anchors from a full Search run before treating handles as one identity.</p>
+            <details className="group">
+              <summary className="focusable cursor-pointer list-none flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.16em] text-ink-500 hover:text-ink-300">
+                <ChevronRight size={11} className="transition-transform group-open:rotate-90" /> how the score is computed
+              </summary>
+              <div className="mt-3">
+                <KV k="edit distance" v={`${analysis.dist} substitutions (normalized core)`} mono />
+                <KV k="string similarity" v={`${analysis.sim}%`} mono />
+                <KV k="shared tokens" v={analysis.shared.length ? analysis.shared.join(", ") : "none"} mono />
+                <KV k="longest common run" v={analysis.common ? `"${analysis.common}" · ${analysis.common.length} chars` : "none"} mono />
+                <KV k="containment" v={analysis.containment ? "one handle embeds the other" : "no"} />
+                <KV k="digit suffix" v={/\d+$/.test(b) !== /\d+$/.test(a) ? "asymmetric — classic alt pattern" : "symmetric"} />
+                <p className="mt-3 text-[11px] text-ink-500 leading-relaxed">Heuristic comparison only. Confirm with cross-platform anchors from a full Search run before treating handles as one identity.</p>
+              </div>
+            </details>
           </Panel>
         </div>
       ) : (
@@ -305,18 +317,17 @@ export function DoubleCounterView() {
         </Panel>
 
         <Panel>
-          <PanelTitle>what double counter sees</PanelTitle>
-          <KV k="links accounts by" v="shared IP + browser + device signals captured when someone verifies" />
-          <KV k="vpn joins" v="flagged at the door as a VPN intrusion (hosting / proxy / torrent)" />
-          <KV k="record window" v="24 months after last verification — detection records up to 36" />
-          <KV k="public search" v="Doogle (Double Counter's own search) grades linked accounts Certain / Medium / Possible — 1 free search per week" />
+          <PanelTitle>double counter, plainly</PanelTitle>
+          <KV k="how it links" v="same IP or browser used while verifying = flagged as an alt" />
+          <KV k="vpn" v="joining with a VPN gets flagged at the door" />
+          <KV k="records kept" v="24 months — 36 if you were detected" />
+          <KV k="the real record" v="Doogle searches Double Counter's database — linked accounts graded Certain / Medium / Possible, 1 free search a week" />
           <div className="mt-3 flex flex-wrap gap-2">
             <Btn kind="line" onClick={() => window.open("https://doogle.gg/", "_blank", "noreferrer")}>Open Doogle ↗</Btn>
             <Btn kind="line" onClick={() => window.open("https://docs.doublecounter.gg/double-counter-en/alt-detections-and-vpn-intrusions", "_blank", "noreferrer")}>How detection works ↗</Btn>
           </div>
           <p className="mt-3 text-[11px] text-ink-500 leading-relaxed">
-            No public API — the record itself lives behind Doogle's sign-in. This tool stays offline: it compares two selectors,
-            decodes snowflake ids, and hands you the official lookup. Confirm any match with cross-platform anchors from a full Search run.
+            No public API — the record lives behind Doogle's sign-in. This tool stays offline: it compares two names and decodes ids.
           </p>
         </Panel>
       </div>

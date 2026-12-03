@@ -338,6 +338,12 @@ function dorkModule(q: string, kind: string): ModuleResult {
       ["Paste mentions", `"${q}" site:pastebin.com`],
       ["Threat reports", `"${q}" ("abuse" | "malware" | "botnet")`],
     ],
+    discord: [
+      ["Server mentions", `"${q}" site:discord.com/channels`],
+      ["Invite trails", `"${q}" (site:discord.gg OR site:discord.com/invite)`],
+      ["Paste traces", `"${q}" site:pastebin.com`],
+      ["Off-platform traces", `"${q}" (site:reddit.com OR site:github.com OR site:twitter.com)`],
+    ],
     domain: [
       ["Subdomain surface", `site:${q} -www`],
       ["Exposed files", `site:${q} filetype:env | filetype:sql | filetype:bak`],
@@ -1630,6 +1636,13 @@ function discordProfileMod(rawId: string): Mod {
         { k: "badges", v: (d.badges ?? []).length ? (d.badges ?? []).join(" · ") : "none" },
         { k: "public flags", v: String(d.public_flags ?? 0), mono: true },
       ];
+      /* the guild identity tag displayed next to the name (clan / primary guild) */
+      const guild = d.primary_guild?.tag ? d.primary_guild : d.clan;
+      if (guild?.tag) {
+        rows.push({ k: "guild tag", v: `${guild.tag}${guild.identity_enabled ? "" : "  ·  not displayed"}`, mono: true });
+        if (guild.identity_guild_id) rows.push({ k: "guild id", v: String(guild.identity_guild_id), mono: true });
+      }
+      if (d.premium_since) rows.push({ k: "nitro", v: `since ${String(d.premium_since).slice(0, 10)}`, mono: true });
       if (d.accent_color != null) rows.push({ k: "accent color", v: "#" + Number(d.accent_color).toString(16).padStart(6, "0"), mono: true });
       const avatar = discordAvatarUrl(id, d.avatar);
       const images: Array<{ label: string; url: string }> = [{ label: "avatar", url: avatar }];
@@ -1726,6 +1739,33 @@ function extractConnections(j: any): any[] | null {
   return null;
 }
 
+/* tolerant parse of a discord.dog profile page: connections + mutual servers */
+function parseDiscordDog(html: string): { connections: any[]; guilds: Array<{ name: string; url?: string }> } {
+  const connections: any[] = [];
+  const guilds: Array<{ name: string; url?: string }> = [];
+  const linksIn = (seg: string) =>
+    [...seg.matchAll(/<a[^>]+href="([^"]+)"[^>]*>([\s\S]{0,160}?)<\/a>/gi)]
+      .map((m) => ({ url: m[1], text: m[2].replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim() }))
+      .filter((l) => l.text && !/sign in|premium|create your|discord\.dog/i.test(l.text));
+  const segAfter = (re: RegExp) => {
+    const m = html.match(re);
+    return m ? m[1] : null;
+  };
+  const connSeg = segAfter(/<h[1-6][^>]*>\s*Connections?\s*<\/h[1-6]>([\s\S]{0,8000}?)(?:<h[1-6]|<section\b|$)/i);
+  if (connSeg) {
+    for (const l of linksIn(connSeg)) {
+      connections.push({ type: l.text.toLowerCase().replace(/[^a-z]/g, ""), name: l.text, id: l.url, verified: false, _url: l.url });
+    }
+  }
+  const guildSeg = segAfter(/<h[1-6][^>]*>\s*(?:Mutual\s+)?(?:Servers|Guilds)\s*<\/h[1-6]>([\s\S]{0,8000}?)(?:<h[1-6]|<section\b|$)/i);
+  if (guildSeg) {
+    for (const l of linksIn(guildSeg)) {
+      if (/discord\.com|discord\.gg|invite/i.test(l.url)) guilds.push({ name: l.text, url: l.url });
+    }
+  }
+  return { connections, guilds };
+}
+
 function connectionsMod(rawId: string): Mod {
   return async () => {
     const id = extractDiscordId(rawId);
@@ -1744,6 +1784,7 @@ function connectionsMod(rawId: string): Mod {
     let data: any[] | null = null;
     let msg = "";
     let reachable = false;
+    let guilds: Array<{ name: string; url?: string }> = [];
     search:
     for (const url of urls) {
       for (const fetcher of [() => jfetch(url, undefined, 8000), () => relayedJson(url, 8000)]) {
@@ -1757,20 +1798,39 @@ function connectionsMod(rawId: string): Mod {
         } catch { /* next route */ }
       }
     }
+    /* discord.dog caches public profiles — connections AND mutual servers */
+    if (!data) {
+      try {
+        const html = await relayedText(`https://discord.dog/${id}`, 8000);
+        const parsed = parseDiscordDog(html);
+        if (parsed.connections.length) data = parsed.connections;
+        guilds = parsed.guilds;
+      } catch { /* page blocked or restructured — honest fallback below */ }
+    }
+
     if (data && data.length) {
       const rows: Row[] = [];
       const links: PivotLink[] = [];
+      const tags: string[] = [`${data.length} linked account${data.length > 1 ? "s" : ""}`];
       for (const c of data) {
         const type = String(c.type ?? "link");
         const label = CONNECTION_LABEL[type] ?? type;
         const name = String(c.name ?? c.id ?? "—");
         rows.push({ k: label, v: `${name}${c.verified ? "  ·  verified" : ""}`, mono: true });
-        const u = connectionUrl(type, String(c.id ?? ""), String(c.name ?? ""));
-        if (u) links.push({ label, url: u });
+        const u = c._url ?? connectionUrl(type, String(c.id ?? ""), String(c.name ?? ""));
+        if (u && /^https?:/.test(String(u))) links.push({ label, url: String(u) });
+      }
+      /* the servers this account shows up in (cached mutual guilds) */
+      if (guilds.length) {
+        for (const g of guilds.slice(0, 8)) {
+          rows.push({ k: "server", v: g.name.slice(0, 90), mono: true });
+          if (g.url && /^https?:/.test(g.url)) links.push({ label: "Server", url: g.url });
+        }
+        tags.push(`${guilds.length} server${guilds.length > 1 ? "s" : ""}`);
       }
       return {
         id: uid(), title: "Connected accounts", source: "lookup corpus", status: "ok", conf: 95,
-        rows, links, tags: [`${data.length} linked account${data.length > 1 ? "s" : ""}`],
+        rows, links, tags,
       };
     }
     const note = /bot/i.test(msg) ? "application account — no user connections"
@@ -1782,6 +1842,7 @@ function connectionsMod(rawId: string): Mod {
       id: uid(), title: "Connected accounts", source: "lookup corpus", status: "warn",
       rows: [{ k: "connections", v: note }],
       links: [
+        { label: "discord.dog", url: `https://discord.dog/${id}` },
         { label: "discord.id", url: `https://discord.id/?prefill=${id}` },
         { label: "DiscordLookup", url: `https://discordlookup.com/user/${id}` },
       ],
@@ -1848,6 +1909,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       mods.push({ name: "snowflake", run: snowflakeMod(q) });
       live("discord profile", discordProfileMod(q));
       live("connected accounts", connectionsMod(q));
+      pivot("guild dorks", () => dorkModule(q, "discord"));
       break;
     case "invite":
       live("invite intel", inviteMod(q));
