@@ -15,7 +15,7 @@ import initSqlJs from "sql.js/dist/sql-wasm-inline.js";
 import type { SqlJsDatabase, SqlJsStatic } from "sql.js/dist/sql-wasm-inline.js";
 import type { EngineOpts, LookupRecord } from "./engine";
 import type { Notif, WatchItem } from "./store";
-import { GITHUB_CLIENT_ID, GOOGLE_CLIENT_ID, OAUTH_EXCHANGE_URL } from "./auth.config";
+import { GOOGLE_CLIENT_ID, OAUTH_EXCHANGE_URL } from "./auth.config";
 
 const TOKEN_KEY = "proxy_gh_token_v1";
 const GIST_KEY = "proxy_gh_gist_v1";
@@ -234,7 +234,6 @@ function getGoogleClientId(): string {
   return GOOGLE_CLIENT_ID.trim();
 }
 
-const GH_NOT_CONNECTED = "GitHub sign-in isn't connected on this deployment yet.";
 const GG_NOT_CONNECTED = "Google sign-in isn't connected on this deployment yet.";
 
 function loadGisScript(): Promise<void> {
@@ -579,74 +578,168 @@ if (typeof localStorage !== "undefined") {
 /* --------------------- github oauth (one click) ---------------------- */
 
 interface GhOAuthPending { state: string; dest: string; ts: number }
+interface GhAppConfig { client_id: string; client_secret: string }
 
-/**
- * "Connect GitHub" → top-level redirect to GitHub's own authorize page
- * (the real connect experience — no codes, no tokens, no forms). Comes
- * back to ?code=… which finishGitHubOAuthIfPending() exchanges via the
- * Vercel serverless function (GitHub's token endpoint has no CORS).
- */
-export function startGitHubOAuth(dest: string): void {
-  if (!GITHUB_CLIENT_ID) throw new Error(GH_NOT_CONNECTED);
-  const state = Array.from(crypto.getRandomValues(new Uint8Array(16)))
-    .map((b) => b.toString(16).padStart(2, "0")).join("");
-  const pending: GhOAuthPending = { state, dest, ts: Date.now() };
-  sessionStorage.setItem(GH_OAUTH_KEY, JSON.stringify(pending));
-  const params = new URLSearchParams({
-    client_id: GITHUB_CLIENT_ID,
-    redirect_uri: window.location.origin + window.location.pathname,
-    scope: "gist",
-    state,
-    allow_signup: "false",
-  });
-  window.location.assign(`https://github.com/login/oauth/authorize?${params}`);
+const GH_APP_KEY = "proxy_gh_app_v1";
+
+function getGhAppConfig(): GhAppConfig | null {
+  try {
+    const raw = localStorage.getItem(GH_APP_KEY);
+    if (!raw) return null;
+    const j = JSON.parse(raw) as GhAppConfig;
+    return j && j.client_id && j.client_secret ? j : null;
+  } catch { return null; }
 }
 
-/** Runs at boot: if we landed back with ?code=…, finish the flow. */
+function oauthCallbackUrl(): string {
+  return window.location.origin + window.location.pathname;
+}
+
+function newOauthState(prefix: "o" | "mf"): string {
+  return `${prefix}.${Array.from(crypto.getRandomValues(new Uint8Array(16)))
+    .map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+function savePending(state: string, dest: string): void {
+  sessionStorage.setItem(GH_OAUTH_KEY, JSON.stringify({ state, dest, ts: Date.now() } satisfies GhOAuthPending));
+}
+
+function takePending(): GhOAuthPending | null {
+  try {
+    const raw = sessionStorage.getItem(GH_OAUTH_KEY);
+    return raw ? (JSON.parse(raw) as GhOAuthPending) : null;
+  } catch { return null; }
+}
+
+/**
+ * "Connect GitHub" — one click, zero forms:
+ *  · first time on this browser → GitHub's App-manifest page (fully
+ *    pre-filled: name, callback, gists permission) where a single
+ *    "Create GitHub App" click registers the OAuth app for us;
+ *  · afterwards → straight to GitHub's authorize page (account picker).
+ * Returns land on ?code=… which finishGitHubOAuthIfPending() completes.
+ */
+export function startGitHubOAuth(dest: string): void {
+  const app = getGhAppConfig();
+  if (app) {
+    const state = newOauthState("o");
+    savePending(state, dest);
+    const params = new URLSearchParams({
+      client_id: app.client_id,
+      redirect_uri: oauthCallbackUrl(),
+      state,
+      prompt: "select_account",
+    });
+    window.location.assign(`https://github.com/login/oauth/authorize?${params}`);
+    return;
+  }
+
+  /* first connect: register the GitHub App itself via the manifest flow */
+  const state = newOauthState("mf");
+  savePending(state, dest);
+  const callback = oauthCallbackUrl();
+  const manifest = {
+    name: `osintape-${Math.random().toString(36).slice(2, 7)}`,
+    description: "proxy.dox research console",
+    url: window.location.origin,
+    redirect_url: callback,
+    callback_urls: [callback],
+    request_oauth_on_install: true,
+    public: true,
+    default_permissions: { gists: "write" },
+    default_events: [] as string[],
+  };
+  const form = document.createElement("form");
+  form.method = "POST";
+  form.action = `https://github.com/settings/apps/new?state=${encodeURIComponent(state)}`;
+  form.target = "_top";
+  const input = document.createElement("input");
+  input.type = "hidden";
+  input.name = "manifest";
+  input.value = JSON.stringify(manifest);
+  form.appendChild(input);
+  document.body.appendChild(form);
+  form.submit();
+
+  /* if the navigation was blocked (sandboxed embed), say so instead of hanging */
+  window.setTimeout(() => {
+    const pending = takePending();
+    if (pending && pending.state === state) {
+      sessionStorage.removeItem(GH_OAUTH_KEY);
+      emit({ error: "GitHub window was blocked — open this site directly (not inside an embed) and try again." });
+    }
+  }, 4000);
+}
+
+/** Runs at boot: completes a manifest registration or an oauth return. */
 export async function finishGitHubOAuthIfPending(): Promise<void> {
   const url = new URL(window.location.href);
   const code = url.searchParams.get("code");
   const retState = url.searchParams.get("state");
   const oauthErr = url.searchParams.get("error");
-  const raw = sessionStorage.getItem(GH_OAUTH_KEY);
+  const pending = takePending();
 
-  if (!code && !oauthErr && !raw) return;
+  if (!code && !oauthErr && !pending) return;
 
-  // always clean the address bar, whatever happens below
-  const clean = window.location.pathname + (window.location.hash || "");
-  window.history.replaceState({}, "", clean);
+  /* always clean the address bar, whatever happens below */
+  window.history.replaceState({}, "", window.location.pathname + (window.location.hash || ""));
 
   if (oauthErr) {
     sessionStorage.removeItem(GH_OAUTH_KEY);
     emit({ error: oauthErr === "access_denied" ? "GitHub sign-in was cancelled." : oauthErr });
     return;
   }
-  if (!code || !raw) return;
+  if (!code || !pending) return;
 
-  let pending: GhOAuthPending | null = null;
-  try { pending = JSON.parse(raw) as GhOAuthPending; } catch { pending = null; }
-  sessionStorage.removeItem(GH_OAUTH_KEY);
-  if (!pending || pending.state !== retState || Date.now() - pending.ts > 10 * 60e3) {
+  if (pending.state !== retState || Date.now() - pending.ts > 60 * 60e3) {
+    sessionStorage.removeItem(GH_OAUTH_KEY);
     emit({ error: "GitHub sign-in expired — try again." });
     return;
   }
 
+  if (retState?.startsWith("mf.")) {
+    /* step 1 done — we just registered the GitHub App; collect its credentials */
+    emit({ state: "connecting", error: null });
+    try {
+      const res = await fetch(
+        `https://api.github.com/app-manifests/${encodeURIComponent(code)}/conversions`,
+        { method: "POST", headers: { Accept: "application/vnd.github+json" } },
+      );
+      if (!res.ok) throw new Error(`GitHub app setup failed (${res.status}) — the link expired, try again.`);
+      const app = await res.json() as { client_id?: string; client_secret?: string };
+      if (!app.client_id || !app.client_secret) throw new Error("GitHub app setup returned no credentials.");
+      localStorage.setItem(GH_APP_KEY, JSON.stringify({ client_id: app.client_id, client_secret: app.client_secret }));
+      /* step 2: authorize the app for this account (Install & Authorize page) */
+      startGitHubOAuth(pending.dest);
+    } catch (e) {
+      sessionStorage.removeItem(GH_OAUTH_KEY);
+      emit({ state: "off", user: null, provider: null, error: e instanceof Error ? e.message : String(e) });
+    }
+    return;
+  }
+
+  /* step 2 done — exchange the user code for an access token */
   emit({ state: "connecting", error: null });
   try {
+    const app = getGhAppConfig();
+    if (!app) throw new Error("GitHub app config missing — reconnect to set up.");
     const res = await fetch(OAUTH_EXCHANGE_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         code,
-        redirect_uri: window.location.origin + window.location.pathname,
+        redirect_uri: oauthCallbackUrl(),
+        client_id: app.client_id,
+        client_secret: app.client_secret,
       }),
     });
     const j = await res.json() as { access_token?: string; error?: string; error_description?: string };
     if (!j.access_token) throw new Error(j.error_description || j.error || "GitHub sign-in failed.");
+    sessionStorage.removeItem(GH_OAUTH_KEY);
     await connectGitHub(j.access_token);
     if (pending.dest) window.location.hash = pending.dest;
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    emit({ state: "off", user: null, provider: null, error: msg });
+    sessionStorage.removeItem(GH_OAUTH_KEY);
+    emit({ state: "off", user: null, provider: null, error: e instanceof Error ? e.message : String(e) });
   }
 }
