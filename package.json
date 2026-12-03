@@ -16,6 +16,7 @@
     "lucide-react": "^1.86.0",
     "react": "19.2.6",
     "react-dom": "19.2.6",
+    "sql.js": "^1.17.0",
     "tailwind-merge": "3.4.0"
   },
   "devDependencies": {

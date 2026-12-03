@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from "react";
 import { DEFAULT_OPTS, uid } from "./engine";
 import type { EngineOpts, EvKind, LookupRecord } from "./engine";
+import { cloudLoad, cloudScheduleSync, cloudSyncNow, connectCloud, disconnectCloud, getCloudStatus, subscribeCloud } from "./cloud";
+import type { CloudStatus, CloudUser } from "./cloud";
 
 export interface ActivityEvent { id: string; ts: number; kind: EvKind; text: string }
 export interface Toast { id: string; text: string; kind: "ok" | "warn" | "err" | "info"; undo?: () => void }
@@ -110,6 +112,10 @@ interface Store {
   clearSeed: () => void;
   replay: LookupRecord | null;
   setReplay: (r: LookupRecord | null) => void;
+  cloud: CloudStatus;
+  signIn: (pat: string) => Promise<CloudUser>;
+  signOut: () => void;
+  syncNow: () => Promise<void>;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -134,11 +140,47 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [sessionLookups, setSessionLookups] = useState(0);
   const [searchSeed, setSearchSeed] = useState<string | null>(null);
   const [replay, setReplay] = useState<LookupRecord | null>(null);
+  const [cloud, setCloud] = useState<CloudStatus>(getCloudStatus());
+  const cloudHydrated = useRef(false);
+
+  useEffect(() => subscribeCloud(() => setCloud(getCloudStatus())), []);
 
   useEffect(() => {
     const p: Persisted = { motion, history: history.slice(0, HISTORY_CAP), watchlist, opts, notifs };
     try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* full */ }
+    cloudScheduleSync(p);
   }, [motion, history, watchlist, opts, notifs]);
+
+  /* pull the cloud SQLite snapshot once per connect, merge over local */
+  useEffect(() => {
+    if (cloud.state === "off") { cloudHydrated.current = false; return; }
+    if (cloud.state !== "on" || cloudHydrated.current) return;
+    const data = cloudLoad();
+    if (!data) return;
+    cloudHydrated.current = true;
+    if (data.history.length || data.watchlist.length || data.notifs.length) {
+      setHistory((local) => {
+        const m = new Map<string, LookupRecord>();
+        for (const r of data.history) m.set(r.id, r);
+        for (const r of local) m.set(r.id, r); // local copy wins on id clash
+        return [...m.values()].sort((a, b) => b.ts - a.ts).slice(0, HISTORY_CAP);
+      });
+      setWatchlist((local) => {
+        const m = new Map<string, WatchItem>();
+        for (const w of data.watchlist) m.set(w.id, w);
+        for (const w of local) m.set(w.id, w);
+        return [...m.values()];
+      });
+      setNotifs((local) => {
+        const m = new Map<string, Notif>();
+        for (const n of data.notifs) m.set(n.id, n);
+        for (const n of local) m.set(n.id, n);
+        return [...m.values()].sort((a, b) => b.ts - a.ts).slice(0, 100);
+      });
+    }
+    if (data.opts) setOpts({ ...DEFAULT_OPTS, ...data.opts });
+    if (typeof data.motion === "boolean") setMotion(data.motion);
+  }, [cloud.state, cloud.epoch]);
 
   const pushEvent = useCallback((kind: EvKind, text: string) => {
     setActivity((a) => [...a.slice(-160), { id: uid(), ts: Date.now(), kind, text }]);
@@ -205,7 +247,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     requestSearch: (q) => { setSearchSeed(q); setReplay(null); setView("search"); },
     clearSeed: () => setSearchSeed(null),
     replay, setReplay,
-  }), [view, go, motion, opts, history, watchlist, activity, toasts, notifs, sessionLookups, searchSeed, replay, pushEvent, toast, dismissToast]);
+    cloud,
+    signIn: (pat) => connectCloud(pat),
+    signOut: () => { cloudHydrated.current = false; disconnectCloud(); },
+    syncNow: () => cloudSyncNow(),
+  }), [view, go, motion, opts, history, watchlist, activity, toasts, notifs, sessionLookups, searchSeed, replay, cloud, pushEvent, toast, dismissToast]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

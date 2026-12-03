@@ -223,6 +223,8 @@ if (dcInput) {
 clickNav("History");
 await sleep(200);
 has("torvalds") ? ok("history seeded record") : fail("history seeded record missing");
+has("Sign in to sync") ? ok("cloud sign-in card renders") : fail("sign-in card missing");
+has("local only") ? ok("topbar sync chip renders") : fail("topbar sync chip missing");
 clickText("main button", "torvalds");
 await sleep(300);
 has("GitHub") && has("Presence sweep") ? ok("history replay renders results") : fail("history replay broken");
