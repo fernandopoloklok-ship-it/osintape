@@ -581,14 +581,28 @@ interface GhOAuthPending { state: string; dest: string; ts: number }
 interface GhAppConfig { client_id: string; client_secret: string }
 
 const GH_APP_KEY = "proxy_gh_app_v1";
+const GH_APP_SKEY = "proxy_gh_app_v1_s"; // session backup — survives mid-flow storage wipes
+const GH_RETRY_KEY = "proxy_gh_retry_v1";
+
+function saveGhAppConfig(cfg: GhAppConfig): void {
+  try { localStorage.setItem(GH_APP_KEY, JSON.stringify(cfg)); } catch { /* private mode */ }
+  try { sessionStorage.setItem(GH_APP_SKEY, JSON.stringify(cfg)); } catch { /* ignore */ }
+}
 
 function getGhAppConfig(): GhAppConfig | null {
-  try {
-    const raw = localStorage.getItem(GH_APP_KEY);
-    if (!raw) return null;
-    const j = JSON.parse(raw) as GhAppConfig;
-    return j && j.client_id && j.client_secret ? j : null;
-  } catch { return null; }
+  const stores: Array<[Storage, string]> = [
+    [sessionStorage, GH_APP_SKEY],
+    [localStorage, GH_APP_KEY],
+  ];
+  for (const [store, key] of stores) {
+    try {
+      const raw = store.getItem(key);
+      if (!raw) continue;
+      const j = JSON.parse(raw) as GhAppConfig;
+      if (j && j.client_id && j.client_secret) return j;
+    } catch { /* try next */ }
+  }
+  return null;
 }
 
 function oauthCallbackUrl(): string {
@@ -708,7 +722,7 @@ export async function finishGitHubOAuthIfPending(): Promise<void> {
       if (!res.ok) throw new Error(`GitHub app setup failed (${res.status}) — the link expired, try again.`);
       const app = await res.json() as { client_id?: string; client_secret?: string };
       if (!app.client_id || !app.client_secret) throw new Error("GitHub app setup returned no credentials.");
-      localStorage.setItem(GH_APP_KEY, JSON.stringify({ client_id: app.client_id, client_secret: app.client_secret }));
+      saveGhAppConfig({ client_id: app.client_id, client_secret: app.client_secret });
       /* step 2: authorize the app for this account (Install & Authorize page) */
       startGitHubOAuth(pending.dest);
     } catch (e) {
@@ -722,7 +736,16 @@ export async function finishGitHubOAuthIfPending(): Promise<void> {
   emit({ state: "connecting", error: null });
   try {
     const app = getGhAppConfig();
-    if (!app) throw new Error("GitHub app config missing — reconnect to set up.");
+    if (!app) {
+      /* storage was wiped mid-flow — self-heal: run setup once more */
+      sessionStorage.removeItem(GH_OAUTH_KEY);
+      if (!sessionStorage.getItem(GH_RETRY_KEY)) {
+        sessionStorage.setItem(GH_RETRY_KEY, "1");
+        startGitHubOAuth(pending.dest);
+        return;
+      }
+      throw new Error("GitHub setup incomplete — click Connect GitHub to try again.");
+    }
     const res = await fetch(OAUTH_EXCHANGE_URL, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -736,6 +759,7 @@ export async function finishGitHubOAuthIfPending(): Promise<void> {
     const j = await res.json() as { access_token?: string; error?: string; error_description?: string };
     if (!j.access_token) throw new Error(j.error_description || j.error || "GitHub sign-in failed.");
     sessionStorage.removeItem(GH_OAUTH_KEY);
+    sessionStorage.removeItem(GH_RETRY_KEY);
     await connectGitHub(j.access_token);
     if (pending.dest) window.location.hash = pending.dest;
   } catch (e) {

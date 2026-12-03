@@ -189,21 +189,33 @@ export function LandingAuth({ onSignedIn }: { onSignedIn: () => void }) {
   }
 
   return (
-    <div className="max-w-[420px]">
-      <div className="flex items-center gap-3 mb-2.5">
-        <span className="h-px flex-1 bg-ink-800" />
-        <span className="font-mono text-[9.5px] uppercase tracking-[0.2em] text-ink-500">sign up — keep every report</span>
-        <span className="h-px flex-1 bg-ink-800" />
+    <div className="max-w-[460px]">
+      <div className="rounded-2xl border border-ink-700 bg-ink-900/85 backdrop-blur-sm p-4 sm:p-5 shadow-[0_18px_50px_-20px_rgba(0,0,0,0.9)]">
+        <div className="flex items-baseline justify-between gap-3 mb-3.5">
+          <span className="font-disp font-semibold text-[15.5px] tracking-[0.03em] text-ink-100">
+            auth<span className="text-blood">.spy</span>
+          </span>
+          <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-ink-500 shrink-0">no forms · no tokens</span>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2">
+          {GG_ON && <GoogleBtn f={f} className="flex-1 h-12 text-[13.5px]" />}
+          <button
+            onClick={f.doGitHub}
+            className="focusable w-full sm:flex-1 h-12 rounded-xl bg-blood text-ink-100 text-[14px] font-semibold tracking-tight inline-flex items-center justify-center gap-2.5 hover:brightness-110 active:scale-[0.99] transition cursor-pointer"
+          >
+            <GithubGlyph size={17} /> Connect GitHub
+          </button>
+        </div>
+
+        <AuthError f={f} />
+        {f.ggOpen && <GoogleSetupHint />}
+
+        <p className="mt-3 text-[11.5px] text-ink-500 leading-relaxed">
+          one click — every research run saves into a real SQLite database inside your own GitHub account.
+          cleared cache, closed tab, new machine: it's all still there.
+        </p>
       </div>
-      <div className="flex flex-col sm:flex-row gap-2">
-        {GG_ON && <GoogleBtn f={f} className="flex-1" />}
-        <GitHubBtn f={f} className="flex-1" />
-      </div>
-      <AuthError f={f} />
-      {f.ggOpen && <GoogleSetupHint />}
-      <p className="mt-2.5 text-[10.5px] text-ink-600 leading-relaxed">
-        optional — research stays saved on this device either way. signed in, it follows you everywhere.
-      </p>
     </div>
   );
 }
