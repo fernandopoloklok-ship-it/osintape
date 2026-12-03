@@ -561,9 +561,11 @@ interface SelfHit { url: string; note: string }
 
 async function selfHostedTry(watch: string, mode: "mp4" | "mp3"): Promise<{ hit: SelfHit | null; err: string | null }> {
   let definitive: string | null = null;
+  let attempted = 0;
   for (const base of SELF_HOSTED) {
+    attempted += 1;
     try {
-      const [sig, done] = getTimeout(9500);
+      const [sig, done] = getTimeout(12000);
       const r = await fetch(base, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -571,18 +573,25 @@ async function selfHostedTry(watch: string, mode: "mp4" | "mp3"): Promise<{ hit:
         signal: sig,
       });
       done();
-      if (!r.ok) continue;
-      if (!(r.headers.get("content-type") || "").includes("json")) continue; // SPA fallback page
-      const j = await r.json();
-      if (j?.url) {
-        const note = mode === "mp4"
-          ? `mp4${j.quality ? ` · ${j.quality}` : ""} via auth.spy converter`
-          : `${j.container === "mp4" ? "m4a" : j.container === "webm" ? "webm audio" : "audio"} via auth.spy converter`;
-        return { hit: { url: String(j.url), note }, err: null };
+      const isJson = (r.headers.get("content-type") || "").includes("json");
+      if (isJson) {
+        const j = await r.json();
+        if (j?.url) {
+          const note = mode === "mp4"
+            ? `mp4${j.quality ? ` · ${j.quality}` : ""} via auth.spy converter`
+            : `${j.container === "mp4" ? "m4a" : j.container === "webm" ? "webm audio" : "audio"} via auth.spy converter`;
+          return { hit: { url: String(j.url), note }, err: null };
+        }
+        /* reachable function answered — carry its honest reason through */
+        if (j?.error) definitive = String(j.error);
+        else if (!r.ok) definitive = `converter responded HTTP ${r.status}`;
+      } else if (!r.ok) {
+        definitive = `converter responded HTTP ${r.status}`; // function crash / platform error page
       }
-      if (j?.error) definitive = String(j.error); // reachable function answered honestly
-    } catch { /* dead host — next candidate */ }
+      /* ok + HTML = SPA fallback page, try the next candidate */
+    } catch { /* dead host or network — next candidate */ }
   }
+  if (!definitive && attempted) definitive = "converter unreachable — the deploy may still be rolling out";
   return { hit: null, err: definitive };
 }
 
