@@ -155,6 +155,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.3", date: "2026-12-02", items: ["Sign in with GitHub — research history in a real SQLite database stored on your account", "History survives cleared cache, new devices and closed tabs", "Topbar sync chip — live connection status", "Deploy pipeline — every push builds and publishes the site"] },
   { v: "v2.2", date: "2026-12-02", items: ["Rebrand — the site is now proxy.dox", "Activity feed removed", "Metadata extractor & privacy checker", "Image converter — webp / png / jpg", "YouTube → mp4 / mp3", "Rounded interface pass — no more boxy corners", "Module fetches relay-backed for accurate results everywhere"] },
   { v: "v2.1", date: "2026-02-19", items: ["Every module unrestricted — tiers, credits and paywalls burned", "Erasure engine — the Collector renders, seethes, and is unmade behind you", "Breach corpus wired into Email", "Comment archive wired into Reddit", "TikTok live relay with offline fallback", "Geo fallback relays + BTC ledger fallback"] },
   { v: "v2.0", date: "2026-02-11", items: ["Agent pipelines — chained module runs with live plan", "Chain footprint — BTC / ETH / LTC balances via public ledgers", "Network toolkit — subnet math, port intel, OUI vendor", "Snowflake decoder rebuilt — fully offline", "Hardened relay routes for Roblox", "Liquid ink background engine (WebGL)"] },
@@ -190,7 +191,7 @@ export function ChangelogModal({ open, onClose }: { open: boolean; onClose: () =
 /* ============================= topbar ============================= */
 
 export function Topbar({ onMenu }: { onMenu: () => void }) {
-  const { view, go, notifs, markNotifsRead } = useStore();
+  const { view, go, notifs, markNotifsRead, cloud } = useStore();
   const crumb = findNav(view);
   const [pop, setPop] = useState<"bell" | "help" | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -220,6 +221,18 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
         </div>
 
         <div className="flex-1" />
+
+        {/* account / sync chip */}
+        <button
+          onClick={() => go("history")}
+          className="focusable hidden sm:flex items-center gap-1.5 h-7 px-2 rounded-lg border border-ink-700 hover:border-ink-500 text-[10.5px] font-mono text-ink-400 hover:text-ink-200 cursor-pointer max-w-[180px]"
+          title={cloud.state === "on" && cloud.user
+            ? `Signed in as ${cloud.user.login} — history synced to your GitHub database`
+            : "History saved on this device — sign in to sync it to GitHub"}
+        >
+          <Dot status={cloud.state === "on" ? "ok" : cloud.state === "connecting" ? "run" : "idle"} />
+          <span className="truncate">{cloud.state === "on" && cloud.user ? cloud.user.login : cloud.state === "connecting" ? "connecting" : "local only"}</span>
+        </button>
 
         {/* actions */}
         <button
