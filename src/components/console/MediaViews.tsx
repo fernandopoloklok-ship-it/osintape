@@ -565,7 +565,7 @@ async function selfHostedTry(watch: string, mode: "mp4" | "mp3"): Promise<{ hit:
   for (const base of SELF_HOSTED) {
     attempted += 1;
     try {
-      const [sig, done] = getTimeout(12000);
+      const [sig, done] = getTimeout(mode === "mp4" ? 52000 : 15000);
       const r = await fetch(base, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -573,7 +573,16 @@ async function selfHostedTry(watch: string, mode: "mp4" | "mp3"): Promise<{ hit:
         signal: sig,
       });
       done();
-      const isJson = (r.headers.get("content-type") || "").includes("json");
+      const ct = r.headers.get("content-type") || "";
+      const disposition = r.headers.get("content-disposition") || "";
+      if (r.ok && (ct.includes("video/") || disposition.includes("attachment"))) {
+        /* remux path — the function responded with the finished .mp4 itself */
+        const blob = await r.blob();
+        if (blob.size > 1024) {
+          return { hit: { url: URL.createObjectURL(blob), note: "mp4 · remuxed by auth.spy converter" }, err: null };
+        }
+      }
+      const isJson = ct.includes("json");
       if (isJson) {
         const j = await r.json();
         if (j?.url) {
@@ -593,6 +602,33 @@ async function selfHostedTry(watch: string, mode: "mp4" | "mp3"): Promise<{ hit:
   }
   if (!definitive && attempted) definitive = "converter unreachable — the deploy may still be rolling out";
   return { hit: null, err: definitive };
+}
+
+/** Save a media URL as a real file — fetch to blob, then a download click.
+ *  Cross-origin sources that block the fetch fall back to a normal tab. */
+async function autoSave(url: string, filename: string): Promise<boolean> {
+  try {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error("bad status");
+    const blob = await r.blob();
+    if (blob.size < 1024) throw new Error("empty body");
+    const href = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 60000);
+    return true;
+  } catch { return false; }
+}
+
+function saveName(id: string, mode: "mp4" | "mp3", note: string): string {
+  if (mode === "mp4") return `authspy-${id}.mp4`;
+  if (/mp3/.test(note)) return `authspy-${id}.mp3`;
+  if (/webm/.test(note)) return `authspy-${id}.webm`;
+  return `authspy-${id}.m4a`;
 }
 
 export function YouTubeView() {
@@ -646,6 +682,12 @@ export function YouTubeView() {
     if (hit) {
       setResult({ url: hit, source, note });
       pushEvent("ok", `media link resolved · ${source}`);
+      /* the file starts downloading immediately — no extra click, no new tab */
+      const filename = saveName(id, mode, note);
+      void autoSave(hit, filename).then((ok) => {
+        toast(ok ? `Download started · ${filename}` : "Direct save blocked by the source — opened in a new tab instead",
+              ok ? "ok" : "warn");
+      });
     } else {
       setFailDetail(self.err);
       setFailed(true);
@@ -658,7 +700,7 @@ export function YouTubeView() {
     <div>
       <ViewHead title="YouTube" sub="youtube → mp4 / mp3" />
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-4">
+      <div>
         <Panel>
           <PanelTitle right={busy ? <Tag tone="blue">fetching…</Tag> : result ? <Tag tone="green">ready</Tag> : undefined}>fetch media</PanelTitle>
           <div className="flex flex-wrap items-end gap-3">
@@ -700,29 +742,20 @@ export function YouTubeView() {
                 <span className="font-mono text-[11px] text-ink-300">{result.note}</span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <a href={result.url} target="_blank" rel="noreferrer"
-                  className="focusable inline-flex items-center gap-1.5 h-8 px-3.5 rounded-lg bg-ink-100 text-ink-950 text-[12.5px] font-semibold hover:bg-white transition-colors">
-                  <Download size={13} /> Open / Save {mode.toUpperCase()}
-                </a>
+                <Btn kind="solid" onClick={async () => {
+                  const filename = saveName(id ?? "video", mode, result.note);
+                  const ok = await autoSave(result.url, filename);
+                  toast(ok ? `Download started · ${filename}` : "Direct save blocked — opened in a new tab instead",
+                        ok ? "ok" : "warn");
+                  if (!ok) window.open(result.url, "_blank", "noreferrer");
+                }}>
+                  <Download size={13} /> Save {mode.toUpperCase()}
+                </Btn>
                 <Btn kind="line" onClick={() => navigator.clipboard?.writeText(result.url).then(() => toast("Link copied", "ok"))}>Copy link</Btn>
               </div>
               <div className="font-mono text-[9.5px] text-ink-600 mt-2 break-all">{result.url.slice(0, 120)}…</div>
             </div>
           )}
-        </Panel>
-
-        <Panel>
-          <PanelTitle>how it works</PanelTitle>
-          <div className="space-y-1.5">
-            {["mp4 — auth.spy converter first, community tiers behind", "mp3 — m4a audio, labelled honestly", "live instance lists refresh every 15 min", "nothing is stored on any server"].map((r) => (
-              <div key={r} className="flex items-center gap-2.5 font-mono text-[11px] text-ink-300">
-                <span className="size-1 bg-ink-400 shrink-0" />{r}
-              </div>
-            ))}
-          </div>
-          <div className="mt-3 pt-3 border-t border-dotted border-ink-700 font-mono text-[10px] text-ink-500 leading-relaxed">
-            only download content you own or have the rights to. community sources rotate — if a fetch fails, retry shortly.
-          </div>
         </Panel>
       </div>
     </div>

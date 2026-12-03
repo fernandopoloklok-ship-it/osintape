@@ -155,6 +155,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.8", date: "2026-12-03", items: ["mp4 fixed — server-side remux when YouTube has no combined stream", "downloads start automatically — no more new tabs", "TikTok lookups: oEmbed fallback + honest states", "new live lookups: npm + dev.to", "Grabify: numbered flow, destination-first, advanced tucked away"] },
   { v: "v2.7", date: "2026-12-03", items: ["Console requires sign-in — connected accounts only", "GitHub lookups deeper: top repos, last activity, orgs, account age", "Landing card trimmed to just Connect GitHub", "Converter failures now state their exact reason"] },
   { v: "v2.6", date: "2026-12-03", items: ["First-party converter — auth.spy now fetches YouTube itself (/api/media), no community instances in the path", "Converter errors shown honestly alongside the community-tier fallbacks"] },
   { v: "v2.5", date: "2026-12-03", items: ["GitHub sign-in endpoint fixed — exchanges now reach the real Vercel deployment", "Network failures show honest messages, never raw fetch errors", "YouTube: piped + invidious retry through CORS-proof read relays"] },
