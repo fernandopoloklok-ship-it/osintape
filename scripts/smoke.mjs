@@ -75,7 +75,8 @@ const clickMain = (label) => clickText("main button", label);
 await sleep(1200);
 
 // ---- landing ----
-has("proxy.dox") ? ok("proxy.dox wordmark") : fail("proxy.dox wordmark missing");
+has("auth.spy") ? ok("auth.spy wordmark") : fail("auth.spy wordmark missing");
+if (has("proxy.dox")) { fail("proxy.dox brand remnants present"); } else { ok("old proxy.dox fully renamed"); }
 if (has("proxy.rape")) fail("old proxy.rape brand remnants present"); else ok("old brand fully renamed");
 if (has("fuck") || has("fed.gov") || has("extort")) fail("old brand remnants present"); else ok("old brands fully removed");
 has("Investigate") ? ok("Investigate CTA present") : fail("Investigate CTA missing");

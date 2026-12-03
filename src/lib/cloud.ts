@@ -178,7 +178,7 @@ async function putGist(content: string): Promise<void> {
   const g = await gh<GistResp>("/gists", {
     method: "POST",
     body: JSON.stringify({
-      description: "osintape · research database",
+      description: "auth.spy · research database",
       public: false,
       files: { [GIST_FILE]: { content } },
     }),
@@ -331,7 +331,7 @@ async function driveUpload(content: string): Promise<void> {
     localStorage.removeItem(GFILE_KEY);
   }
   const boundary = "osintape" + Math.random().toString(36).slice(2);
-  const meta = JSON.stringify({ name: GFILE_NAME, description: "osintape · research database" });
+  const meta = JSON.stringify({ name: GFILE_NAME, description: "auth.spy · research database" });
   const body =
     `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n` +
     `--${boundary}\r\nContent-Type: text/plain\r\n\r\n${content}\r\n--${boundary}--`;
@@ -559,22 +559,6 @@ if (typeof document !== "undefined") {
   window.addEventListener("pagehide", () => { void cloudSyncNow(); });
 }
 
-/* boot: finish a pending GitHub oauth return, then auto reconnect */
-if (typeof localStorage !== "undefined") {
-  void (async () => {
-    try {
-      await finishGitHubOAuthIfPending();
-      if (status.state === "on") return; // oauth path already connected
-    } catch { /* fall through to normal reconnect */ }
-    const ghToken = localStorage.getItem(TOKEN_KEY);
-    if (ghToken) {
-      void connectGitHub(ghToken).catch(() => { /* status already set */ });
-    } else if (localStorage.getItem(GUSER_KEY) && getGoogleClientId()) {
-      void reconnectGoogle().catch(() => { /* status already set */ });
-    }
-  })();
-}
-
 /* --------------------- github oauth (one click) ---------------------- */
 
 interface GhOAuthPending { state: string; dest: string; ts: number }
@@ -653,8 +637,8 @@ export function startGitHubOAuth(dest: string): void {
   savePending(state, dest);
   const callback = oauthCallbackUrl();
   const manifest = {
-    name: `osintape-${Math.random().toString(36).slice(2, 7)}`,
-    description: "proxy.dox research console",
+    name: `authspy-${Math.random().toString(36).slice(2, 7)}`,
+    description: "auth.spy research console",
     url: window.location.origin,
     redirect_url: callback,
     callback_urls: [callback],
@@ -766,4 +750,20 @@ export async function finishGitHubOAuthIfPending(): Promise<void> {
     sessionStorage.removeItem(GH_OAUTH_KEY);
     emit({ state: "off", user: null, provider: null, error: e instanceof Error ? e.message : String(e) });
   }
+}
+
+/* boot: finish a pending GitHub oauth return, then auto reconnect */
+if (typeof localStorage !== "undefined") {
+  void (async () => {
+    try {
+      await finishGitHubOAuthIfPending();
+      if (status.state === "on") return; // oauth path already connected
+    } catch { /* fall through to normal reconnect */ }
+    const ghToken = localStorage.getItem(TOKEN_KEY);
+    if (ghToken) {
+      void connectGitHub(ghToken).catch(() => { /* status already set */ });
+    } else if (localStorage.getItem(GUSER_KEY) && getGoogleClientId()) {
+      void reconnectGoogle().catch(() => { /* status already set */ });
+    }
+  })();
 }
