@@ -155,6 +155,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.6", date: "2026-12-03", items: ["First-party converter — auth.spy now fetches YouTube itself (/api/media), no community instances in the path", "Converter errors shown honestly alongside the community-tier fallbacks"] },
   { v: "v2.5", date: "2026-12-03", items: ["GitHub sign-in endpoint fixed — exchanges now reach the real Vercel deployment", "Network failures show honest messages, never raw fetch errors", "YouTube: piped + invidious retry through CORS-proof read relays"] },
   { v: "v2.4", date: "2026-12-03", items: ["Rebrand — the site is now auth.spy", "GitHub connect crash fixed — two-step setup is now self-healing", "YouTube fetch rebuilt — live cobalt / piped / invidious instance lists", "The reaper redesigned"] },
   { v: "v2.3", date: "2026-12-02", items: ["One-click sign-in — Connect GitHub with zero forms (Google parks until its client id ships)", "GitHub registers its own OAuth app on first connect — no developer setup", "SQLite research database synced to your own GitHub gist", "Sign-up on the landing page — before you even enter the console", "History survives cleared cache, new devices and closed tabs", "Topbar sync chip — live connection status", "Deploy pipeline — every push builds and publishes the site"] },

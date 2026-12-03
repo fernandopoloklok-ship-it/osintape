@@ -548,6 +548,44 @@ async function invidiousTry(base: string, id: string, mode: "mp4" | "mp3"): Prom
   } catch { return null; }
 }
 
+/* auth.spy's own converter — the /api/media function on the same Vercel
+   deployment that hosts sign-in. Tried before every community source. */
+const SELF_HOSTED = [
+  ...(typeof location !== "undefined" && /\.vercel\.app$/.test(location.hostname)
+    ? [`${location.origin}/api/media`]
+    : []),
+  "https://proxy-rape.vercel.app/api/media",
+];
+
+interface SelfHit { url: string; note: string }
+
+async function selfHostedTry(watch: string, mode: "mp4" | "mp3"): Promise<{ hit: SelfHit | null; err: string | null }> {
+  let definitive: string | null = null;
+  for (const base of SELF_HOSTED) {
+    try {
+      const [sig, done] = getTimeout(9500);
+      const r = await fetch(base, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ url: watch, mode }),
+        signal: sig,
+      });
+      done();
+      if (!r.ok) continue;
+      if (!(r.headers.get("content-type") || "").includes("json")) continue; // SPA fallback page
+      const j = await r.json();
+      if (j?.url) {
+        const note = mode === "mp4"
+          ? `mp4${j.quality ? ` · ${j.quality}` : ""} via auth.spy converter`
+          : `${j.container === "mp4" ? "m4a" : j.container === "webm" ? "webm audio" : "audio"} via auth.spy converter`;
+        return { hit: { url: String(j.url), note }, err: null };
+      }
+      if (j?.error) definitive = String(j.error); // reachable function answered honestly
+    } catch { /* dead host — next candidate */ }
+  }
+  return { hit: null, err: definitive };
+}
+
 export function YouTubeView() {
   const { toast, pushEvent, bumpSession } = useStore();
   const [url, setUrl] = useState("");
@@ -555,23 +593,32 @@ export function YouTubeView() {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ url: string; source: string; note: string } | null>(null);
   const [failed, setFailed] = useState(false);
+  const [failDetail, setFailDetail] = useState<string | null>(null);
 
   const id = extractYouTubeId(url);
 
   const fetch_ = async () => {
     if (busy) return;
     if (!id) { setFailed(true); return; }
-    setBusy(true); setFailed(false); setResult(null);
+    setBusy(true); setFailed(false); setFailDetail(null); setResult(null);
     bumpSession();
     pushEvent("cmd", `youtube ${mode} · ${id}`);
     const watch = `https://www.youtube.com/watch?v=${id}`;
 
-    // live directories load in parallel with the cobalt race — zero added latency
+    // live directories load in parallel with the converter call — zero added latency
     const listsP = liveLists();
 
-    let hit = await firstUrl(COBALT.map((base) => () => cobaltTry(base, watch, mode)));
-    let source = "cobalt";
-    let note = mode === "mp3" ? "mp3 · 320kbps via cobalt" : "mp4 · h264 via cobalt";
+    // tier 1 — auth.spy's own converter (no community instances in the path)
+    const self = await selfHostedTry(watch, mode);
+    let hit = self.hit?.url ?? null;
+    let source = "auth.spy";
+    let note = self.hit?.note ?? "";
+
+    if (!hit) {
+      hit = await firstUrl(COBALT.map((base) => () => cobaltTry(base, watch, mode)));
+      source = "cobalt";
+      note = mode === "mp3" ? "mp3 · 320kbps via cobalt" : "mp4 · h264 via cobalt";
+    }
 
     if (!hit) {
       const lists = await listsP;
@@ -591,6 +638,7 @@ export function YouTubeView() {
       setResult({ url: hit, source, note });
       pushEvent("ok", `media link resolved · ${source}`);
     } else {
+      setFailDetail(self.err);
       setFailed(true);
       pushEvent("err", "all media sources refused");
     }
@@ -607,7 +655,7 @@ export function YouTubeView() {
           <div className="flex flex-wrap items-end gap-3">
             <div className="flex-1 min-w-[240px]">
               <Field label="youtube link" hint={url && !id ? "invalid link" : undefined}>
-                <input value={url} onChange={(e) => { setUrl(e.target.value); setFailed(false); }} spellCheck={false}
+                <input value={url} onChange={(e) => { setUrl(e.target.value); setFailed(false); setFailDetail(null); }} spellCheck={false}
                   placeholder="https://youtube.com/watch?v=… or youtu.be/…"
                   className={cn(inputCls, "font-mono text-[12px]", url && !id && "border-danger/50")} />
               </Field>
@@ -628,7 +676,9 @@ export function YouTubeView() {
               </div>
               <div className="font-mono text-[10.5px] text-ink-400 mt-1">
                 {id
-                  ? "cobalt, piped and invidious all refused — public instances rotate fast, retry in a minute or try another network"
+                  ? (failDetail
+                    ? `auth.spy converter: ${failDetail} — community cobalt / piped / invidious refused too`
+                    : "cobalt, piped and invidious all refused — public instances rotate fast, retry in a minute or try another network")
                   : "paste a watch, youtu.be, shorts or music link"}
               </div>
             </div>
@@ -655,7 +705,7 @@ export function YouTubeView() {
         <Panel>
           <PanelTitle>how it works</PanelTitle>
           <div className="space-y-1.5">
-            {["mp4 — cobalt → piped → invidious", "mp3 — cobalt transcode, stream fallback", "live instance lists refresh every 15 min", "nothing is stored on any server"].map((r) => (
+            {["mp4 — auth.spy converter first, community tiers behind", "mp3 — m4a audio, labelled honestly", "live instance lists refresh every 15 min", "nothing is stored on any server"].map((r) => (
               <div key={r} className="flex items-center gap-2.5 font-mono text-[11px] text-ink-300">
                 <span className="size-1 bg-ink-400 shrink-0" />{r}
               </div>
