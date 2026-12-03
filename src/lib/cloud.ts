@@ -73,6 +73,16 @@ let syncTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingSnap: Snapshot | null = null;
 let inFlight: Promise<void> | null = null;
 
+/** Browser TypeErrors ("Failed to fetch") mean the network path broke —
+ * surface that honestly instead of leaking a raw fetch message. */
+export function humanError(e: unknown): string {
+  const m = e instanceof Error ? e.message : String(e);
+  if (/failed to fetch|networkerror|load failed|fetch failed/i.test(m)) {
+    return "network unreachable — check your connection and try again";
+  }
+  return m;
+}
+
 function emit(patch: Partial<CloudStatus>) {
   status = { ...status, ...patch };
   listeners.forEach((l) => l());
@@ -210,7 +220,7 @@ export async function connectGitHub(pat: string): Promise<CloudUser> {
     emit({ state: "on", user, provider: "github", error: null, epoch: status.epoch + 1 });
     return user;
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = humanError(e);
     const statusN = (e as { status?: number }).status;
     if (statusN === 401 || /bad credentials/i.test(msg)) {
       localStorage.removeItem(TOKEN_KEY);
@@ -401,7 +411,7 @@ export async function connectGoogle(): Promise<CloudUser> {
     emit({ state: "on", user, provider: "google", error: null, epoch: status.epoch + 1 });
     return user;
   } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
+    const msg = humanError(e);
     emit({ state: "off", user: null, provider: null, error: msg });
     throw e instanceof Error ? e : new Error(msg);
   }
@@ -535,7 +545,7 @@ export async function cloudSyncNow(): Promise<void> {
       await uploadDb();
       emit({ lastSync: Date.now(), error: null, syncing: false });
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
+      const msg = humanError(e);
       emit({ syncing: false, error: msg });
     }
   })();
@@ -711,7 +721,7 @@ export async function finishGitHubOAuthIfPending(): Promise<void> {
       startGitHubOAuth(pending.dest);
     } catch (e) {
       sessionStorage.removeItem(GH_OAUTH_KEY);
-      emit({ state: "off", user: null, provider: null, error: e instanceof Error ? e.message : String(e) });
+      emit({ state: "off", user: null, provider: null, error: humanError(e) });
     }
     return;
   }
@@ -730,25 +740,51 @@ export async function finishGitHubOAuthIfPending(): Promise<void> {
       }
       throw new Error("GitHub setup incomplete — click Connect GitHub to try again.");
     }
-    const res = await fetch(OAUTH_EXCHANGE_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        code,
-        redirect_uri: oauthCallbackUrl(),
-        client_id: app.client_id,
-        client_secret: app.client_secret,
-      }),
-    });
-    const j = await res.json() as { access_token?: string; error?: string; error_description?: string };
-    if (!j.access_token) throw new Error(j.error_description || j.error || "GitHub sign-in failed.");
+    /* exchange the code — /api/oauth lives on this project's Vercel
+       deployment. Try same-origin first when we're on Vercel, then the
+       known aliases; non-JSON answers (SPA fallback pages) and dead hosts
+       are skipped instead of crashing the flow with "Failed to fetch". */
+    const candidates: string[] = [];
+    if (typeof location !== "undefined" && /\.vercel\.app$/.test(location.hostname)) {
+      candidates.push(`${location.origin}/api/oauth`);
+    }
+    candidates.push(OAUTH_EXCHANGE_URL);
+    candidates.push("https://osintape.vercel.app/api/oauth"); // legacy alias, kept as last resort
+    type ExchResp = { access_token?: string; error?: string; error_description?: string };
+    let token: string | null = null;
+    let definitive: string | null = null;
+    for (const url of candidates) {
+      try {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            code,
+            redirect_uri: oauthCallbackUrl(),
+            client_id: app.client_id,
+            client_secret: app.client_secret,
+          }),
+        });
+        if (!res.ok) continue;
+        if (!(res.headers.get("content-type") || "").includes("json")) continue; // HTML fallback page
+        const parsed = await res.json() as ExchResp;
+        if (parsed?.access_token) { token = parsed.access_token; break; }
+        if (parsed?.error || parsed?.error_description) {
+          definitive = parsed.error_description || parsed.error || null; // reachable function said no
+          break;
+        }
+      } catch { /* network to this candidate — try the next one */ }
+    }
+    if (!token) {
+      throw new Error(definitive || "GitHub sign-in endpoint unreachable — check your connection, then try Connect GitHub again.");
+    }
     sessionStorage.removeItem(GH_OAUTH_KEY);
     sessionStorage.removeItem(GH_RETRY_KEY);
-    await connectGitHub(j.access_token);
+    await connectGitHub(token);
     if (pending.dest) window.location.hash = pending.dest;
   } catch (e) {
     sessionStorage.removeItem(GH_OAUTH_KEY);
-    emit({ state: "off", user: null, provider: null, error: e instanceof Error ? e.message : String(e) });
+    emit({ state: "off", user: null, provider: null, error: humanError(e) });
   }
 }
 

@@ -3,6 +3,7 @@ import { FileSearch, ShieldCheck, ShieldAlert, Download, ImageDown, Clapperboard
 import exifr from "exifr";
 import { md5 } from "js-md5";
 import { useStore } from "../../lib/store";
+import { relayedJson } from "../../lib/engine";
 import { Btn, Empty, Field, KV, Panel, PanelTitle, Seg, Tag, inputCls } from "../ui";
 import { ViewHead } from "./Shell";
 import { cn } from "../../utils/cn";
@@ -401,6 +402,7 @@ const COBALT = [
 const PIPED = [
   "https://api.piped.private.coffee",
   "https://pipedapi.ducks.party",
+  "https://pipedapi.adminforge.de",
 ];
 /* Invidious — live-verified first, then the stable public nodes */
 const INVIDIOUS = [
@@ -484,46 +486,65 @@ async function cobaltTry(base: string, url: string, mode: "mp4" | "mp3"): Promis
   } catch { return null; }
 }
 
+function pickPiped(j: any, mode: "mp4" | "mp3"): string | null {
+  if (mode === "mp4") {
+    const vids = (j?.videoStreams ?? []).filter((s: any) => s?.url);
+    if (!vids.length) return null;
+    const muxed = vids.filter((s: any) => s.videoOnly === false);
+    const pool = muxed.length ? muxed : vids;
+    pool.sort((a: any, b: any) => (Number(b.height) || 0) - (Number(a.height) || 0));
+    return String(pool[0].url);
+  }
+  const aud = (j?.audioStreams ?? []).filter((s: any) => s?.url);
+  if (!aud.length) return null;
+  aud.sort((a: any, b: any) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+  return String(aud[0].url);
+}
+
 async function pipedTry(base: string, id: string, mode: "mp4" | "mp3"): Promise<string | null> {
+  /* direct first (fastest) — a CORS or network miss falls through to the
+     read-relay chain, which fetches server-side and is CORS-proof */
   try {
     const [sig, done] = getTimeout(9000);
     const r = await fetch(`${base}/streams/${id}`, { signal: sig });
     done();
-    if (!r.ok) return null;
-    const j = await r.json();
-    if (mode === "mp4") {
-      const vids = (j?.videoStreams ?? []).filter((s: any) => s?.url);
-      if (!vids.length) return null;
-      const muxed = vids.filter((s: any) => s.videoOnly === false);
-      const pool = muxed.length ? muxed : vids;
-      pool.sort((a: any, b: any) => (Number(b.height) || 0) - (Number(a.height) || 0));
-      return String(pool[0].url);
+    if (r.ok) {
+      const hit = pickPiped(await r.json(), mode);
+      if (hit) return hit;
     }
-    const aud = (j?.audioStreams ?? []).filter((s: any) => s?.url);
-    if (!aud.length) return null;
-    aud.sort((a: any, b: any) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
-    return String(aud[0].url);
+  } catch { /* blocked or CORS-restricted — relay below */ }
+  try {
+    return pickPiped(await relayedJson(`${base}/streams/${id}`, 9000), mode);
   } catch { return null; }
 }
 
+function pickInvidious(j: any, mode: "mp4" | "mp3"): string | null {
+  if (mode === "mp4") {
+    const streams = (j?.formatStreams ?? []).filter((s: any) => s?.container === "mp4" && s.url);
+    if (!streams.length) return null;
+    streams.sort((a: any, b: any) => (Number(b.height) || 0) - (Number(a.height) || 0));
+    return String(streams[0].url);
+  }
+  const audio = (j?.adaptiveFormats ?? []).filter((s: any) => s?.url && String(s.type ?? "").startsWith("audio/"));
+  if (!audio.length) return null;
+  const m4a = audio.find((s: any) => String(s.type).includes("audio/mp4")) ?? audio[0];
+  return String(m4a.url);
+}
+
 async function invidiousTry(base: string, id: string, mode: "mp4" | "mp3"): Promise<string | null> {
+  /* direct first, then the read relays — many invidious nodes omit CORS
+     headers, which is exactly what the relay chain exists to solve */
   try {
-    const ctl = new AbortController();
-    const t = setTimeout(() => ctl.abort(), 9000);
-    const r = await fetch(`${base}/api/v1/videos/${id}`, { signal: ctl.signal });
-    clearTimeout(t);
-    if (!r.ok) return null;
-    const j = await r.json();
-    if (mode === "mp4") {
-      const streams = (j?.formatStreams ?? []).filter((s: any) => s?.container === "mp4" && s.url);
-      if (!streams.length) return null;
-      streams.sort((a: any, b: any) => (Number(b.height) || 0) - (Number(a.height) || 0));
-      return String(streams[0].url);
+    const [sig, done] = getTimeout(9000);
+    const r = await fetch(`${base}/api/v1/videos/${id}`, { signal: sig });
+    done();
+    if (r.ok) {
+      const hit = pickInvidious(await r.json(), mode);
+      if (hit) return hit;
     }
-    const audio = (j?.adaptiveFormats ?? []).filter((s: any) => s?.url && String(s.type ?? "").startsWith("audio/"));
-    if (!audio.length) return null;
-    const m4a = audio.find((s: any) => String(s.type).includes("audio/mp4")) ?? audio[0];
-    return String(m4a.url);
+  } catch { /* CORS or network — relay below */ }
+  try {
+    return pickInvidious(await relayedJson(`${base}/api/v1/videos/${id}`, 9000), mode);
   } catch { return null; }
 }
 
