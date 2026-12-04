@@ -8,7 +8,7 @@ import type { GrabPayload } from "./lib/engine";
 import jesterUrl from "./assets/jester.png";
 
 function readGrab(): GrabPayload | null {
-  const m = window.location.hash.match(/^#grab=(.+)$/);
+  const m = window.location.hash.match(/^#(?:grab|v)=(.+)$/);
   return m ? decodeGrab(m[1]) : null;
 }
 
