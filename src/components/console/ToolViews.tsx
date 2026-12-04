@@ -261,7 +261,7 @@ export function DoubleCounterView() {
 
       <div className="mb-5 rounded-lg border border-ink-700 bg-ink-850/70 px-3.5 py-3 text-[11.5px] text-ink-400 leading-relaxed">
         paste two names — you get one score: how likely they are the same person. nothing leaves your browser.
-        the <b className="text-ink-200">official Double Counter record</b> (which alt accounts are linked, VPN joins) lives in Doogle — use the panel below.
+        the <b className="text-ink-200">official Double Counter record</b> used to live in Doogle — that lookup was permanently shut down on 10 oct 2026 after a breach. details below.
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] gap-3 items-end mb-5">
@@ -321,13 +321,14 @@ export function DoubleCounterView() {
           <KV k="how it links" v="same IP or browser used while verifying = flagged as an alt" />
           <KV k="vpn" v="joining with a VPN gets flagged at the door" />
           <KV k="records kept" v="24 months — 36 if you were detected" />
-          <KV k="the real record" v="Doogle searches Double Counter's database — linked accounts graded Certain / Medium / Possible, 1 free search a week" />
+          <KV k="breach" v="4 oct 2026 — ~28M accounts' ids, ips and locations copied; Doogle closed 6 days later" />
+          <KV k="the real record" v="no public lookup remains — the only official access is /privacy in Discord, for your own data" />
           <div className="mt-3 flex flex-wrap gap-2">
-            <Btn kind="line" onClick={() => window.open("https://doogle.gg/", "_blank", "noreferrer")}>Open Doogle ↗</Btn>
+            <Btn kind="line" onClick={() => window.open("https://doublecounter.gg/blog/how-to-unverify-double-counter", "_blank", "noreferrer")}>Delete your data (/privacy) ↗</Btn>
             <Btn kind="line" onClick={() => window.open("https://docs.doublecounter.gg/double-counter-en/alt-detections-and-vpn-intrusions", "_blank", "noreferrer")}>How detection works ↗</Btn>
           </div>
           <p className="mt-3 text-[11px] text-ink-500 leading-relaxed">
-            No public API — the record lives behind Doogle's sign-in. This tool stays offline: it compares two names and decodes ids.
+            Doogle's API keys were revoked with the shutdown — no public query path remains, and none is mirrored here. This tool stays offline: it compares two names and decodes ids.
           </p>
         </Panel>
       </div>
