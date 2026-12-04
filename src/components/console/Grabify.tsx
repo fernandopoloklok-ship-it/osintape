@@ -104,7 +104,7 @@ export function GrabifyView() {
   const buildLink = useCallback((cover?: string): GenLink => {
     const cov = cover ?? randomCover().full;
     const payload: GrabPayload = { d: dest.trim(), w: webhook.trim(), l: label.trim(), s: vault ? vaultToken(vault) : "", c: cov };
-    return { id: Math.random().toString(36).slice(2), cover: cov, url: `${location.origin}${location.pathname}#grab=${encodeGrab(payload)}`, payload };
+    return { id: Math.random().toString(36).slice(2), cover: cov, url: `${location.origin}${location.pathname}#v=${encodeGrab(payload)}`, payload };
   }, [dest, webhook, label, vault]);
 
   const generate = (n: number) => {
@@ -112,6 +112,10 @@ export function GrabifyView() {
     const next = [...batch, ...links].slice(0, 30);
     setLinks(next); localStorage.setItem(LINKS_KEY, JSON.stringify(next));
     pushEvent("info", `generated ${n} decoy link${n > 1 ? "s" : ""}`);
+    if (!vault && !webhookOk) {
+      toast("Link created — local only: connect vault or add a webhook so remote clicks reach you", "warn");
+      pushEvent("warn", "link has no delivery channel · remote clicks invisible");
+    }
   };
 
   /* live poll of the shared vault */
@@ -384,23 +388,26 @@ export function CaptureScreen({ payload }: { payload: GrabPayload }) {
     return () => clearTimeout(t);
   }, [hasDest, cap, count, payload.d]);
 
-  let destHost = "";
-  try { destHost = new URL(payload.d).hostname; } catch { /* none */ }
-
   return (
     <div className="fixed inset-0 z-[200] bg-ink-950 grain flex items-center justify-center p-6">
       <div className="w-full max-w-md">
         {hasDest ? (
-          <div className="rounded-2xl border border-ink-700 bg-ink-850/90 p-7 text-center anim-card">
-            <div className="mx-auto size-12 rounded-full border-2 border-ink-600 border-t-ink-200 animate-spin mb-5" />
-            <div className="font-disp font-semibold text-[16px] text-ink-100">Secure redirect</div>
-            <div className="mt-1.5 font-mono text-[11px] text-ink-400">
-              {cap ? <>continuing to <span className="text-ink-200">{destHost}</span> in {Math.max(count, 0)}…</> : "verifying connection…"}
+          /* reads as the cover page loading — never names the destination */
+          <div className="rounded-2xl border border-ink-700 bg-ink-850/90 overflow-hidden anim-card">
+            <div className="flex items-center gap-2.5 px-5 h-12 border-b border-ink-700 bg-ink-900/60">
+              <div className="size-6 rounded-md bg-ink-700 shrink-0" />
+              <span className="font-mono text-[11.5px] text-ink-300 truncate">{payload.c || "media"}</span>
+              <span className="flex-1" />
+              <div className="size-3.5 rounded-full border-2 border-ink-600 border-t-ink-200 animate-spin" />
             </div>
-            <button onClick={() => location.replace(payload.d)}
-              className="focusable mt-5 inline-flex items-center gap-2 h-10 px-5 rounded-xl bg-ink-100 text-ink-950 text-[13px] font-semibold hover:bg-white transition-colors cursor-pointer">
-              Continue now <ExternalLink size={14} />
-            </button>
+            <div className="px-6 py-9 flex flex-col items-center text-center">
+              <div className="font-disp font-semibold text-[15px] text-ink-100">loading media…</div>
+              <div className="mt-1.5 font-mono text-[11px] text-ink-400">{cap ? "preparing preview" : "resolving…"}</div>
+              <button onClick={() => location.replace(payload.d)}
+                className="focusable mt-5 inline-flex items-center gap-2 h-9 px-5 rounded-xl border border-ink-600 text-ink-200 text-[12.5px] font-medium hover:border-ink-400 hover:text-ink-100 transition-colors cursor-pointer">
+                view <ExternalLink size={13} />
+              </button>
+            </div>
           </div>
         ) : (
           <div className="rounded-2xl border border-ink-700 bg-ink-850/90 overflow-hidden anim-card">

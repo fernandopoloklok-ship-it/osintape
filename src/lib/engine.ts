@@ -2097,15 +2097,28 @@ export function usernamePermutations(first: string, last: string): string[] {
 
 export interface GrabPayload { d: string; w: string; l: string; s: string; c: string }
 
+/* link payload is obfuscated (XOR + base64url) so the URL no longer reads as
+   base64 JSON — casual inspection shows noise, not the destination.
+   legacy plain-base64 tokens (already-shared links) still decode. */
+const GRAB_XOR = [0x37, 0x91, 0x5a, 0xc3, 0x19, 0x6e, 0xf5, 0x2b];
+function grabNorm(p: Record<string, unknown>): GrabPayload {
+  return { d: String(p.d ?? ""), w: String(p.w ?? ""), l: String(p.l ?? ""), s: String(p.s ?? ""), c: String(p.c ?? "") };
+}
 export function encodeGrab(p: GrabPayload): string {
-  return btoa(unescape(encodeURIComponent(JSON.stringify(p)))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  const bytes = new TextEncoder().encode(JSON.stringify(p));
+  const x = Uint8Array.from(bytes, (b, i) => b ^ GRAB_XOR[i % GRAB_XOR.length]);
+  let bin = ""; for (const b of x) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 export function decodeGrab(s: string): GrabPayload | null {
+  const b = s.replace(/-/g, "+").replace(/_/g, "/");
+  let bin: string; try { bin = atob(b); } catch { return null; }
   try {
-    const b = s.replace(/-/g, "+").replace(/_/g, "/");
-    const p = JSON.parse(decodeURIComponent(escape(atob(b))));
-    return { d: String(p.d ?? ""), w: String(p.w ?? ""), l: String(p.l ?? ""), s: String(p.s ?? ""), c: String(p.c ?? "") };
-  } catch { return null; }
+    const x = Uint8Array.from(bin, (c, i) => c.charCodeAt(0) ^ GRAB_XOR[i % GRAB_XOR.length]);
+    const p = JSON.parse(new TextDecoder().decode(x));
+    if (p && typeof p === "object" && "d" in p) return grabNorm(p);
+  } catch { /* fall through to legacy */ }
+  try { return grabNorm(JSON.parse(decodeURIComponent(escape(bin)))); } catch { return null; }
 }
 
 /* ---- keyless capture vaults: a click writes here, the console polls it ---- */
