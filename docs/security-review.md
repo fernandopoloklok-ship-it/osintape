@@ -1,0 +1,23 @@
+# Focused security review — 2026-12-06
+
+## Patched
+- Removed production localStorage/event console gate bypass. Access now requires a restored provider session and user. This is UI gating, not server authorization: never put private data or credentials into a static build.
+- Result-card links and remote image URLs reject non-HTTP(S) schemes and embedded credentials.
+- OAuth exchange endpoint rejects missing/unapproved origins, binds callback origin and Pages path, validates input types/lengths, disables response caching, times out upstream requests and suppresses raw exception details.
+- Pending OAuth requests expire after ten minutes; invalid/future timestamps are rejected. Random state matching remains required.
+
+## Validation
+- `node scripts/security-regression.mjs`: URL-scheme filtering, OAuth rejected/accepted requests, no production bypass hooks, new source selection, candidate handling, rate-limit failure and live-disabled mode. Provider responses are mocked.
+- `npx tsc --noEmit` and `npm run build`.
+- `npm audit` and `npm audit --omit=dev`: zero reported advisories at review time, not a guarantee of security.
+
+## Deployment and limits
+GitHub Pages deploys only the static client. Changes to `api/oauth.ts` must also be deployed to the separately hosted Vercel backend before they protect its live exchange endpoint. Configure `OAUTH_ALLOWED_ORIGINS` as a comma-separated list of exact trusted origins (no trailing slash); include preview/local origins explicitly only when needed. GitHub Pages callback is restricted to `/osintape/`.
+
+CORS is browser-origin defense, not API authentication or a rate limiter. Configure platform abuse controls/rate limits on OAuth and the resource-intensive media converter. No backend deployment credentials/configuration are present in this checkout.
+
+The existing manifest-registration design stores app secrets/tokens in browser storage. An XSS or compromised third-party script could access them. A durable solution needs a server-managed OAuth app, encrypted server-side sessions and HttpOnly/Secure/SameSite cookies, replacing the browser-managed manifest flow. That architecture migration is not claimed as completed here.
+
+No exploit testing of third-party infrastructure was performed. No live calls to Codeberg/Stack Exchange were possible in this environment's network allowlist; test those integrations after deployment. New modules use official public endpoints with timeouts and no relay fallback. A name match is not proof of identity.
+
+The legacy `scripts/smoke.mjs` predates the static eye and relies on the removed bypass; it is not valid for authenticated UI tests. Use provider-session mocks in an isolated test harness instead of adding production bypasses again.

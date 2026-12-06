@@ -699,7 +699,7 @@ export async function finishGitHubOAuthIfPending(): Promise<void> {
   }
   if (!code || !pending) return;
 
-  if (pending.state !== retState || Date.now() - pending.ts > 60 * 60e3) {
+  if (pending.state !== retState || !Number.isFinite(pending.ts) || pending.ts > Date.now() || Date.now() - pending.ts > 10 * 60e3) {
     sessionStorage.removeItem(GH_OAUTH_KEY);
     emit({ error: "GitHub sign-in expired — try again." });
     return;

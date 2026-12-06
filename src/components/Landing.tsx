@@ -44,13 +44,9 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
           <div className="anim-rise mt-6" style={{ animationDelay: "0.34s" }}>
             <h1 aria-label="Seeing Eye" className="seeing-wordmark font-disp font-bold text-[clamp(2.8rem,8vw,5.4rem)] leading-none">
               <span className="seeing-wordmark-first">Seeing</span>{" "}
-              <span className="seeing-wordmark-eye">Eye<span aria-hidden="true" className="seeing-wordmark-dot" /></span>
+              <span className="seeing-wordmark-eye">Eye</span>
             </h1>
-            <div aria-hidden="true" className="mt-5 flex items-center justify-center gap-3">
-              <span className="h-px w-12 bg-gradient-to-r from-transparent to-blood/60" />
-              <span className="size-1 rotate-45 bg-amberish/80" />
-              <span className="h-px w-12 bg-gradient-to-l from-transparent to-blood/60" />
-            </div>
+
           </div>
 
           {/* primary + sign-in, one row, one button style: solid bone / dark outline */}

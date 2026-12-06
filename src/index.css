@@ -128,12 +128,3 @@ input:focus, textarea:focus, select:focus, button:focus { outline: none; }
   background-clip: text;
   color: transparent;
 }
-.seeing-wordmark-dot {
-  display: inline-block;
-  width: .075em;
-  height: .075em;
-  margin-left: .08em;
-  border-radius: 50%;
-  background: #d9a13c;
-  box-shadow: 0 0 16px #d9a13c55;
-}

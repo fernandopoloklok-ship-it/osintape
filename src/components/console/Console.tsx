@@ -39,8 +39,7 @@ function ViewRouter() {
   return <SearchView />;
 }
 
-/** Signed-out visitors land here — the console is for connected accounts only.
- *  `proxy_gate_bypass` is the smoke-suite escape hatch (see scripts/smoke.mjs). */
+/** Sign-in prompt; provider APIs enforce access to private account data. */
 function SignInGate() {
   const { cloud } = useStore();
   const connecting = cloud.state === "connecting";
@@ -53,9 +52,6 @@ function SignInGate() {
           <Wordmark className="justify-center mb-6" />
           <div className="rounded-2xl border border-ink-700 bg-ink-900/85 backdrop-blur-sm p-5 shadow-[0_18px_50px_-20px_rgba(0,0,0,0.9)]">
             <div className="text-[13.5px] font-semibold text-ink-100">sign-in required</div>
-            <p className="mt-1.5 text-[11.5px] text-ink-400 leading-relaxed">
-              the console opens for connected accounts only.
-            </p>
             {connecting ? (
               <div className="mt-4 h-12 rounded-xl border border-ink-700 bg-ink-950 grid place-items-center text-[12.5px] text-ink-300">
                 restoring session…
@@ -83,14 +79,6 @@ function SignInGate() {
 export default function Console({ onExit }: { onExit: () => void }) {
   const { view, go, motion, toasts, dismissToast, cloud } = useStore();
   const [drawer, setDrawer] = useState(false);
-  const [, tick] = useState(0);
-
-  /* smoke-suite bypass: set proxy_gate_bypass=1, then fire "seeing-bypass" */
-  useEffect(() => {
-    const bump = () => tick((n) => n + 1);
-    window.addEventListener("seeing-bypass", bump);
-    return () => window.removeEventListener("seeing-bypass", bump);
-  }, []);
 
   /* global shortcut: jump to search from anywhere */
   useEffect(() => {
@@ -110,10 +98,7 @@ export default function Console({ onExit }: { onExit: () => void }) {
     return () => window.removeEventListener("keydown", fn);
   }, [view, go]);
 
-  /* gate runs after every hook — hook order must never depend on auth state */
-  let gateBypassed = false;
-  try { gateBypassed = localStorage.getItem("proxy_gate_bypass") === "1"; } catch { /* private mode */ }
-  if (cloud.state !== "on" && !gateBypassed) return <SignInGate />;
+  if (cloud.state !== "on" || !cloud.user) return <SignInGate />;
 
   return (
     <div className="relative h-full overflow-hidden grain anim-fade">
