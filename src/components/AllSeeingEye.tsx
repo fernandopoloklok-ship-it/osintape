@@ -26,6 +26,7 @@ export default function AllSeeingEye({ size = 300, className, style }: { size?: 
   const mouseAt = useRef(0); // last mousemove timestamp
   const raf = useRef<number>(0);
   const clipId = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const irisId = `${clipId}iris`;
 
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
@@ -115,7 +116,18 @@ export default function AllSeeingEye({ size = 300, className, style }: { size?: 
       >
         <defs>
           <clipPath id={clipId}><path d={TRI} /></clipPath>
+          <radialGradient id={irisId}>
+            <stop offset="0%" stopColor="#04060d" />
+            <stop offset="62%" stopColor="#193975" />
+            <stop offset="82%" stopColor="#729fd7" />
+            <stop offset="100%" stopColor="#102442" />
+          </radialGradient>
         </defs>
+        {/* Fine registration marks give the emblem an engraved instrument feel. */}
+        <g fill="none" stroke="#729fd7" strokeOpacity={0.4} strokeWidth={0.8}>
+          <path d="M130 6 H120 V18 M150 6 H160 V18 M14 224 V246 H36 M266 224 V246 H244" />
+          <path d="M140 0 V5 M4 236 H12 M268 236 H276 M128 246 H152" />
+        </g>
         <path d={TRI} fill="#0a1120" stroke="#d9a13c" strokeWidth={3} strokeLinejoin="round" />
         <g clipPath={`url(#${clipId})`}>
           {rays}
@@ -126,7 +138,12 @@ export default function AllSeeingEye({ size = 300, className, style }: { size?: 
         {/* the eye */}
         <path d="M84 124 Q140 88 196 124" fill="none" stroke="#8a97ae" strokeOpacity={0.6} strokeWidth={1.5} />
         <path d={ALMOND} fill="rgba(46,95,208,0.14)" stroke="#c9d6ee" strokeWidth={2.5} strokeLinejoin="round" />
-        <circle cx={140} cy={150} r={25} fill="rgba(10,17,32,0.4)" stroke="#d9a13c" strokeWidth={2} />
+        <circle cx={140} cy={150} r={25} fill={`url(#${irisId})`} stroke="#d9a13c" strokeWidth={2} />
+        {Array.from({ length: 48 }, (_, i) => {
+          const a = i * Math.PI / 24;
+          return <line key={`iris-${i}`} x1={140 + Math.cos(a) * 15} y1={150 + Math.sin(a) * 15} x2={140 + Math.cos(a) * 23} y2={150 + Math.sin(a) * 23} stroke={i % 4 === 0 ? "#d9a13c" : "#a3c5ed"} strokeOpacity={0.55} strokeWidth={0.65} />;
+        })}
+        <path d="M80 181 Q140 215 200 181 M101 194 Q140 214 179 194" fill="none" stroke="#729fd7" strokeOpacity={0.35} strokeWidth={0.8} />
         <circle cx={140} cy={150} r={19} fill="none" stroke="#7d95a8" strokeOpacity={0.7} strokeWidth={1.2} strokeDasharray="2 5" />
       </svg>
       <style>{`

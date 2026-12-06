@@ -117,3 +117,23 @@ input:focus, textarea:focus, select:focus, button:focus { outline: none; }
 @media (prefers-reduced-motion: reduce) {
   .grain::after, .ticker-track { animation: none; }
 }
+/* Bespoke landing wordmark: bone lettering, metallic-blue Eye, optical dot. */
+.seeing-wordmark { letter-spacing: -0.065em; }
+.seeing-wordmark-first { color: #e5eaf3; font-weight: 500; }
+.seeing-wordmark-eye {
+  position: relative;
+  display: inline-block;
+  background: linear-gradient(155deg, #e0edff 8%, #83a9e7 48%, #345fba 95%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.seeing-wordmark-dot {
+  display: inline-block;
+  width: .075em;
+  height: .075em;
+  margin-left: .08em;
+  border-radius: 50%;
+  background: #d9a13c;
+  box-shadow: 0 0 16px #d9a13c55;
+}
