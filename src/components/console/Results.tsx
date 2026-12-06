@@ -59,9 +59,29 @@ function DiscordProfileCard({ r }: { r: ModuleResult }) {
   </Panel>;
 }
 
+/** Keep successful connections focused on the account, not fetch diagnostics. */
+function ConnectedAccountsCard({ r }: { r: ModuleResult }) {
+  // Older History snapshots predate structured accounts.
+  const accounts = r.accounts ?? (r.status === "ok" ? r.rows.filter(row => row.k !== "server").map((row, index, rows) => {
+    const occurrence = rows.slice(0, index).filter(previous => previous.k === row.k).length;
+    return { platform: row.k, name: row.v.split(" · ")[0].trim(), url: r.links?.filter(link => link.label === row.k)[occurrence]?.url };
+  }) : []);
+  return <Panel pad={false} className="self-start overflow-hidden">
+    <h3 className="px-4 py-3 border-b border-ink-750 font-disp font-semibold text-[13px]">Connected accounts</h3>
+    <div className="px-4 divide-y divide-ink-800">
+      {accounts.map((account, index) => <div key={index} className="flex items-center gap-3 py-3">
+        <div className="min-w-0 flex-1"><p className="text-[11px] text-ink-400">{account.platform}</p><p className="text-sm text-ink-100 break-words mt-0.5">{account.name}</p></div>
+        {safeExternalUrl(account.url) && <a href={safeExternalUrl(account.url)} target="_blank" rel="noreferrer" className="focusable shrink-0 inline-flex items-center gap-1.5 text-xs text-ink-200 border border-ink-600 rounded-lg px-3 py-2 hover:bg-ink-800">Profile<ExternalLink size={12} /></a>}
+      </div>)}
+      {!accounts.length && <p className="py-4 text-xs text-ink-400">{r.status === "err" ? "Unable to look up connected accounts." : "No public accounts returned by the available sources."}</p>}
+    </div>
+  </Panel>;
+}
+
 /* ---------- dossier card ---------- */
 export function ModuleCard({ r, index = 0 }: { r: ModuleResult; index?: number }) {
   if (r.title === "Discord profile") return <DiscordProfileCard r={r} />;
+  if (r.title === "Connected accounts") return <ConnectedAccountsCard r={r} />;
   const technical = /^(unix ms|worker \/ process|increment|public flags|accent color|banner|avatar hash|guild id)$/i;
   const primary = r.rows.filter(row => !technical.test(row.k));
   const summary = primary.slice(0, 4);

@@ -86,6 +86,7 @@ try {
   const dustinLinks = await discord.run();
   assert.equal(dustinLinks.status, 'ok');
   assert.ok(dustinLinks.rows.some(r => r.k === 'Spotify'));
+  assert.deepEqual(dustinLinks.accounts, [{ platform: 'Spotify', name: 'Sample', url: 'https://open.spotify.com/user/public-profile-id' }]);
   assert.ok(dustinLinks.note.includes('Dustin profile API'));
   const profileMod = planModules('1493732069170479196', 'discord', DEFAULT_OPTS, ['discord profile'])[0];
   const richProfile = await profileMod.run();
