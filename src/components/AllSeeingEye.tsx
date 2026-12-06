@@ -1,18 +1,31 @@
-import { useEffect, useRef } from "react";
-import eyeUrl from "../assets/eye.png";
+import { useEffect, useId, useRef } from "react";
 
 /**
- * All Seeing Eye — the eye graphic whose pupil is never still.
- * The drawn pupil was cut from eye.png; a DOM pupil + gold catchlight
- * ease toward the cursor, and when the cursor is idle the pupil keeps
- * drifting around the iris on its own.
+ * All Seeing Eye — the single hero icon of the landing page.
+ *
+ * Drawn as a clean inline SVG in the site's own palette (deep navy fill,
+ * federal-gold stroke, federal-blue rays) so it sits transparently on the
+ * liquid background — no stock-photo rectangle, no watermark. The DOM
+ * pupil + gold catchlight ease toward the cursor, and when the cursor is
+ * idle the pupil keeps drifting around the iris on its own.
+ *
+ * Geometry (viewBox 280×260): eye centre at (140, 150) ≈ 50% × 57.7%,
+ * iris radius 25 units. The pupil overlay and the mouse tracking below
+ * are both derived from those numbers — keep them in sync.
  */
+const EYE_CY = 150 / 260; // eye centre, as a fraction of the height
+const IRIS_R = 25 / 280; // iris radius, as a fraction of the width
+const TRI = "M140 14 L256 236 L24 236 Z";
+const TRI_INNER = "M140 38 L232 224 L48 224 Z";
+const ALMOND = "M54 150 Q140 94 226 150 Q140 206 54 150 Z";
+
 export default function AllSeeingEye({ size = 300, className, style }: { size?: number; className?: string; style?: React.CSSProperties }) {
   const ref = useRef<HTMLDivElement>(null);
   const pupil = useRef({ x: 0, y: 0 });
   const target = useRef({ x: 0, y: 0 });
   const mouseAt = useRef(0); // last mousemove timestamp
   const raf = useRef<number>(0);
+  const clipId = useId().replace(/[^a-zA-Z0-9]/g, "");
 
   useEffect(() => {
     const onMove = (e: MouseEvent) => {
@@ -20,12 +33,12 @@ export default function AllSeeingEye({ size = 300, className, style }: { size?: 
       if (!el) return;
       const rect = el.getBoundingClientRect();
       const ix = rect.left + rect.width * 0.5;
-      const iy = rect.top + rect.height * 0.45;
+      const iy = rect.top + rect.height * EYE_CY;
       let dx = e.clientX - ix;
       let dy = e.clientY - iy;
       const dist = Math.hypot(dx, dy);
-      // clamp to iris radius
-      const max = rect.width * 0.11;
+      // clamp so the pupil stays inside the iris ring
+      const max = rect.width * (IRIS_R - 0.0425);
       if (dist > max) { dx = dx / dist * max; dy = dy / dist * max; }
       target.current = { x: dx, y: dy };
       mouseAt.current = performance.now();
@@ -34,7 +47,7 @@ export default function AllSeeingEye({ size = 300, className, style }: { size?: 
       const now = performance.now();
       const idle = now - mouseAt.current > 900; // cursor left us
       const rect = ref.current?.getBoundingClientRect();
-      const max = rect ? rect.width * 0.11 : size * 0.11;
+      const max = rect ? rect.width * (IRIS_R - 0.0425) : size * (IRIS_R - 0.0425);
 
       if (idle) {
         // autonomous drift — slow lissajous wander inside the iris
@@ -66,23 +79,56 @@ export default function AllSeeingEye({ size = 300, className, style }: { size?: 
     };
   }, [size]);
 
+  /* sunburst rays behind the eye, clipped to the triangle */
+  const rays: React.ReactNode[] = [];
+  for (let i = 0; i < 36; i++) {
+    const a = (i * 10 * Math.PI) / 180;
+    const r1 = 38;
+    const r2 = i % 2 === 0 ? 122 : 86;
+    rays.push(
+      <line
+        key={i}
+        x1={140 + Math.cos(a) * r1} y1={150 + Math.sin(a) * r1}
+        x2={140 + Math.cos(a) * r2} y2={150 + Math.sin(a) * r2}
+        stroke="#2e5fd0" strokeOpacity={0.3} strokeWidth={2} strokeLinecap="round"
+      />,
+    );
+  }
+
+  const pupilSize = size * 0.085;
+
   return (
     <div
       ref={ref}
       data-pupil
       className={className ?? "relative"}
-      style={{ width: size, height: size * (280 / 260), ["--px" as string]: "0px", ["--py" as string]: "0px", ...style }}
+      style={{ width: size, height: size * (260 / 280), ["--px" as string]: "0px", ["--py" as string]: "0px", ...style }}
     >
       {/* pulsing blue aura behind the eye */}
       <div className="pointer-events-none absolute inset-[-16%] rounded-full anim-aura"
         style={{ background: "radial-gradient(circle, rgba(46,95,208,0.3) 0%, rgba(46,95,208,0.1) 45%, transparent 70%)" }} />
-      <img
-        src={eyeUrl}
-        alt="The All Seeing Eye"
-        draggable={false}
+      <svg
+        viewBox="0 0 280 260"
+        role="img" aria-label="The All Seeing Eye"
         className="relative z-10 h-full w-full select-none"
-        style={{ filter: "contrast(1.05) saturate(0.9) drop-shadow(0 0 18px rgba(46,95,208,0.4))" }}
-      />
+        style={{ filter: "drop-shadow(0 0 18px rgba(46,95,208,0.35))" }}
+      >
+        <defs>
+          <clipPath id={clipId}><path d={TRI} /></clipPath>
+        </defs>
+        <path d={TRI} fill="#0a1120" stroke="#d9a13c" strokeWidth={3} strokeLinejoin="round" />
+        <g clipPath={`url(#${clipId})`}>
+          {rays}
+          <path d={TRI_INNER} fill="none" stroke="#d9a13c" strokeOpacity={0.45} strokeWidth={1.5} strokeLinejoin="round" />
+        </g>
+        {/* gold diamond at the apex */}
+        <path d="M140 56 l6 9 -6 9 -6 -9 Z" fill="#d9a13c" />
+        {/* the eye */}
+        <path d="M84 124 Q140 88 196 124" fill="none" stroke="#8a97ae" strokeOpacity={0.6} strokeWidth={1.5} />
+        <path d={ALMOND} fill="rgba(46,95,208,0.14)" stroke="#c9d6ee" strokeWidth={2.5} strokeLinejoin="round" />
+        <circle cx={140} cy={150} r={25} fill="rgba(10,17,32,0.4)" stroke="#d9a13c" strokeWidth={2} />
+        <circle cx={140} cy={150} r={19} fill="none" stroke="#7d95a8" strokeOpacity={0.7} strokeWidth={1.2} strokeDasharray="2 5" />
+      </svg>
       <style>{`
         [data-pupil] .seeing-pupil { transform: translate(calc(var(--px, 0px)), calc(var(--py, 0px))); transition: transform 90ms linear; }
         [data-pupil] .seeing-catchlight { transform: translate(calc(var(--px, 0px) + var(--clx)), calc(var(--py, 0px) + var(--cly))); transition: transform 90ms linear; }
@@ -90,11 +136,11 @@ export default function AllSeeingEye({ size = 300, className, style }: { size?: 
         .anim-aura { animation: aura 4.2s ease-in-out infinite; }
       `}</style>
       <div className="pointer-events-none absolute z-20 seeing-pupil" style={{
-        width: size * 0.07,
-        height: size * 0.07,
+        width: pupilSize,
+        height: pupilSize,
         borderRadius: "50%",
-        left: `calc(50% - ${size * 0.035}px)`,
-        top: `calc(45% - ${size * 0.035}px)`,
+        left: `calc(50% - ${pupilSize / 2}px)`,
+        top: `calc(${(EYE_CY * 100).toFixed(2)}% - ${pupilSize / 2}px)`,
         background: "radial-gradient(circle at 35% 35%, #0a1226 0%, #04060d 55%, #010205 100%)",
         boxShadow: `0 0 ${size * 0.045}px rgba(46,95,208,0.6), inset 0 0 ${size * 0.03}px rgba(217,161,60,0.25)`,
       }} />
@@ -104,9 +150,9 @@ export default function AllSeeingEye({ size = 300, className, style }: { size?: 
         height: size * 0.018,
         borderRadius: "50%",
         left: `calc(50% - ${size * 0.009}px)`,
-        top: `calc(45% - ${size * 0.009}px)`,
-        ["--clx" as string]: `${size * 0.022}px`,
-        ["--cly" as string]: `-${size * 0.024}px`,
+        top: `calc(${(EYE_CY * 100).toFixed(2)}% - ${size * 0.009}px)`,
+        ["--clx" as string]: `${size * 0.02}px`,
+        ["--cly" as string]: `-${size * 0.022}px`,
         background: "rgba(240,220,170,0.85)",
       }} />
     </div>
