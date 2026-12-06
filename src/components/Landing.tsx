@@ -45,15 +45,15 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
           <AllSeeingEye size={eyeSize} className="anim-rise" style={{ animationDelay: "0.2s" }} />
 
           <div className="anim-rise mt-6" style={{ animationDelay: "0.34s" }}>
-            <h1 className="font-disp font-bold tracking-[-0.04em] text-[clamp(2.2rem,6vw,3.8rem)] leading-none text-ink-100">
-              Seeing Eye
+            <h1 aria-label="Seeing Eye" className="seeing-wordmark font-disp font-bold text-[clamp(2.8rem,8vw,5.4rem)] leading-none">
+              <span className="seeing-wordmark-first">Seeing</span>{" "}
+              <span className="seeing-wordmark-eye">Eye<span aria-hidden="true" className="seeing-wordmark-dot" /></span>
             </h1>
-            <p className="mt-3 font-mono text-[10.5px] sm:text-[11px] uppercase tracking-[0.28em] text-ink-400">
-              Open-source intelligence console
-            </p>
-            <p className="mt-4 mx-auto max-w-[440px] text-[13.5px] leading-relaxed text-ink-300">
-              Trace usernames, accounts and domains across the open web — in one place.
-            </p>
+            <div aria-hidden="true" className="mt-5 flex items-center justify-center gap-3">
+              <span className="h-px w-12 bg-gradient-to-r from-transparent to-blood/60" />
+              <span className="size-1 rotate-45 bg-amberish/80" />
+              <span className="h-px w-12 bg-gradient-to-l from-transparent to-blood/60" />
+            </div>
           </div>
 
           {/* primary + sign-in, one row, one button style: solid bone / dark outline */}
