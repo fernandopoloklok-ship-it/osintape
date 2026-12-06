@@ -95,9 +95,10 @@ export function ModuleCard({ r, index = 0 }: { r: ModuleResult; index?: number }
     <div style={{ animationDelay: `${Math.min(index * 40, 240)}ms` }}>
       <div className="flex items-center gap-2 px-3 py-2 border-b border-ink-750">
         <h3 className="font-disp font-semibold text-[13px] text-ink-100 flex-1 min-w-0">{r.title}</h3>
-        <Stamp status={r.status} />
+        {r.title === "Search pivots" ? <span className="text-[10px] text-ink-400">Search links</span> : <Stamp status={r.status} />}
       </div>
       <div className="p-3">
+        {r.title === "Search pivots" && <p className="mb-2 text-xs text-ink-400">Ready-made web searches—not confirmed matches. Open a link to search for this identifier.</p>}
         <div className="flex gap-3">
           {portrait && safeExternalUrl(portrait.url) && <a href={safeExternalUrl(portrait.url)} target="_blank" rel="noreferrer" className="focusable shrink-0 self-start"><img src={safeExternalUrl(portrait.url)} alt={portrait.label} loading="lazy" className="size-12 rounded-md object-cover" onError={e => { e.currentTarget.style.display = "none"; }} /></a>}
           <div className="min-w-0 flex-1">{renderRows(summary)}</div>

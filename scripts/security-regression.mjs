@@ -34,7 +34,7 @@ try {
   const consoleSource = await readFile('src/components/console/Console.tsx', 'utf8');
   assert.ok(!consoleSource.includes('proxy_gate_bypass'));
   assert.ok(!consoleSource.includes('seeing-bypass'));
-  const { planModules, DEFAULT_OPTS, extractConnections, relayedJson } = await load('src/lib/engine.ts');
+  const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels } = await load('src/lib/engine.ts');
   const mods = planModules('sample', 'username', DEFAULT_OPTS, ['codeberg', 'stackoverflow']);
   assert.equal(mods.length, 2);
   globalThis.fetch = async (url) => ({ ok: true, json: async () => url.includes('codeberg') ? { login: 'sample', full_name: 'Sample' } : { items: [{ display_name: 'sample', user_id: 1, reputation: 12 }, { display_name: 'other', user_id: 2 }] } });
@@ -42,6 +42,11 @@ try {
   globalThis.fetch = async () => ({ ok: false, status: 429 });
   await assert.rejects(mods[1].run(), /429/);
   assert.equal(planModules('sample', 'username', { ...DEFAULT_OPTS, live: false }, ['codeberg', 'stackoverflow']).length, 0);
+  assert.deepEqual(discordBadgeLabels({ badges: [{ id: 'premium', description: 'Nitro' }, { name: 'Server Booster' }] }), ['Nitro', 'Server Booster']);
+  assert.deepEqual(discordBadgeLabels({ public_flags: (1 << 22) | (1 << 9) }), ['Early Supporter', 'Active Developer']);
+  assert.deepEqual(discordBadgeLabels({ badges: ['Active Developer'], public_flags: 1 << 22 }), ['Active Developer']);
+  assert.deepEqual(discordBadgeLabels({ badges: [{ icon: 'x' }, null], public_flags: 'bad' }), []);
+  assert.deepEqual(discordBadgeLabels({ user: { badges: [{ description: 'Nitro' }] } }), ['Nitro']);
   const spotify = { type: 'spotify', id: 'public-profile-id', name: 'Sample', verified: true };
   assert.deepEqual(extractConnections({ data: { user: { connected_accounts: [spotify] } } }), [spotify]);
   assert.deepEqual(extractConnections({ connections: [], data: { profile: { connections: [spotify] } } }), [spotify]);
@@ -79,7 +84,7 @@ try {
   assert.ok(htmlLinked.links.some(l => l.url === 'https://open.spotify.com/user/test-public'));
   // New source alone supplies Spotify; legacy APIs may omit all connections.
   globalThis.fetch = async url => {
-    if (String(url).startsWith('https://dcdn.dstn.to/')) return { ok: true, json: async () => ({ user: { id: '1493732069170479196', username: 'sample', banner: 'test-hash' }, user_profile: { bio: 'Public bio' }, connected_accounts: [spotify] }) };
+    if (String(url).startsWith('https://dcdn.dstn.to/')) return { ok: true, json: async () => ({ user: { id: '1493732069170479196', username: 'sample', banner: 'test-hash' }, user_profile: { bio: 'Public bio' }, badges: [{ description: 'Nitro', id: 'premium' }], connected_accounts: [spotify] }) };
     if (String(url).startsWith('https://japi.rest/')) return { ok: true, json: async () => ({ data: { username: 'sample' } }) };
     throw new Error('offline');
   };
@@ -93,6 +98,7 @@ try {
   assert.equal(richProfile.status, 'ok');
   assert.ok(richProfile.images.some(img => img.label === 'banner'));
   assert.ok(richProfile.rows.some(row => row.k === 'bio'));
+  assert.ok(richProfile.rows.some(row => row.k === 'badges' && row.v === 'Nitro'));
   globalThis.fetch = async () => { throw new Error('offline'); };
   const unavailable = await planModules('1182354088252411907', 'discord', DEFAULT_OPTS, ['connected accounts'])[0].run();
   assert.equal(unavailable.status, 'warn');
