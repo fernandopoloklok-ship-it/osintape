@@ -85,11 +85,11 @@ export default function Console({ onExit }: { onExit: () => void }) {
   const [drawer, setDrawer] = useState(false);
   const [, tick] = useState(0);
 
-  /* smoke-suite bypass: set proxy_gate_bypass=1, then fire "fis-bypass" */
+  /* smoke-suite bypass: set proxy_gate_bypass=1, then fire "ase-bypass" */
   useEffect(() => {
     const bump = () => tick((n) => n + 1);
-    window.addEventListener("fis-bypass", bump);
-    return () => window.removeEventListener("fis-bypass", bump);
+    window.addEventListener("ase-bypass", bump);
+    return () => window.removeEventListener("ase-bypass", bump);
   }, []);
 
   /* global shortcut: jump to search from anywhere */
