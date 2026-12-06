@@ -17,6 +17,7 @@ export interface ModuleResult {
   rows: Row[];
   links?: PivotLink[];
   images?: Array<{ label: string; url: string }>;
+  accounts?: Array<{ platform: string; name: string; url?: string }>;
   list?: Array<{ a: string; b?: string }>;
   note?: string;
   tags?: string[];
@@ -1858,6 +1859,7 @@ function connectionsMod(rawId: string): Mod {
       data = Array.from(new Map(data.map((c: any) => [`${c.type}:${c.id || c.name}`, c])).values());
       const rows: Row[] = [];
       const links: PivotLink[] = [];
+      const accounts: NonNullable<ModuleResult["accounts"]> = [];
       const tags: string[] = [`${data.length} linked account${data.length > 1 ? "s" : ""}`];
       for (const c of data) {
         const type = String(c.type ?? "link");
@@ -1866,6 +1868,7 @@ function connectionsMod(rawId: string): Mod {
         rows.push({ k: label, v: `${name} · ${c.verified ? "provider-verified link" : "unverified link"}${c.id && c.id !== name ? ` · ID: ${c.id}` : ""}`, mono: true });
         const u = c._url ?? connectionUrl(type, String(c.id ?? ""), String(c.name ?? ""));
         if (u && /^https?:/.test(String(u))) links.push({ label, url: String(u) });
+        accounts.push({ platform: label, name, ...(u && /^https?:/.test(String(u)) ? { url: String(u) } : {}) });
       }
       /* the servers this account shows up in (cached mutual guilds) */
       if (guilds.length) {
@@ -1877,7 +1880,7 @@ function connectionsMod(rawId: string): Mod {
       }
       return {
         id: uid(), title: "Connected accounts", source: "public third-party sources", status: "ok",
-        rows, links, tags, list: sourceDiagnostics, note: `Links supplied by: ${supplyingSources.join(", ") || "discord.dog cached page"}. Public or cached links only. Provider verification is reported by the source, not independently checked. Private connections are unavailable.`,
+        rows, links, accounts, tags, list: sourceDiagnostics, note: `Links supplied by: ${supplyingSources.join(", ") || "discord.dog cached page"}. Public or cached links only. Provider verification is reported by the source, not independently checked. Private connections are unavailable.`,
       };
     }
     const note = /bot/i.test(msg) ? "Source identifies an application account"
