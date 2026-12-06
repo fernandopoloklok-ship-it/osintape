@@ -34,7 +34,7 @@ try {
   const consoleSource = await readFile('src/components/console/Console.tsx', 'utf8');
   assert.ok(!consoleSource.includes('proxy_gate_bypass'));
   assert.ok(!consoleSource.includes('seeing-bypass'));
-  const { planModules, DEFAULT_OPTS } = await load('src/lib/engine.ts');
+  const { planModules, DEFAULT_OPTS, extractConnections } = await load('src/lib/engine.ts');
   const mods = planModules('sample', 'username', DEFAULT_OPTS, ['codeberg', 'stackoverflow']);
   assert.equal(mods.length, 2);
   globalThis.fetch = async (url) => ({ ok: true, json: async () => url.includes('codeberg') ? { login: 'sample', full_name: 'Sample' } : { items: [{ display_name: 'sample', user_id: 1, reputation: 12 }, { display_name: 'other', user_id: 2 }] } });
@@ -42,6 +42,11 @@ try {
   globalThis.fetch = async () => ({ ok: false, status: 429 });
   await assert.rejects(mods[1].run(), /429/);
   assert.equal(planModules('sample', 'username', { ...DEFAULT_OPTS, live: false }, ['codeberg', 'stackoverflow']).length, 0);
+  const spotify = { type: 'spotify', id: 'public-profile-id', name: 'Sample', verified: true };
+  assert.deepEqual(extractConnections({ data: { user: { connected_accounts: [spotify] } } }), [spotify]);
+  assert.deepEqual(extractConnections({ connections: [], data: { profile: { connections: [spotify] } } }), [spotify]);
+  assert.equal(extractConnections({ data: { activities: [{ type: 2, name: 'Spotify' }] } }), null);
+  assert.equal(extractConnections({ connections: [{ unexpected: 'shape' }] }), null);
   const discord = planModules('1493732069170479196', 'discord', DEFAULT_OPTS, ['connected accounts'])[0];
   const seen = [];
   globalThis.fetch = async (url) => {
@@ -59,7 +64,7 @@ try {
   const empty = await discord.run();
   assert.equal(empty.status, 'warn');
   assert.ok(empty.rows.some(r => r.v === 'No public linked accounts returned'));
-  assert.ok(empty.note.includes('does not prove'));
+  assert.ok(empty.note.includes('no link was confirmed'));
   const memory = new Map();
   globalThis.localStorage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
   const { loadCases, saveCases } = await load('src/lib/cases.ts');

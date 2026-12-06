@@ -289,7 +289,7 @@ export default function SearchView() {
               onReset={() => { cancelRef.current = true; setMeta(null); setResults([]); setQ(""); setReplay(null); setTimeout(() => inputRef.current?.focus(), 50); }}
               onRerun={() => run(meta.q)}
             />
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 items-start gap-3">
               {results.map((r, i) => <ModuleCard key={r.id} r={r} index={i} />)}
               {running && planNames[results.length] && <PendingCard name={planNames[results.length]} />}
             </div>
