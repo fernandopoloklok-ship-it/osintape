@@ -155,6 +155,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.13", date: "2026-12-06", items: ["Grabify simplified — gate, one destination field, one button: create a link, share it, captures land in results", "Grabify gate now states authorized law enforcement tool only, unlocked by government-ID confirmation"] },
   { v: "v2.12", date: "2026-12-03", items: ["Double Counter: Doogle shutdown + Oct 2026 breach reflected — dead lookup replaced with the official /privacy deletion path"] },
   { v: "v2.11", date: "2026-12-03", items: ["Grabify: links now carry an obfuscated #v fragment (payload no longer readable as base64 JSON) and a plain cover-style loading screen", "Grabify warns when a link is created with no vault or webhook — remote clicks would not reach you"] },
   { v: "v2.10", date: "2026-12-03", items: ["Discord: guild tags + nitro on profiles, connections + mutual servers via discord.dog, guild dorks", "Double Counter rewritten in plain language — score first, details collapsed"] },

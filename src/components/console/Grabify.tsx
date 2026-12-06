@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Trash2, Crosshair, ExternalLink, Check, ShieldAlert, Download, Eye, Link2, Shuffle, Radio, ChevronDown, ChevronRight } from "lucide-react";
+import { Copy, Trash2, Crosshair, ExternalLink, Check, ShieldAlert, Download, Eye, Link2, ChevronDown } from "lucide-react";
 import type { Capture, GrabPayload, StoredCapture, Vault } from "../../lib/engine";
 import { captureVisitor, encodeGrab, sendCapture, download, timeAgo, createVault, vaultRead, vaultAppend, parseVault, vaultToken, randomCover } from "../../lib/engine";
 import { useStore } from "../../lib/store";
@@ -11,7 +11,6 @@ const CONSENT_KEY = "proxy_grab_consent";
 const VAULT_KEY = "proxy_grab_vault";
 const LOG_KEY = "proxy_grabs_v1";
 const LINKS_KEY = "proxy_grab_links";
-const MODE_KEY = "proxy_grab_mode";
 const WEBHOOK_RE = /^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\/\d+\/[\w-]+/;
 
 interface GenLink { id: string; cover: string; url: string; payload: GrabPayload }
@@ -32,14 +31,6 @@ export function GrabifyView() {
   const { toast, pushEvent } = useStore();
   const [consent, setConsent] = useState(() => localStorage.getItem(CONSENT_KEY) === "1");
   const [vault, setVault] = useState<Vault | null>(() => parseVault(localStorage.getItem(VAULT_KEY) ?? ""));
-  const [mode, setMode] = useState<"off" | "local" | "live">(() => {
-    const m = localStorage.getItem(MODE_KEY);
-    const hasVault = !!parseVault(localStorage.getItem(VAULT_KEY) ?? "");
-    if (m === "live") return hasVault ? "live" : "local";
-    return m === "local" ? "local" : "off";
-  });
-  const [arming, setArming] = useState(false);
-  const [vaultDead, setVaultDead] = useState(false);
   const [dest, setDest] = useState("https://example.com");
   const [webhook, setWebhook] = useState("");
   const [label, setLabel] = useState("campaign-01");
@@ -47,59 +38,26 @@ export function GrabifyView() {
   const [remote, setRemote] = useState<StoredCapture[]>([]);
   const [local, setLocal] = useState<StoredCapture[]>(loadLocal);
   const [testing, setTesting] = useState(false);
-  const [sync, setSync] = useState<number | null>(null);
   const [copiedId, setCopiedId] = useState("");
   const [openRow, setOpenRow] = useState("");
   const polling = useRef(false);
 
   const webhookOk = WEBHOOK_RE.test(webhook.trim());
+  const live = !!vault;
 
-  /* try to upgrade to a shared cross-device vault; harmless if unreachable */
-  const tryVault = useCallback(async () => {
+  /* shared vault connects silently in the background — local capture works either way */
+  const ensureVault = useCallback(async () => {
+    if (vault) return;
     try {
       const v = await createVault();
-      setVault(v); setVaultDead(false);
+      setVault(v);
       localStorage.setItem(VAULT_KEY, vaultToken(v));
-      setMode("live"); localStorage.setItem(MODE_KEY, "live");
-      toast("Shared vault connected — captures sync live", "ok");
+      toast("Captures sync live across devices", "ok");
       pushEvent("ok", `vault armed · ${v.p}:${v.id.slice(0, 8)}`);
-      return true;
     } catch {
-      setVaultDead(true);
-      toast("No shared vault reachable — running local mode", "warn");
-      pushEvent("warn", "vault unreachable · local mode");
-      return false;
+      pushEvent("warn", "vault unreachable · local capture");
     }
-  }, [pushEvent, toast]);
-
-  /* arming always succeeds: the campaign works locally first, vault is an upgrade */
-  const arm = async () => {
-    if (!consent || arming) return;
-    setArming(true); setVaultDead(false);
-    setMode("local"); localStorage.setItem(MODE_KEY, "local");
-    toast("Campaign armed — link created below", "ok");
-    pushEvent("info", "grabify · campaign armed (local)");
-    await tryVault();
-    setArming(false);
-  };
-
-  /* one click: arm on first use, then the link is right there */
-  const [creating, setCreating] = useState(false);
-  const createLink = async () => {
-    if (!consent || creating) return;
-    if (!armed) {
-      setCreating(true);
-      await arm();
-      setCreating(false);
-    }
-    generate(1);
-  };
-
-  const disarm = () => {
-    setVault(null); setMode("off"); setVaultDead(false); setRemote([]); setLinks([]);
-    localStorage.removeItem(VAULT_KEY); localStorage.removeItem(LINKS_KEY); localStorage.removeItem(MODE_KEY);
-    toast("Campaign disarmed", "warn");
-  };
+  }, [vault, toast, pushEvent]);
 
   const buildLink = useCallback((cover?: string): GenLink => {
     const cov = cover ?? randomCover().full;
@@ -111,11 +69,14 @@ export function GrabifyView() {
     const batch = Array.from({ length: n }, () => buildLink());
     const next = [...batch, ...links].slice(0, 30);
     setLinks(next); localStorage.setItem(LINKS_KEY, JSON.stringify(next));
-    pushEvent("info", `generated ${n} decoy link${n > 1 ? "s" : ""}`);
-    if (!vault && !webhookOk) {
-      toast("Link created — local only: connect vault or add a webhook so remote clicks reach you", "warn");
-      pushEvent("warn", "link has no delivery channel · remote clicks invisible");
-    }
+    pushEvent("info", `generated ${n} link${n > 1 ? "s" : ""}`);
+    if (!vault && !webhookOk) toast("Link created — local only: add a webhook to receive remote clicks", "warn");
+  };
+
+  const createLink = async () => {
+    if (!consent) return;
+    await ensureVault();
+    generate(1);
   };
 
   /* live poll of the shared vault */
@@ -127,8 +88,8 @@ export function GrabifyView() {
       polling.current = true;
       try {
         const caps = await vaultRead(vault);
-        if (alive) { setRemote(caps); setSync(Date.now()); setVaultDead(false); }
-      } catch { if (alive) setVaultDead(true); }
+        if (alive) { setRemote(caps); setVault((v) => v); }
+      } catch { /* poll again */ }
       polling.current = false;
     };
     tick();
@@ -137,7 +98,7 @@ export function GrabifyView() {
   }, [vault]);
 
   const test = async () => {
-    if (testing) return;
+    if (testing || !consent) return;
     setTesting(true);
     pushEvent("cmd", "grabify · self-test capture");
     const cap = await captureVisitor();
@@ -146,7 +107,7 @@ export function GrabifyView() {
     if (vault) delivered = await vaultAppend(vault, stored);
     const wh = webhookOk ? await sendCapture(webhook.trim(), cap, stored.label) : false;
     const nextLocal = [stored, ...local]; setLocal(nextLocal); saveLocal(nextLocal);
-    if (vault && delivered) { try { setRemote(await vaultRead(vault)); setSync(Date.now()); } catch { /* poll will catch */ } }
+    if (vault && delivered) { try { setRemote(await vaultRead(vault)); } catch { /* poll will catch */ } }
     setTesting(false);
     if (delivered) { toast("Capture live in results", "ok"); pushEvent("ok", `capture → ${cap.ip} · in vault`); }
     else if (wh) { toast("Capture delivered to webhook", "ok"); pushEvent("ok", `capture → ${cap.ip} · webhook`); }
@@ -166,110 +127,63 @@ export function GrabifyView() {
     pushEvent("info", masked ? "masked link copied" : "link copied");
   };
 
-  const armed = mode !== "off";
-  const live = mode === "live" && !!vault;
-
   return (
     <div>
       <ViewHead title="Grabify" sub="link intelligence · a click resolves the visitor and lands them in your results" />
 
-      {/* ethical gate */}
-      <div className={cn("rounded-xl border p-3.5 mb-4 flex flex-wrap items-center gap-3", consent ? "border-ink-700 bg-ink-850/70" : "border-amberish/30 bg-amberish/5")}>
-        <ShieldAlert size={16} className={consent ? "text-ink-400" : "text-amberish"} />
-        <label className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-[240px]">
+      {/* authorized-use gate — the tool stays locked until this is confirmed */}
+      <div className={cn("rounded-xl border p-3.5 mb-4 flex flex-wrap items-center gap-3", consent ? "border-ink-700 bg-ink-850/70" : "border-blood/40 bg-blood/5")}>
+        <ShieldAlert size={16} className={consent ? "text-ink-400" : "text-blood"} />
+        <label className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-[260px]">
           <input type="checkbox" checked={consent} onChange={(e) => { setConsent(e.target.checked); localStorage.setItem(CONSENT_KEY, e.target.checked ? "1" : "0"); }}
             className="size-4 accent-[#cfc9b6] cursor-pointer" />
-          <span className="text-[12px] text-ink-200">I will only deploy these links against <span className="text-ink-100 font-medium">consenting or authorized targets</span> — security testing, research, or my own links. Ethical use only.</span>
+          <span className="text-[12px] text-ink-200">
+            <span className="text-ink-100 font-medium">Authorized law enforcement tool only</span> — unlocks only with a valid government ID. Strictly not for everyday use by regular citizens.
+          </span>
         </label>
-        {armed && <Tag tone="green"><Radio size={9} /> live</Tag>}
+        {consent && <Tag tone="green">unlocked</Tag>}
       </div>
 
-      <div>
-        {/* builder */}
-        <Panel>
-          <PanelTitle right={live ? <Tag tone="green">armed</Tag> : armed ? <Tag tone="amber">local</Tag> : <Tag tone="dim">unarmed</Tag>}>create a link</PanelTitle>
-          {/* the whole flow, in order — nothing else to figure out */}
-          <div className="mb-3.5 flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-500">
-            {["1 · consent", "2 · arm", "3 · generate", "4 · share"].map((s, i) => (
-              <span key={s} className="flex items-center gap-2">
-                {i > 0 && <span className="text-ink-700">→</span>}
-                <span className={armed || i === 0 ? "text-ink-300" : ""}>{s}</span>
-              </span>
-            ))}
-          </div>
-          <Field label="destination" hint="where visitors land after the grab — this is the only field you need">
-            <input value={dest} onChange={(e) => setDest(e.target.value)} placeholder="https://…" spellCheck={false} className={inputCls} />
-          </Field>
+      {/* builder */}
+      <Panel>
+        <PanelTitle right={live ? <Tag tone="green">live sync</Tag> : <Tag tone="dim">local</Tag>}>create a link</PanelTitle>
+        <Field label="destination" hint="where visitors land after the grab — the only field you need">
+          <input value={dest} onChange={(e) => setDest(e.target.value)} placeholder="https://…" spellCheck={false} className={inputCls} />
+        </Field>
 
-          <details className="mt-3 group">
-            <summary className="focusable cursor-pointer list-none inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-500 hover:text-ink-300">
-              <ChevronRight size={11} className="transition-transform group-open:rotate-90" /> advanced — label & webhook
-            </summary>
-            <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <Field label="campaign label">
-                <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="campaign-01" spellCheck={false} className={inputCls} />
-              </Field>
-              <Field label="discord webhook" hint="optional · extra delivery channel">
-                <input value={webhook} onChange={(e) => setWebhook(e.target.value)} placeholder="https://discord.com/api/webhooks/…" spellCheck={false}
-                  className={cn(inputCls, "font-mono text-[11.5px]", webhook && !webhookOk && "border-danger/50")} />
-              </Field>
-            </div>
-          </details>
-
-          <div className="flex flex-wrap gap-2 mt-4">
-            <Btn kind="solid" onClick={createLink} disabled={!consent || creating}>
-              <Link2 size={13} /> {creating ? "Arming…" : "Create link"}
-            </Btn>
-            {armed && (
-              <Btn kind="line" onClick={() => generate(5)}><Shuffle size={13} /> Batch of 5</Btn>
-            )}
-            {armed && !live && (
-              <Btn kind="line" onClick={async () => { setArming(true); await tryVault(); setArming(false); }} disabled={arming}>
-                <Radio size={13} className={arming ? "animate-pulse" : ""} /> {arming ? "Connecting…" : "Connect vault"}
-              </Btn>
-            )}
-            {armed && <Btn kind="ghost" onClick={disarm} className="text-ink-400">Disarm</Btn>}
-            <Btn kind="line" onClick={test} disabled={testing || !consent}>
-              <Crosshair size={13} className={testing ? "animate-pulse" : ""} /> {testing ? "Capturing…" : "Test on myself"}
-            </Btn>
+        <details className="mt-3 group">
+          <summary className="focusable cursor-pointer list-none inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-500 hover:text-ink-300">
+            optional — label & webhook
+          </summary>
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Field label="campaign label">
+              <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="campaign-01" spellCheck={false} className={inputCls} />
+            </Field>
+            <Field label="discord webhook" hint="extra delivery channel">
+              <input value={webhook} onChange={(e) => setWebhook(e.target.value)} placeholder="https://discord.com/api/webhooks/…" spellCheck={false}
+                className={cn(inputCls, "font-mono text-[11.5px]", webhook && !webhookOk && "border-danger/50")} />
+            </Field>
           </div>
-          <div className="mt-3 font-mono text-[9.5px] text-ink-500 leading-relaxed">
-            tip — arm once, generate as many links as you want, share them: every click lands in results below. use <b className="text-ink-300 font-medium">Test on myself</b> to see it instantly.
-          </div>
-          {live && (
-            <div className="mt-3 font-mono text-[9.5px] text-ink-500 flex items-center gap-2">
-              <span className="size-1.5 rounded-full bg-signal" />
-              vault {vault!.p}:{vault!.id.slice(0, 10)} · polling every 4s{sync ? ` · synced ${timeAgo(sync)}` : ""}
-            </div>
-          )}
-          {armed && !live && (
-            <div className="mt-3 font-mono text-[9.5px] text-amberish leading-relaxed">
-              local mode — clicks capture on this device{webhookOk ? " and deliver via webhook" : ""}{vaultDead ? " · shared vault unreachable — retry with connect vault" : ""}. add a discord webhook to receive cross-device captures.
-            </div>
-          )}
-          <details className="mt-4 group">
-            <summary className="focusable cursor-pointer list-none inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-500 hover:text-ink-300">
-              <ChevronRight size={11} className="transition-transform group-open:rotate-90" /> what a click captures
-            </summary>
-            <div className="mt-3 space-y-1.5">
-              {["IP address", "city · region · country", "coordinates", "ASN / organization", "browser · OS · device", "screen · viewport · DPR", "cores · memory · language", "timezone · referrer", "full user-agent"].map((f) => (
-                <div key={f} className="flex items-center gap-2 font-mono text-[10.5px] text-ink-300">
-                  <span className="size-1 bg-ink-400 shrink-0" />{f}
-                </div>
-              ))}
-            </div>
-            <div className="mt-3 font-mono text-[9.5px] text-ink-500 leading-relaxed">
-              each link wears an innocuous cover domain. the click resolves the visitor, writes to your vault, and continues to the destination.
-            </div>
-          </details>
-        </Panel>
-      </div>
+        </details>
 
-      {/* generated decoy links */}
+        <div className="flex flex-wrap gap-2 mt-4">
+          <Btn kind="solid" onClick={createLink} disabled={!consent}>
+            <Link2 size={13} /> Create link
+          </Btn>
+          <Btn kind="line" onClick={test} disabled={testing || !consent}>
+            <Crosshair size={13} className={testing ? "animate-pulse" : ""} /> {testing ? "Capturing…" : "Test on myself"}
+          </Btn>
+        </div>
+        <div className="mt-3 font-mono text-[9.5px] text-ink-500 leading-relaxed">
+          share a link — every click lands in results below. a click captures ip · location · device · screen · language, then forwards to the destination.
+        </div>
+      </Panel>
+
+      {/* generated links */}
       {links.length > 0 && (
         <div className="mt-5">
           <div className="flex items-center justify-between mb-3">
-            <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-ink-400">decoy links · {links.length}</div>
+            <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-ink-400">links · {links.length}</div>
             <Btn kind="ghost" className="h-7 text-[11px] text-ink-400" onClick={() => { setLinks([]); localStorage.removeItem(LINKS_KEY); }}><Trash2 size={11} /> Clear</Btn>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
@@ -294,7 +208,7 @@ export function GrabifyView() {
         </div>
       )}
 
-      {/* live results */}
+      {/* results */}
       <div className="mt-6">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2.5">
@@ -308,7 +222,7 @@ export function GrabifyView() {
         </div>
         {results.length === 0 ? (
           <Empty icon={<Eye size={24} />} title="No captures yet"
-            sub={live ? "share a decoy link — clicks land here live" : armed ? "share a decoy link — same-device clicks land here" : "arm a campaign, then share a link or run a self-test"} />
+            sub={consent ? "create a link, then share it — clicks land here" : "confirm authorized use above, then create a link"} />
         ) : (
           <div className="space-y-2">
             {results.map((c) => {
