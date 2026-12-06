@@ -35,9 +35,6 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
           <span className="font-disp font-semibold uppercase tracking-[0.22em] text-[12px] text-ink-100">
             Seeing Eye
           </span>
-          <span className="hidden sm:block font-mono text-[10px] uppercase tracking-[0.18em] text-ink-500">
-            OSINT Console
-          </span>
         </header>
 
         <main className="flex-1 flex flex-col items-center justify-center px-6 py-8 text-center">

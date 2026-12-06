@@ -194,9 +194,6 @@ export function LandingAuth({ onSignedIn }: { onSignedIn: () => void }) {
       <GitHubBtn f={f} className="h-11 px-5 text-[13.5px]" />
       <AuthError f={f} className="basis-full text-center" />
       {f.ggOpen && <GoogleSetupHint className="basis-full w-full max-w-[460px] text-left" />}
-      <div className="basis-full font-mono text-[10px] tracking-wide text-ink-500">
-        no account needed to investigate · sign-in syncs your history
-      </div>
     </>
   );
 }
