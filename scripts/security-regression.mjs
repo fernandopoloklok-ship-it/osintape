@@ -77,6 +77,25 @@ try {
   const htmlLinked = await discord.run();
   assert.equal(htmlLinked.status, 'ok');
   assert.ok(htmlLinked.links.some(l => l.url === 'https://open.spotify.com/user/test-public'));
+  // New source alone supplies Spotify; legacy APIs may omit all connections.
+  globalThis.fetch = async url => {
+    if (String(url).startsWith('https://dcdn.dstn.to/')) return { ok: true, json: async () => ({ user: { id: '1493732069170479196', username: 'sample', banner: 'test-hash' }, user_profile: { bio: 'Public bio' }, connected_accounts: [spotify] }) };
+    if (String(url).startsWith('https://japi.rest/')) return { ok: true, json: async () => ({ data: { username: 'sample' } }) };
+    throw new Error('offline');
+  };
+  const dustinLinks = await discord.run();
+  assert.equal(dustinLinks.status, 'ok');
+  assert.ok(dustinLinks.rows.some(r => r.k === 'Spotify'));
+  assert.ok(dustinLinks.note.includes('Dustin profile API'));
+  const profileMod = planModules('1493732069170479196', 'discord', DEFAULT_OPTS, ['discord profile'])[0];
+  const richProfile = await profileMod.run();
+  assert.equal(richProfile.status, 'ok');
+  assert.ok(richProfile.images.some(img => img.label === 'banner'));
+  assert.ok(richProfile.rows.some(row => row.k === 'bio'));
+  globalThis.fetch = async () => { throw new Error('offline'); };
+  const unavailable = await planModules('1182354088252411907', 'discord', DEFAULT_OPTS, ['connected accounts'])[0].run();
+  assert.equal(unavailable.status, 'warn');
+  assert.ok(unavailable.list.some(item => item.a === 'Dustin profile API' && item.b.includes('Unavailable')));
   const memory = new Map();
   globalThis.localStorage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
   const { loadCases, saveCases } = await load('src/lib/cases.ts');

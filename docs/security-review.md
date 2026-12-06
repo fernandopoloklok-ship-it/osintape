@@ -21,3 +21,6 @@ The existing manifest-registration design stores app secrets/tokens in browser s
 No exploit testing of third-party infrastructure was performed. No live calls to Codeberg/Stack Exchange were possible in this environment's network allowlist; test those integrations after deployment. New modules use official public endpoints with timeouts and no relay fallback. A name match is not proof of identity.
 
 The legacy `scripts/smoke.mjs` predates the static eye and relies on the removed bypass; it is not valid for authenticated UI tests. Use provider-session mocks in an isolated test harness instead of adding production bypasses again.
+
+## Additional profile source
+The client now queries `https://dcdn.dstn.to/profile/{id}` for public extended profiles and connections. Integration reference: https://github.com/nichtlegacy/discord-presence-api/blob/main/src/lib/dcdn.ts . Only the entered Discord ID is sent; no Discord/GitHub credentials are forwarded. Direct requests have an eight-second timeout, response shape/user-ID validation, no persistent response cache, and no relay fallback for this source. Availability/CORS and live data coverage remain unverified from this environment. Tests mock a Spotify connection from this source while legacy providers return none, plus banner/bio enrichment and unavailable-source diagnostics.
