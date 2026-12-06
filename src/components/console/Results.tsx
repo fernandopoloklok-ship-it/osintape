@@ -7,17 +7,16 @@ import { Btn, CopyBtn, KV, Panel, Tag, seeingEyeLogoUrl } from "../ui";
 import { cn } from "../../utils/cn";
 
 /* ---------- terminal status stamp ---------- */
-function Stamp({ status, conf }: { status: ModuleResult["status"]; conf?: number }) {
+function Stamp({ status }: { status: ModuleResult["status"] }) {
   return (
     <span className="flex items-center gap-1.5 font-mono text-[10px] font-semibold shrink-0">
-      {typeof conf === "number" && <span className="text-ink-500 font-normal">{conf}</span>}
       <span className={cn(
         status === "ok" && "text-signal",
         status === "warn" && "text-amberish",
         status === "err" && "text-danger",
         status === "run" && "text-ink-300 animate-pulse",
       )}>
-        {status === "ok" ? "[OK]" : status === "warn" ? "[!!]" : status === "err" ? "[XX]" : "[··]"}
+        {status === "ok" ? "Returned" : status === "warn" ? "Review" : status === "err" ? "Failed" : "Checking…"}
       </span>
     </span>
   );
@@ -33,11 +32,11 @@ export function ModuleCard({ r, index = 0 }: { r: ModuleResult; index?: number }
           <span className="font-mono text-[10px] text-ink-500 font-semibold">{String(index + 1).padStart(2, "0")}</span>
           <span className="font-disp font-semibold text-[13px] text-ink-100 truncate">{r.title}</span>
           <span className="flex-1" />
-          <span className="font-mono text-[8.5px] uppercase tracking-[0.2em] text-ink-500 hidden sm:inline">{r.source}</span>
-          <Stamp status={r.status} conf={r.conf} />
+          <Stamp status={r.status} />
         </div>
 
         <div className="p-4 pt-3">
+          <p className="mb-3 text-[11px] text-ink-400">Source: {r.source}</p>
           {r.tags && r.tags.length > 0 && (
             <div className="flex flex-wrap gap-1.5 mb-2.5">
               {r.tags.map((t) => (

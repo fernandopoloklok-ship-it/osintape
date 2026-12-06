@@ -1,3 +1,4 @@
+import { CasesView } from "./CasesView";
 import { useEffect, useState } from "react";
 import { useStore } from "../../lib/store";
 import LiquidBackground from "../LiquidBackground";
@@ -35,6 +36,7 @@ function ViewRouter() {
   if (view === "youtube") return <YouTubeView />;
   if (view === "crypto") return <CryptoView />;
   if (view.startsWith("network")) return <NetworkView />;
+  if (view === "cases") return <CasesView />;
   if (view === "history") return <HistoryView />;
   return <SearchView />;
 }

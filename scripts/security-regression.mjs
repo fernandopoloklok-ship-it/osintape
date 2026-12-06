@@ -42,6 +42,35 @@ try {
   globalThis.fetch = async () => ({ ok: false, status: 429 });
   await assert.rejects(mods[1].run(), /429/);
   assert.equal(planModules('sample', 'username', { ...DEFAULT_OPTS, live: false }, ['codeberg', 'stackoverflow']).length, 0);
+  const discord = planModules('1493732069170479196', 'discord', DEFAULT_OPTS, ['connected accounts'])[0];
+  const seen = [];
+  globalThis.fetch = async (url) => {
+    seen.push(String(url));
+    return { ok: true, json: async () => String(url).endsWith('/connections') ? { connections: [] } : { data: { connections: [{ type: 'github', name: 'sample', id: '12', verified: true }] } } };
+  };
+  const linked = await discord.run();
+  assert.equal(linked.status, 'ok');
+  assert.ok(linked.rows.some(r => r.v.includes('sample')));
+  assert.equal(seen.length, 2, 'empty dedicated endpoint must not stop profile check');
+  globalThis.fetch = async (url) => {
+    if (!String(url).includes('japi.rest')) throw new Error('offline');
+    return { ok: true, json: async () => ({ connections: [] }) };
+  };
+  const empty = await discord.run();
+  assert.equal(empty.status, 'warn');
+  assert.ok(empty.rows.some(r => r.v === 'No public linked accounts returned'));
+  assert.ok(empty.note.includes('does not prove'));
+  const memory = new Map();
+  globalThis.localStorage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
+  const { loadCases, saveCases } = await load('src/lib/cases.ts');
+  assert.deepEqual(loadCases(), []);
+  const caseFile = { id: 'c1', title: 'Test', subject: 'sample', status: 'open', created: 1, updated: 1, details: 'Source: public profile', notes: 'Unverified lead', reports: [] };
+  saveCases([caseFile]);
+  assert.deepEqual(loadCases(), [caseFile]);
+  memory.set('seeing_eye_cases_v1', '{invalid');
+  assert.deepEqual(loadCases(), []);
+  saveCases([]);
+  assert.deepEqual(loadCases(), []);
   console.log('Security and public-source regression checks passed (mocked provider responses).');
 } finally {
   globalThis.fetch = originalFetch;

@@ -1785,21 +1785,25 @@ function connectionsMod(rawId: string): Mod {
     let msg = "";
     let reachable = false;
     let guilds: Array<{ name: string; url?: string }> = [];
-    search:
+    let checked = 0;
     for (const url of urls) {
       for (const fetcher of [() => jfetch(url, undefined, 8000), () => relayedJson(url, 8000)]) {
         try {
           const j = await fetcher();
           reachable = true;
           const arr = extractConnections(j);
-          if (arr) { data = arr; break search; }
+          if (arr !== null) {
+            checked++;
+            data = [...(data ?? []), ...arr.filter((c: any) => typeof c.type === "string" && (typeof c.name === "string" || typeof c.id === "string"))];
+            break; // this endpoint answered; still check the other endpoint
+          }
           const e = j?.data?.error ?? j?.error ?? j?.message;
           if (typeof e === "string" && !msg) msg = e;
         } catch { /* next route */ }
       }
     }
     /* discord.dog caches public profiles — connections AND mutual servers */
-    if (!data) {
+    if (!data?.length) {
       try {
         const html = await relayedText(`https://discord.dog/${id}`, 8000);
         const parsed = parseDiscordDog(html);
@@ -1809,6 +1813,7 @@ function connectionsMod(rawId: string): Mod {
     }
 
     if (data && data.length) {
+      data = Array.from(new Map(data.map((c: any) => [`${c.type}:${c.id || c.name}`, c])).values());
       const rows: Row[] = [];
       const links: PivotLink[] = [];
       const tags: string[] = [`${data.length} linked account${data.length > 1 ? "s" : ""}`];
@@ -1816,7 +1821,7 @@ function connectionsMod(rawId: string): Mod {
         const type = String(c.type ?? "link");
         const label = CONNECTION_LABEL[type] ?? type;
         const name = String(c.name ?? c.id ?? "—");
-        rows.push({ k: label, v: `${name}${c.verified ? "  ·  verified" : ""}`, mono: true });
+        rows.push({ k: label, v: `${name} · ${c.verified ? "provider-verified link" : "unverified link"}${c.id && c.id !== name ? ` · ID: ${c.id}` : ""}`, mono: true });
         const u = c._url ?? connectionUrl(type, String(c.id ?? ""), String(c.name ?? ""));
         if (u && /^https?:/.test(String(u))) links.push({ label, url: String(u) });
       }
@@ -1829,18 +1834,18 @@ function connectionsMod(rawId: string): Mod {
         tags.push(`${guilds.length} server${guilds.length > 1 ? "s" : ""}`);
       }
       return {
-        id: uid(), title: "Connected accounts", source: "lookup corpus", status: "ok", conf: 95,
-        rows, links, tags,
+        id: uid(), title: "Connected accounts", source: "public third-party sources", status: "ok",
+        rows, links, tags, note: "Public or cached links only. Provider verification is reported by the source, not independently checked. Private connections are unavailable.",
       };
     }
-    const note = /bot/i.test(msg) ? "application account — no user connections"
-      : /not found/i.test(msg) ? "no public connections on file"
-      : data ? "no public connections on file"
-      : reachable ? "connections private or outside the lookup corpus"
-      : "connections source unreachable — retry the lookup";
+    const note = /bot/i.test(msg) ? "Source identifies an application account"
+      : checked > 0 ? "No public linked accounts returned"
+      : reachable ? "Source responded without connection data"
+      : "Connection sources unavailable";
     return {
-      id: uid(), title: "Connected accounts", source: "lookup corpus", status: "warn",
-      rows: [{ k: "connections", v: note }],
+      id: uid(), title: "Connected accounts", source: "public third-party sources", status: "warn",
+      rows: [{ k: "Result", v: note }, { k: "Coverage", v: `${checked} of ${urls.length} API endpoints returned a connection list` }],
+      note: "This does not prove the person has no linked accounts. Connections may be private, missing from the source, or outdated. Open a source below to check manually.",
       links: [
         { label: "discord.dog", url: `https://discord.dog/${id}` },
         { label: "discord.id", url: `https://discord.id/?prefill=${id}` },

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import {
   Search, Bot, Cpu, Eye, Radar, Mail, Globe, MapPin, UserSearch, Split, Bitcoin,
-  Network, History, Bell, Megaphone, CircleHelp, Home, ChevronRight,
+  Network, FolderOpen, History, Bell, Megaphone, CircleHelp, Home, ChevronRight,
   ChevronDown, Menu, Link2, FileSearch, ImageDown, Clapperboard,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
@@ -55,7 +55,7 @@ export const NAV: NavSection[] = [
   },
   {
     title: "Records",
-    items: [{ id: "history", label: "History", icon: History }],
+    items: [{ id: "cases", label: "Cases", icon: FolderOpen }, { id: "history", label: "History", icon: History }],
   },
 ];
 
