@@ -221,27 +221,30 @@ function cacheWrite(key: string, v: unknown) {
   } catch { /* quota / private mode */ }
 }
 
-async function relayedText(url: string, ms = 6500): Promise<string> {
+async function relayedText(url: string, ms = 6500, accept?: (text: string) => boolean): Promise<string> {
   const ck = "t:" + url;
   const cached = cacheRead<string>(ck);
-  if (cached !== null) return cached;
+  if (cached !== null && (!accept || accept(cached))) return cached;
   const out = await raceFirst(TEXT_RELAYS.map((r) => async () => {
     const txt = await jtext(r.wrap(url), ms, r.headers);
-    if (/^\s*(<!doctype html|<html)/i.test(txt)) throw new Error("relay error page");
-    return r.unwrap ? r.unwrap(txt) : txt;
+    const body = r.unwrap ? r.unwrap(txt) : txt;
+    if (accept ? !accept(body) : /^\s*(<!doctype html|<html)/i.test(body)) throw new Error("Unusable relay response");
+    return body;
   }));
   cacheWrite(ck, out);
   return out;
 }
-export async function relayedJson(url: string, ms = 6500, skipCache = false): Promise<any> {
+export async function relayedJson(url: string, ms = 6500, skipCache = false, accept?: (value: any) => boolean): Promise<any> {
   const ck = "j:" + url;
   if (!skipCache) {
     const cached = cacheRead<any>(ck);
-    if (cached !== null) return cached;
+    if (cached !== null && (!accept || accept(cached))) return cached;
   }
   const out = await raceFirst(JSON_RELAYS.map((r) => async () => {
     const txt = await jtext(r.wrap(url), ms, r.headers);
-    return JSON.parse(r.unwrap ? r.unwrap(txt) : txt);
+    const value = JSON.parse(r.unwrap ? r.unwrap(txt) : txt);
+    if (accept && !accept(value)) throw new Error("Unusable relay payload");
+    return value;
   }));
   if (!skipCache) cacheWrite(ck, out);
   return out;
@@ -1782,26 +1785,32 @@ function connectionsMod(rawId: string): Mod {
     let reachable = false;
     let guilds: Array<{ name: string; url?: string }> = [];
     let checked = 0;
-    for (const url of urls) {
-      for (const fetcher of [() => jfetch(url, undefined, 8000), () => relayedJson(url, 8000)]) {
-        try {
-          const j = await fetcher();
-          reachable = true;
-          const arr = extractConnections(j);
-          if (arr !== null) {
-            checked++;
-            data = [...(data ?? []), ...arr.filter((c: any) => typeof c.type === "string" && (typeof c.name === "string" || typeof c.id === "string"))];
-            break; // this endpoint answered; still check the other endpoint
-          }
-          const e = j?.data?.error ?? j?.error ?? j?.message;
-          if (typeof e === "string" && !msg) msg = e;
-        } catch { /* next route */ }
-      }
+    // Read fresh. Empty lists are diagnostic, not winners over populated routes.
+    const hasLinks = (value: unknown) => (extractConnections(value)?.length ?? 0) > 0;
+    const outcomes = await Promise.all(urls.map(async (url) => {
+      let direct: any = null;
+      let responded = false;
+      try {
+        const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+        if (res.ok) { direct = await res.json(); responded = true; }
+      } catch { /* public relay fallback below */ }
+      if (hasLinks(direct)) return { value: direct, responded: true };
+      try {
+        const value = await relayedJson(url, 8000, true, hasLinks);
+        return { value, responded: true };
+      } catch { return { value: direct, responded }; }
+    }));
+    for (const outcome of outcomes) {
+      reachable ||= outcome.responded;
+      const arr = extractConnections(outcome.value);
+      if (arr !== null) { checked++; data = [...(data ?? []), ...arr]; }
+      const error = outcome.value?.data?.error ?? outcome.value?.error ?? outcome.value?.message;
+      if (typeof error === "string" && !msg) msg = error;
     }
     /* discord.dog caches public profiles — connections AND mutual servers */
     if (!data?.length) {
       try {
-        const html = await relayedText(`https://discord.dog/${id}`, 8000);
+        const html = await relayedText(`https://discord.dog/${id}`, 8000, text => parseDiscordDog(text).connections.length > 0);
         const parsed = parseDiscordDog(html);
         if (parsed.connections.length) data = parsed.connections;
         guilds = parsed.guilds;
