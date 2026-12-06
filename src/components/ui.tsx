@@ -4,10 +4,10 @@ import { Check, Copy, X } from "lucide-react";
 import { cn } from "../utils/cn";
 import { seedRand } from "../lib/engine";
 import federalBadgeUrl from "../assets/federal-badge.svg";
-import aseLogoUrl from "../assets/ase-logo.png";
-import aseBackgroundUrl from "../assets/ase-background.png";
+import seeingEyeLogoUrl from "../assets/seeing-eye-logo.png";
+import eyeUrl from "../assets/eye.png";
 
-export { federalBadgeUrl, aseLogoUrl, aseBackgroundUrl };
+export { federalBadgeUrl, seeingEyeLogoUrl, eyeUrl };
 
 /* ---------- flat button, cut corners ---------- */
 export function Btn({ children, onClick, kind = "ghost", className, disabled, title, type }: {
@@ -272,14 +272,14 @@ export function GoogleGlyph({ size = 14, className }: { size?: number; className
   );
 }
 
-/* ---------- wordmark: the ASE logo ---------- */
+/* ---------- wordmark: the Seeing Eye logo ---------- */
 export function Wordmark({ className, compact }: { className?: string; compact?: boolean }) {
   return (
     <div className={cn("flex items-center gap-2.5 select-none", className)}>
-      <img src={aseLogoUrl} alt="ASE" className="size-7 rounded-lg border border-ink-700" draggable={false} />
+      <img src={seeingEyeLogoUrl} alt="Seeing Eye" className="size-7 rounded-lg border border-ink-700" draggable={false} />
       {!compact && (
         <span className="font-disp font-semibold tracking-tight text-[15px] text-ink-100">
-          ASE
+          Seeing Eye
         </span>
       )}
     </div>
