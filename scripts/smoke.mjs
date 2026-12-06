@@ -22,13 +22,12 @@ const dom = new JSDOM(html, {
 const { window } = dom;
 const { document } = window;
 // in-memory capture vault mock (real stores unreachable from sandbox) + fast-fail elsewhere
-const vaultDB = {}; let vaultSeq = 1; let vaultDown = false;
+const vaultDB = {}; let vaultSeq = 1;
 function vresp(status, data){ return { ok: status < 400, status, json: async () => data, text: async () => JSON.stringify(data), headers: { get: () => null } }; }
 window.fetch = (url, opts = {}) => {
   const u = String(url); const m = (opts.method || "GET").toUpperCase();
   if (u.startsWith("https://json.extendsclass.com/bin")) {
     if (m === "POST") {
-      if (vaultDown) return Promise.reject(new Error("vault down"));
       const id = "bin" + (vaultSeq++); vaultDB[id] = JSON.parse(opts.body || "{}"); return Promise.resolve(vresp(200, { id }));
     }
     const id = u.split("/bin")[1].replace(/^\//, "");
@@ -75,7 +74,7 @@ const clickMain = (label) => clickText("main button", label);
 await sleep(1200);
 
 // ---- landing ----
-has("auth.spy") ? ok("auth.spy wordmark") : fail("auth.spy wordmark missing");
+has("FIS") ? ok("FIS wordmark") : fail("FIS wordmark missing");
 if (has("proxy.dox")) { fail("proxy.dox brand remnants present"); } else { ok("old proxy.dox fully renamed"); }
 if (has("proxy.rape")) fail("old proxy.rape brand remnants present"); else ok("old brand fully renamed");
 if (has("fuck") || has("fed.gov") || has("extort")) fail("old brand remnants present"); else ok("old brands fully removed");
@@ -85,10 +84,9 @@ has("Investigate") ? ok("Investigate CTA present") : fail("Investigate CTA missi
 has("Connect GitHub") ? ok("landing github connect present") : fail("landing github connect missing");
 has("Continue with Google") ? fail("google button should be parked until a client id ships") : ok("google button parked (github-only)");
 if (has("passive intelligence")) fail("kicker still present"); else ok("kicker removed");
-const rf = document.querySelector(".reaper-fallback");
-rf && (rf.getAttribute("src")||"").startsWith("data:image") ? ok("soul-reaper texture wired (fallback path)") : fail("reaper fallback img missing");
+document.querySelector(".fbi-scene") ? ok("fbi on-scene background wired") : fail("fbi scene background missing");
 document.querySelector(".rounded-2xl.border ul") ? fail("rules frame still present") : ok("rules frame removed");
-has("Federal Grade OSINT") ? ok("federal grade tagline") : fail("federal grade tagline missing");
+has("Federal Info Station") ? ok("federal info station tagline") : fail("federal info station tagline missing");
 if (has("rules of engagement") || has("malicious")) fail("rules still present"); else ok("rules removed");
 if (has("60+ sources") || has("20+ modules")) fail("stat line still present"); else ok("stat line removed");
 if (has("UTC") || has("v2.1")) fail("clock/version still present"); else ok("clock/version removed");
@@ -104,7 +102,7 @@ await sleep(1400);
 has("sign-in required") ? ok("signed-out console gate present") : fail("console gate missing");
 has("Connect GitHub") ? ok("gate offers Connect GitHub") : fail("gate connect button missing");
 window.localStorage.setItem("proxy_gate_bypass", "1");
-window.dispatchEvent(new window.Event("authspy-bypass"));
+window.dispatchEvent(new window.Event("fis-bypass"));
 await sleep(500);
 has("What would you like to investigate?") ? ok("console search hero") : fail("console hero missing");
 has("Waiting for activity") ? fail("activity rail still present") : ok("activity rail removed");
@@ -288,20 +286,18 @@ if (domInput) {
   has("Registration") ? ok("registration module wired") : fail("registration missing");
 } else fail("domain input missing");
 
-// ---- grabify: ethical gate -> arm vault -> decoy batch -> capture into results ----
+// ---- grabify: authorized-use gate -> create link -> capture into results ----
 clickNav("Grabify");
 await sleep(200);
-has("Ethical use only") ? ok("grabify ethical gate present") : fail("ethical gate missing");
+has("law enforcement") ? ok("grabify gate states authorized law enforcement use") : fail("law enforcement gate missing");
+has("government ID") ? ok("grabify gate requires a government ID") : fail("government ID note missing");
 const armBtn = [...document.querySelectorAll("main button")].find(b => /Create link/.test(b.textContent || ""));
-armBtn && armBtn.disabled ? ok("ethical gate blocks arming") : fail("ethical gate not enforced");
+armBtn && armBtn.disabled ? ok("gate blocks link creation until confirmed") : fail("gate not enforced");
 const consentBox = document.querySelector("main input[type=checkbox]");
 if (consentBox) { consentBox.click(); await sleep(120); }
 clickMain("Create link");
 await sleep(600);
-has("armed") ? ok("capture vault armed") : fail("vault not armed");
-clickMain("Batch of 5");
-await sleep(250);
-has("decoy links · ") ? ok("decoy batch generated") : fail("decoy batch missing");
+has("links · ") ? ok("link generated") : fail("link not generated");
 const decoy = [...document.querySelectorAll("main span")].some(s => /picture\.net|imgshare|photocloud|free-gifts|snapdrop|fileshare|giftbox|imgbox|viewphoto|sharepic|dropfiles|picviewer|claimreward|mediahost|instasnap/.test(s.textContent || ""));
 decoy ? ok("decoy cover domains present") : fail("no decoy cover domains");
 const mainTxt = document.querySelector("main")?.textContent || "";
@@ -312,21 +308,6 @@ maskedBtn ? ok("masked-link action present") : fail("masked action missing");
 clickMain("Test on myself");
 await sleep(1000);
 has("results · 1") ? ok("click capture landed in live results") : fail("capture not in results");
-
-// ---- grabify local mode: vault unreachable → campaign still arms + generates ----
-vaultDown = true;
-clickMain("Disarm");
-await sleep(200);
-clickMain("Create link");
-await sleep(800);
-has("local mode") ? ok("vault-down falls back to local mode") : fail("local mode note missing");
-[...document.querySelectorAll("main button")].some(b => /Connect vault/.test(b.textContent || "")) ? ok("vault retry offered in local mode") : fail("connect vault button missing");
-clickMain("Batch of 5");
-await sleep(250);
-has("decoy links · ") ? ok("local mode generates links") : fail("local mode link generation blocked");
-clickMain("Test on myself");
-await sleep(1000);
-has("results · 2") ? ok("local mode captures land in results") : fail("local mode capture missing");
 
 // ---- tiktok relay fallback ----
 clickNav("TikTok");

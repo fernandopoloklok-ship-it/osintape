@@ -16,25 +16,25 @@
   --radius-4xl: 2.75rem;
   --radius: 0.375rem;
 
-  --color-ink-950: #050506;
-  --color-ink-900: #09090b;
-  --color-ink-850: #0c0c0f;
-  --color-ink-800: #101014;
-  --color-ink-750: #15151a;
-  --color-ink-700: #1b1b21;
-  --color-ink-600: #25252c;
-  --color-ink-500: #38383f;
-  --color-ink-400: #5a5a61;
-  --color-ink-300: #87878d;
-  --color-ink-200: #b2b0a8;
-  --color-ink-100: #e7e3d7;
+  --color-ink-950: #04060d;
+  --color-ink-900: #070a13;
+  --color-ink-850: #0a0e1a;
+  --color-ink-800: #0e1321;
+  --color-ink-750: #131a2c;
+  --color-ink-700: #1a2338;
+  --color-ink-600: #243049;
+  --color-ink-500: #3a4866;
+  --color-ink-400: #5c6b88;
+  --color-ink-300: #8a97ae;
+  --color-ink-200: #b6c0d4;
+  --color-ink-100: #e5eaf3;
 
-  --color-bone: #e7e3d7;
-  --color-signal: #cfc9b6;      /* bone — confirmed / ok */
-  --color-signal-dim: #8f8a77;
-  --color-blood: #c22a30;       /* brand + violence */
-  --color-blood-deep: #7a181d;
-  --color-amberish: #d9a13c;
+  --color-bone: #e5eaf3;
+  --color-signal: #c8d4e8;      /* cool bone — confirmed / ok */
+  --color-signal-dim: #8d9aae;
+  --color-blood: #2e5fd0;       /* federal blue — brand */
+  --color-blood-deep: #1b3f8f;
+  --color-amberish: #d9a13c;    /* federal gold */
   --color-danger: #e5484d;
   --color-cyanyl: #7d95a8;      /* cold steel — info */
   --color-viol: #a89f8a;        /* faded bone */
@@ -43,14 +43,14 @@
 html, body, #root { height: 100%; }
 
 body {
-  background: #050506;
+  background: #04060d;
   color: var(--color-ink-100);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   overscroll-behavior: none;
 }
 
-::selection { background: #7a181d99; color: #e7e3d7; }
+::selection { background: #2e5fd066; color: #e5eaf3; }
 
 /* ---- scrollbars carved from the same bone ---- */
 * { scrollbar-width: thin; scrollbar-color: #25252c transparent; }
@@ -77,22 +77,6 @@ body {
   100% { transform: translate(0,0); }
 }
 
-
-/* ---- no-WebGL collector fallback ---- */
-.reaper-fallback {
-  position: absolute; right: 6%; bottom: 0;
-  height: 94%; width: auto;
-  mix-blend-mode: screen;
-  animation: reaper-cycle 17s linear infinite;
-}
-.reaper-static { animation: none; opacity: 0.5 !important; clip-path: none !important; }
-@keyframes reaper-cycle {
-  0%   { opacity: 0;   clip-path: inset(0 0 0 0); }
-  14%  { opacity: 0.8; clip-path: inset(0 0 0 0); }
-  52%  { opacity: 0.8; clip-path: inset(0 0 0 0); }
-  88%  { opacity: 0.8; clip-path: inset(0 0 100% 0); }
-  100% { opacity: 0;   clip-path: inset(0 0 100% 0); }
-}
 
 /* ---- entrance choreography ---- */
 @keyframes rise {
@@ -131,5 +115,5 @@ input:focus, textarea:focus, select:focus, button:focus { outline: none; }
 .ticker-track:hover { animation-play-state: paused; }
 
 @media (prefers-reduced-motion: reduce) {
-  .grain::after, .ticker-track, .reaper-fallback { animation: none; }
+  .grain::after, .ticker-track { animation: none; }
 }

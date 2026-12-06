@@ -548,7 +548,7 @@ async function invidiousTry(base: string, id: string, mode: "mp4" | "mp3"): Prom
   } catch { return null; }
 }
 
-/* auth.spy's own converter — the /api/media function on the same Vercel
+/* FIS's own converter — the /api/media function on the same Vercel
    deployment that hosts sign-in. Tried before every community source. */
 const SELF_HOSTED = [
   ...(typeof location !== "undefined" && /\.vercel\.app$/.test(location.hostname)
@@ -579,7 +579,7 @@ async function selfHostedTry(watch: string, mode: "mp4" | "mp3"): Promise<{ hit:
         /* remux path — the function responded with the finished .mp4 itself */
         const blob = await r.blob();
         if (blob.size > 1024) {
-          return { hit: { url: URL.createObjectURL(blob), note: "mp4 · remuxed by auth.spy converter" }, err: null };
+          return { hit: { url: URL.createObjectURL(blob), note: "mp4 · remuxed by FIS converter" }, err: null };
         }
       }
       const isJson = ct.includes("json");
@@ -587,8 +587,8 @@ async function selfHostedTry(watch: string, mode: "mp4" | "mp3"): Promise<{ hit:
         const j = await r.json();
         if (j?.url) {
           const note = mode === "mp4"
-            ? `mp4${j.quality ? ` · ${j.quality}` : ""} via auth.spy converter`
-            : `${j.container === "mp4" ? "m4a" : j.container === "webm" ? "webm audio" : "audio"} via auth.spy converter`;
+            ? `mp4${j.quality ? ` · ${j.quality}` : ""} via FIS converter`
+            : `${j.container === "mp4" ? "m4a" : j.container === "webm" ? "webm audio" : "audio"} via FIS converter`;
           return { hit: { url: String(j.url), note }, err: null };
         }
         /* reachable function answered — carry its honest reason through */
@@ -625,10 +625,10 @@ async function autoSave(url: string, filename: string): Promise<boolean> {
 }
 
 function saveName(id: string, mode: "mp4" | "mp3", note: string): string {
-  if (mode === "mp4") return `authspy-${id}.mp4`;
-  if (/mp3/.test(note)) return `authspy-${id}.mp3`;
-  if (/webm/.test(note)) return `authspy-${id}.webm`;
-  return `authspy-${id}.m4a`;
+  if (mode === "mp4") return `fis-${id}.mp4`;
+  if (/mp3/.test(note)) return `fis-${id}.mp3`;
+  if (/webm/.test(note)) return `fis-${id}.webm`;
+  return `fis-${id}.m4a`;
 }
 
 export function YouTubeView() {
@@ -653,10 +653,10 @@ export function YouTubeView() {
     // live directories load in parallel with the converter call — zero added latency
     const listsP = liveLists();
 
-    // tier 1 — auth.spy's own converter (no community instances in the path)
+    // tier 1 — FIS's own converter (no community instances in the path)
     const self = await selfHostedTry(watch, mode);
     let hit = self.hit?.url ?? null;
-    let source = "auth.spy";
+    let source = "FIS";
     let note = self.hit?.note ?? "";
 
     if (!hit) {
@@ -734,7 +734,7 @@ export function YouTubeView() {
               <div className="font-mono text-[10.5px] text-ink-400 mt-1">
                 {id
                   ? (failDetail
-                    ? `auth.spy converter: ${failDetail} — community cobalt / piped / invidious refused too`
+                    ? `FIS converter: ${failDetail} — community cobalt / piped / invidious refused too`
                     : "cobalt, piped and invidious all refused — public instances rotate fast, retry in a minute or try another network")
                   : "paste a watch, youtu.be, shorts or music link"}
               </div>
