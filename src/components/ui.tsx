@@ -276,7 +276,7 @@ export function GoogleGlyph({ size = 14, className }: { size?: number; className
 export function Wordmark({ className, compact }: { className?: string; compact?: boolean }) {
   return (
     <div className={cn("flex items-center gap-2.5 select-none", className)}>
-      <img src={seeingEyeLogoUrl} alt="Seeing Eye" className="size-9 rounded-lg border border-ink-700" draggable={false} />
+      <img src={seeingEyeLogoUrl} alt="Seeing Eye" className="w-9 h-auto rounded-lg border border-ink-700" draggable={false} />
       {!compact && (
         <span className="font-disp font-semibold tracking-tight text-[15px] text-ink-100">
           Seeing Eye

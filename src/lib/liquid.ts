@@ -29,7 +29,7 @@ float noise(vec2 p){
 float fbm(vec2 p){
   float v = 0.0; float amp = 0.55;
   mat2 rot = mat2(0.8, -0.6, 0.6, 0.8);
-  for(int i = 0; i < 5; i++){
+  for(int i = 0; i < 6; i++){
     v += amp * noise(p);
     p = rot * p * 2.02 + vec2(3.1, 1.7);
     amp *= 0.5;
@@ -41,15 +41,46 @@ void main(){
   vec2 uv = gl_FragCoord.xy / u_res.xy;
   float aspect = u_res.x / u_res.y;
   vec2 p = uv; p.x *= aspect;
-  /* ---------- still dark field — barely breathing, never rolling ---------- */
-  float t = u_t * 0.006;
-  float f = fbm(p * 1.15 + vec2(t, -t * 0.6));
-  vec3 col = mix(vec3(0.008, 0.010, 0.016), vec3(0.020, 0.028, 0.044), smoothstep(0.22, 0.95, f));
-  col += (1.0 - smoothstep(0.2, 0.9, f)) * vec3(0.004, 0.009, 0.018);
+  /* mouse in aspect-correct space */
+  vec2 m = u_mouse; m.x *= aspect;
+
+  float t = u_t * 0.16;
+
+  /* ---------- flowing ink wisps ---------- */
+  vec2 q = p * 1.4 + vec2(t * 0.7, -t * 0.45);
+  float f1 = fbm(q);
+  float f2 = fbm(p * 2.3 - vec2(t * 1.1, t * 0.6) + vec2(1.7, 3.1));
+  float f3 = fbm(p * 0.7 + vec2(-t * 0.35, t * 0.5) + vec2(4.2, 2.3));
+  float flow = f1 * 0.5 + f2 * 0.3 + f3 * 0.2;
+
+  /* ---------- drifting light bands ---------- */
+  float band = sin((p.x + p.y * 0.6) * 2.6 + t * 1.7 + flow * 4.0) * 0.5 + 0.5;
+  float band2 = sin((p.x * 0.8 - p.y) * 3.2 - t * 1.2 + flow * 2.5) * 0.5 + 0.5;
+
+  /* ---------- mouse ripple ---------- */
+  float md = distance(p, m);
+  float ripple = sin(md * 22.0 - u_t * 5.0) * 0.5 + 0.5;
+  ripple *= exp(-md * 2.6);
+
+  /* ---------- palette: navy depths with blue ink ---------- */
+  vec3 deep = vec3(0.006, 0.008, 0.014);
+  vec3 mid  = vec3(0.014, 0.024, 0.048);
+  vec3 ink  = vec3(0.024, 0.052, 0.105);
+  vec3 glow = vec3(0.05, 0.10, 0.22);
+
+  vec3 col = mix(deep, mid, smoothstep(0.18, 0.85, flow));
+  col = mix(col, ink, smoothstep(0.55, 1.0, flow) * 0.75);
+  /* bands drift light across */
+  col += glow * band * 0.10;
+  col += glow * band2 * 0.06;
+  /* mouse ripple glow */
+  col += glow * ripple * 0.35;
+  /* slow pulse */
+  col += glow * 0.04 * (0.5 + 0.5 * sin(u_t * 0.5));
 
   /* soft vignette */
   float vig = smoothstep(1.55, 0.35, length(uv - 0.5) * 1.9);
-  col *= mix(0.58, 1.0, vig);
+  col *= mix(0.5, 1.0, vig);
 
   col *= u_dim;
   gl_FragColor = vec4(col, 1.0);
