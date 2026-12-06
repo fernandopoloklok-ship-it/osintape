@@ -1631,8 +1631,10 @@ function discordProfileMod(rawId: string): Mod {
       const rows: Row[] = [
         { k: "username", v: d.username + disc, mono: true },
         { k: "display name", v: d.global_name ?? d.username },
-        { k: "bot", v: d.bot ? "yes — application" : "no — human account" },
+        { k: "account type", v: d.bot ? "Bot / application" : "User account" },
+        { k: "Discord ID", v: id, mono: true },
         { k: "created (UTC)", v: sf ? sf[0].v : "—", mono: true },
+        ...(sf ? sf.filter(row => row.k === "account age") : []),
         { k: "badges", v: (d.badges ?? []).length ? (d.badges ?? []).join(" · ") : "none" },
         { k: "public flags", v: String(d.public_flags ?? 0), mono: true },
       ];
@@ -1834,12 +1836,12 @@ function connectionsMod(rawId: string): Mod {
     }
     const note = /bot/i.test(msg) ? "Source identifies an application account"
       : checked > 0 ? "No public linked accounts returned"
-      : reachable ? "Linked accounts unavailable from these sources"
+      : reachable ? "Lookup incomplete — sources did not supply linked accounts"
       : "Connection sources unavailable";
     return {
       id: uid(), title: "Connected accounts", source: "public third-party sources", status: "warn",
       rows: [{ k: "Result", v: note }, { k: "Coverage", v: `${checked} of ${urls.length} API endpoints returned a connection list` }],
-      note: "Spotify or other links can appear in Discord but be missing here. These sources do not provide complete connection coverage. Check the profile in Discord; no link was confirmed by this lookup.",
+      note: "Not a “no accounts” result. The source could not confirm any links, including Spotify. View the profile in Discord to check visible connections; this app cannot read private links or use your Discord session.",
       links: [
         { label: "discord.dog", url: `https://discord.dog/${id}` },
         { label: "discord.id", url: `https://discord.id/?prefill=${id}` },

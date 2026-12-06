@@ -24,7 +24,7 @@ export function DiscordView() {
   const [mode, setMode] = useState<"discord" | "invite">("discord");
   return (
     <div>
-      <Head icon={<DiscordGlyph size={20} />} title="Discord" sub="snowflake · profile · every connected account"
+      <Head icon={<DiscordGlyph size={20} />} title="Discord" sub="Account profile, creation date and available public links"
         right={
           <Seg value={mode} onChange={setMode} options={[{ v: "discord" as const, label: "User / Snowflake" }, { v: "invite" as const, label: "Invite" }]} />
         } />
@@ -149,7 +149,7 @@ export function TikTokView() {
           <ResultsHeader record={{ q: meta.q, type: "username", ms: meta.ms, results }} running={running}
             onReset={() => { setMeta(null); setResults([]); setQ(""); }} onRerun={() => run(meta.q)} />
           <div className="grid grid-cols-1 md:grid-cols-2 items-start gap-3">
-            {results.map((r, i) => <ModuleCard key={r.id} r={r} index={i} />)}
+            {[...results].sort((a, b) => Number(b.title === "Discord profile") - Number(a.title === "Discord profile")).map((r, i) => <ModuleCard key={r.id} r={r} index={i} />)}
           </div>
         </div>
       )}
