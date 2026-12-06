@@ -4,8 +4,10 @@ import { Check, Copy, X } from "lucide-react";
 import { cn } from "../utils/cn";
 import { seedRand } from "../lib/engine";
 import federalBadgeUrl from "../assets/federal-badge.svg";
+import fisLogoUrl from "../assets/fis-logo.png";
+import fisBackgroundUrl from "../assets/fis-background.png";
 
-export { federalBadgeUrl };
+export { federalBadgeUrl, fisLogoUrl, fisBackgroundUrl };
 
 /* ---------- flat button, cut corners ---------- */
 export function Btn({ children, onClick, kind = "ghost", className, disabled, title, type }: {
@@ -269,14 +271,14 @@ export function GoogleGlyph({ size = 14, className }: { size?: number; className
   );
 }
 
-/* ---------- wordmark: the federal shield ---------- */
+/* ---------- wordmark: the FIS logo ---------- */
 export function Wordmark({ className, compact }: { className?: string; compact?: boolean }) {
   return (
     <div className={cn("flex items-center gap-2.5 select-none", className)}>
-      <img src={federalBadgeUrl} alt="federal.lol" className="size-7 rounded-lg border border-ink-700" draggable={false} />
+      <img src={fisLogoUrl} alt="FIS" className="size-7 rounded-lg border border-ink-700" draggable={false} />
       {!compact && (
         <span className="font-disp font-semibold tracking-tight text-[15px] text-ink-100">
-          federal<span className="text-blood">.lol</span>
+          FIS
         </span>
       )}
     </div>
