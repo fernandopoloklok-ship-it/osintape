@@ -74,7 +74,7 @@ const clickMain = (label) => clickText("main button", label);
 await sleep(1200);
 
 // ---- landing ----
-has("ASE") ? ok("ASE wordmark") : fail("ASE wordmark missing");
+has("Seeing Eye") ? ok("seeing eye wordmark") : fail("seeing eye wordmark missing");
 if (has("proxy.dox")) { fail("proxy.dox brand remnants present"); } else { ok("old proxy.dox fully renamed"); }
 if (has("proxy.rape")) fail("old proxy.rape brand remnants present"); else ok("old brand fully renamed");
 if (has("fuck") || has("fed.gov") || has("extort")) fail("old brand remnants present"); else ok("old brands fully removed");
@@ -84,7 +84,7 @@ has("Investigate") ? ok("Investigate CTA present") : fail("Investigate CTA missi
 has("Connect GitHub") ? ok("landing github connect present") : fail("landing github connect missing");
 has("Continue with Google") ? fail("google button should be parked until a client id ships") : ok("google button parked (github-only)");
 if (has("passive intelligence")) fail("kicker still present"); else ok("kicker removed");
-document.querySelector(".ase-scene") ? ok("ase background wired") : fail("ase background missing");
+document.querySelector(".ase-eye, [data-pupil]") ? ok("tracking eye wired") : fail("tracking eye missing");
 document.querySelector(".rounded-2xl.border ul") ? fail("rules frame still present") : ok("rules frame removed");
 has("All Seeing Eye") ? ok("all seeing eye tagline") : fail("all seeing eye tagline missing");
 if (has("rules of engagement") || has("malicious")) fail("rules still present"); else ok("rules removed");
@@ -102,7 +102,7 @@ await sleep(1400);
 has("sign-in required") ? ok("signed-out console gate present") : fail("console gate missing");
 has("Connect GitHub") ? ok("gate offers Connect GitHub") : fail("gate connect button missing");
 window.localStorage.setItem("proxy_gate_bypass", "1");
-window.dispatchEvent(new window.Event("ase-bypass"));
+window.dispatchEvent(new window.Event("seeing-bypass"));
 await sleep(500);
 has("What would you like to investigate?") ? ok("console search hero") : fail("console hero missing");
 has("Waiting for activity") ? fail("activity rail still present") : ok("activity rail removed");
