@@ -1852,6 +1852,42 @@ function connectionsMod(rawId: string): Mod {
 
 /* ============================= orchestration ============================= */
 
+/** Additional public-profile sources; candidates are not identity matches. */
+function codebergMod(q: string): Mod {
+  return async () => {
+    const url = `https://codeberg.org/api/v1/users/${encodeURIComponent(q)}`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (res.status === 404) return { id: uid(), title: "Codeberg", source: "Codeberg API", status: "warn", rows: [{ k: "account", v: "not found" }] };
+    if (!res.ok) throw new Error(`Codeberg HTTP ${res.status}`);
+    const j = await res.json();
+    if (typeof j.login !== "string" || j.login.toLowerCase() !== q.toLowerCase()) throw new Error("Unexpected Codeberg response");
+    return {
+      id: uid(), title: "Codeberg", source: "Codeberg API", status: "ok",
+      rows: [{ k: "username", v: j.login }, { k: "name", v: String(j.full_name || "not published") }, { k: "created", v: String(j.created || "unknown").slice(0, 10) }],
+      links: [{ label: "Public profile", url: `https://codeberg.org/${encodeURIComponent(j.login)}` }],
+      note: "Exact username match only — not proof of the same person.",
+    };
+  };
+}
+
+function stackoverflowMod(q: string): Mod {
+  return async () => {
+    const url = `https://api.stackexchange.com/2.3/users?site=stackoverflow&inname=${encodeURIComponent(q)}&pagesize=10&sort=reputation&order=desc`;
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error(`Stack Exchange HTTP ${res.status}`);
+    const j = await res.json();
+    if (!Array.isArray(j.items)) throw new Error("Unexpected Stack Exchange response");
+    const matches = j.items.filter((u: any) => typeof u.display_name === "string" && u.display_name.toLowerCase() === q.toLowerCase() && Number.isSafeInteger(u.user_id)).slice(0, 5);
+    return {
+      id: uid(), title: "Stack Overflow", source: "Stack Exchange API", status: matches.length ? "ok" : "warn",
+      rows: [{ k: "exact display-name candidates", v: String(matches.length) }],
+      list: matches.map((u: any) => ({ a: u.display_name, b: `reputation: ${Number(u.reputation || 0)} · user ${u.user_id}` })),
+      links: matches.map((u: any) => ({ label: `Profile ${u.user_id}`, url: `https://stackoverflow.com/users/${u.user_id}` })),
+      note: "Display names are not unique; these are candidates, not verified identities. Results limited to the first 10 search hits.",
+    };
+  };
+}
+
 export function planModules(q: string, type: Exclude<SelType, "auto">, opts: EngineOpts, only?: string[]): Array<{ name: string; run: Mod }> {
   const mods: Array<{ name: string; run: Mod }> = [];
   const live = (name: string, fn: Mod) => { if (opts.live) mods.push({ name, run: fn }); };
@@ -1860,6 +1896,8 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
   switch (type) {
     case "username":
       live("github", githubMod(q));
+      live("codeberg", codebergMod(q));
+      live("stackoverflow", stackoverflowMod(q));
       live("gitlab", gitlabMod(q));
       live("keybase", keybaseMod(q));
       live("hackernews", hnMod(q));

@@ -5,7 +5,7 @@ import Console from "./components/console/Console";
 import { CaptureScreen } from "./components/console/Grabify";
 import { decodeGrab } from "./lib/engine";
 import type { GrabPayload } from "./lib/engine";
-import federalBadgeUrl from "./assets/federal-badge.svg";
+import seeingEyeIconUrl from "./assets/seeing-eye.svg";
 
 function readGrab(): GrabPayload | null {
   const m = window.location.hash.match(/^#(?:grab|v)=(.+)$/);
@@ -20,7 +20,7 @@ function Shell() {
 
   useEffect(() => {
     const link = document.querySelector<HTMLLinkElement>("link[rel='icon']");
-    if (link) link.href = federalBadgeUrl;
+    if (link) link.href = seeingEyeIconUrl;
   }, []);
 
   useEffect(() => {
@@ -69,7 +69,7 @@ export default function App() {
 
   useEffect(() => {
     const link = document.querySelector<HTMLLinkElement>("link[rel='icon']");
-    if (link) link.href = federalBadgeUrl;
+    if (link) link.href = seeingEyeIconUrl;
     const fn = () => setGrab(readGrab());
     window.addEventListener("hashchange", fn);
     return () => window.removeEventListener("hashchange", fn);

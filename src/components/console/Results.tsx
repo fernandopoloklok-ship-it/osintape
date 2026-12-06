@@ -1,3 +1,4 @@
+import { safeExternalUrl } from "../../lib/safe-url";
 import { ExternalLink, Download, RefreshCw, Plus, X } from "lucide-react";
 import type { LookupRecord, ModuleResult } from "../../lib/engine";
 import { TYPE_LABEL, download } from "../../lib/engine";
@@ -64,9 +65,9 @@ export function ModuleCard({ r, index = 0 }: { r: ModuleResult; index?: number }
                   <div className="flex gap-4">
                     {/* profile beside the account description */}
                     <div className="shrink-0 w-[104px] sm:w-[116px]">
-                      <a href={portrait.url} target="_blank" rel="noreferrer" title={`${portrait.label} — full PNG`}
+                      <a href={safeExternalUrl(portrait.url)} target="_blank" rel="noreferrer" title={`${portrait.label} — full PNG`}
                         className="focusable group relative block rounded-xl overflow-hidden border border-ink-600 hover:border-ink-400 transition-colors">
-                        <img src={portrait.url} alt={portrait.label} loading="lazy"
+                        <img src={safeExternalUrl(portrait.url)} alt={portrait.label} loading="lazy"
                           className="w-full aspect-square object-cover block bg-ink-900"
                           onError={(e) => { (e.currentTarget.parentElement as HTMLElement).style.display = "none"; }} />
                         <span className="absolute bottom-0 inset-x-0 h-[3px] bg-ink-200/50" />
@@ -75,9 +76,9 @@ export function ModuleCard({ r, index = 0 }: { r: ModuleResult; index?: number }
                       {extras.length > 0 && (
                         <div className="flex flex-wrap gap-1.5 mt-1.5">
                           {extras.map((img) => (
-                            <a key={img.label + img.url} href={img.url} target="_blank" rel="noreferrer" title={img.label}
+                            <a key={img.label + img.url} href={safeExternalUrl(img.url)} target="_blank" rel="noreferrer" title={img.label}
                               className="focusable block rounded-md overflow-hidden border border-ink-600 hover:border-ink-400 transition-colors">
-                              <img src={img.url} alt={img.label} loading="lazy" className="size-9 object-cover block bg-ink-900"
+                              <img src={safeExternalUrl(img.url)} alt={img.label} loading="lazy" className="size-9 object-cover block bg-ink-900"
                                 onError={(e) => { (e.currentTarget.parentElement as HTMLElement).style.display = "none"; }} />
                             </a>
                           ))}
@@ -92,9 +93,9 @@ export function ModuleCard({ r, index = 0 }: { r: ModuleResult; index?: number }
                     {extras.length > 0 && (
                       <div className="flex flex-wrap gap-2 mt-3 pt-3 border-t border-dotted border-ink-700">
                         {extras.map((img) => (
-                          <a key={img.label + img.url} href={img.url} target="_blank" rel="noreferrer" title={`${img.label} — full PNG`}
+                          <a key={img.label + img.url} href={safeExternalUrl(img.url)} target="_blank" rel="noreferrer" title={`${img.label} — full PNG`}
                             className="focusable group relative block rounded-lg overflow-hidden border border-ink-600 hover:border-ink-400 transition-colors">
-                            <img src={img.url} alt={img.label} loading="lazy" className="h-16 max-w-[180px] object-cover block bg-ink-900"
+                            <img src={safeExternalUrl(img.url)} alt={img.label} loading="lazy" className="h-16 max-w-[180px] object-cover block bg-ink-900"
                               onError={(e) => { (e.currentTarget.parentElement as HTMLElement).style.display = "none"; }} />
                             <span className="absolute bottom-1 left-1 font-mono text-[8px] px-1 py-0.5 rounded bg-black/75 text-ink-200 uppercase tracking-wider">{img.label} ↗</span>
                           </a>
@@ -104,9 +105,9 @@ export function ModuleCard({ r, index = 0 }: { r: ModuleResult; index?: number }
                   </>
                 )}
                 {banner && (
-                  <a href={banner.url} target="_blank" rel="noreferrer" title="banner — full PNG"
+                  <a href={safeExternalUrl(banner.url)} target="_blank" rel="noreferrer" title="banner — full PNG"
                     className="focusable group relative block mt-3 rounded-lg overflow-hidden border border-ink-600 hover:border-ink-400 transition-colors">
-                    <img src={banner.url} alt="banner" loading="lazy" className="w-full h-20 object-cover block bg-ink-900"
+                    <img src={safeExternalUrl(banner.url)} alt="banner" loading="lazy" className="w-full h-20 object-cover block bg-ink-900"
                       onError={(e) => { (e.currentTarget.parentElement as HTMLElement).style.display = "none"; }} />
                     <span className="absolute bottom-1 left-1.5 font-mono text-[8px] px-1 py-0.5 rounded bg-black/75 text-ink-200 uppercase tracking-wider">banner ↗</span>
                   </a>
@@ -138,7 +139,7 @@ export function ModuleCard({ r, index = 0 }: { r: ModuleResult; index?: number }
             <div className="flex flex-wrap gap-1.5 mt-3 pt-3 border-t border-dotted border-ink-700">
               {r.links.map((l) => (
                 <a
-                  key={l.label + l.url} href={l.url} target="_blank" rel="noreferrer"
+                  key={l.label + l.url} href={safeExternalUrl(l.url)} target="_blank" rel="noreferrer"
                   className="focusable inline-flex items-center gap-1 rounded-md border border-ink-600 bg-ink-800 px-2 py-1 text-[10.5px] font-mono text-ink-300 hover:text-ink-100 hover:border-ink-500 transition-colors"
                 >
                   {l.label} <ExternalLink size={9} className="text-ink-500" />
@@ -185,9 +186,9 @@ export function SearchPortrait({ results, running, size = 88 }: { results: Modul
   return (
     <div data-portrait className="relative shrink-0 rounded-xl border border-ink-600 bg-ink-900 overflow-hidden" style={{ width: size, height: size }}>
       {url ? (
-        <a href={url} target="_blank" rel="noreferrer" className="focusable block size-full" title="Open full portrait">
+        <a href={safeExternalUrl(url)} target="_blank" rel="noreferrer" className="focusable block size-full" title="Open full portrait">
           <img
-            src={url} alt="target portrait"
+            src={safeExternalUrl(url)} alt="target portrait"
             className="size-full object-cover anim-fade"
             onError={(e) => { e.currentTarget.src = seeingEyeLogoUrl; e.currentTarget.onerror = null; }}
           />
@@ -218,7 +219,7 @@ export function ResultsHeader({ record, running, onReset, onRerun }: {
     <div className="relative rounded-2xl border border-ink-700 bg-ink-850/90 backdrop-blur-md overflow-hidden mb-4 anim-fade">
       {banner && (
         <div className="absolute inset-0" aria-hidden>
-          <img src={banner} alt="" className="w-full h-full object-cover opacity-20" onError={(e) => { e.currentTarget.style.display = "none"; }} />
+          <img src={safeExternalUrl(banner)} alt="" className="w-full h-full object-cover opacity-20" onError={(e) => { e.currentTarget.style.display = "none"; }} />
           <div className="absolute inset-0 bg-gradient-to-r from-ink-950/95 via-ink-950/80 to-ink-950/55" />
         </div>
       )}

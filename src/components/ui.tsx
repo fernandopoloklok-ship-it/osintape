@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 import { Check, Copy, X } from "lucide-react";
 import { cn } from "../utils/cn";
 import { seedRand } from "../lib/engine";
-import federalBadgeUrl from "../assets/federal-badge.svg";
-import seeingEyeLogoUrl from "../assets/seeing-eye-logo.png";
-import eyeUrl from "../assets/eye.png";
+import federalBadgeUrl from "../assets/seeing-eye.svg";
+import seeingEyeLogoUrl from "../assets/seeing-eye.svg";
+import eyeUrl from "../assets/seeing-eye.svg";
 
 export { federalBadgeUrl, seeingEyeLogoUrl, eyeUrl };
 
