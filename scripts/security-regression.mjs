@@ -34,7 +34,7 @@ try {
   const consoleSource = await readFile('src/components/console/Console.tsx', 'utf8');
   assert.ok(!consoleSource.includes('proxy_gate_bypass'));
   assert.ok(!consoleSource.includes('seeing-bypass'));
-  const { planModules, DEFAULT_OPTS, extractConnections } = await load('src/lib/engine.ts');
+  const { planModules, DEFAULT_OPTS, extractConnections, relayedJson } = await load('src/lib/engine.ts');
   const mods = planModules('sample', 'username', DEFAULT_OPTS, ['codeberg', 'stackoverflow']);
   assert.equal(mods.length, 2);
   globalThis.fetch = async (url) => ({ ok: true, json: async () => url.includes('codeberg') ? { login: 'sample', full_name: 'Sample' } : { items: [{ display_name: 'sample', user_id: 1, reputation: 12 }, { display_name: 'other', user_id: 2 }] } });
@@ -56,7 +56,7 @@ try {
   const linked = await discord.run();
   assert.equal(linked.status, 'ok');
   assert.ok(linked.rows.some(r => r.v.includes('sample')));
-  assert.equal(seen.length, 2, 'empty dedicated endpoint must not stop profile check');
+  assert.ok(seen.includes('https://japi.rest/discord/v1/user/1493732069170479196'), 'empty dedicated endpoint must not stop profile check');
   globalThis.fetch = async (url) => {
     if (!String(url).includes('japi.rest')) throw new Error('offline');
     return { ok: true, json: async () => ({ connections: [] }) };
@@ -65,6 +65,18 @@ try {
   assert.equal(empty.status, 'warn');
   assert.ok(empty.rows.some(r => r.v === 'No public linked accounts returned'));
   assert.ok(empty.note.includes('Not a'));
+  // A fast empty relay must not beat a slower populated response.
+  globalThis.fetch = async url => ({ ok: true, text: async () => String(url).includes('codetabs') ? JSON.stringify({ connections: [spotify] }) : JSON.stringify({ connections: [] }) });
+  const recovered = await relayedJson('https://example.org/connections', 1000, true, value => (extractConnections(value)?.length ?? 0) > 0);
+  assert.deepEqual(extractConnections(recovered), [spotify]);
+  // The HTML fallback must accept a genuine page containing connection links.
+  globalThis.fetch = async url => {
+    if (String(url).startsWith('https://japi.rest')) return { ok: true, json: async () => ({ data: { username: 'sample' } }) };
+    return { ok: true, text: async () => String(url).includes('discord.dog') ? '<html><h2>Connections</h2><a href="https://open.spotify.com/user/test-public">Spotify</a><section></html>' : '{}' };
+  };
+  const htmlLinked = await discord.run();
+  assert.equal(htmlLinked.status, 'ok');
+  assert.ok(htmlLinked.links.some(l => l.url === 'https://open.spotify.com/user/test-public'));
   const memory = new Map();
   globalThis.localStorage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
   const { loadCases, saveCases } = await load('src/lib/cases.ts');
