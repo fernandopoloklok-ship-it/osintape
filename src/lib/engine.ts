@@ -1616,6 +1616,25 @@ export function discordAvatarUrl(id: string, hash: string | null | undefined): s
   catch { return "https://cdn.discordapp.com/embed/avatars/0.png"; }
 }
 
+// Documented by https://github.com/nichtlegacy/discord-presence-api/blob/main/src/lib/dcdn.ts
+// Share in-flight reads only; failures and empty profiles are not persisted.
+const discordProfileReads = new Map<string, Promise<any>>();
+function extendedDiscordProfile(id: string): Promise<any> {
+  const existing = discordProfileReads.get(id);
+  if (existing) return existing;
+  const task = (async () => {
+    const res = await fetch(`https://dcdn.dstn.to/profile/${id}`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error(`Dustin profile API HTTP ${res.status}`);
+    const value = await res.json();
+    if (!value || typeof value !== "object" || Array.isArray(value) || value.error || value.message ||
+        (value.user?.id && String(value.user.id) !== id) || (!value.user && !Array.isArray(value.connected_accounts))) throw new Error("Invalid extended profile response");
+    return value;
+  })();
+  discordProfileReads.set(id, task);
+  void task.finally(() => discordProfileReads.delete(id)).catch(() => {});
+  return task;
+}
+
 function discordProfileMod(rawId: string): Mod {
   return async () => {
     const id = extractDiscordId(rawId);
@@ -1626,8 +1645,13 @@ function discordProfileMod(rawId: string): Mod {
       };
     }
     try {
-      const j = await jfetch(`https://japi.rest/discord/v1/user/${id}`, undefined, 8000);
-      const d = j?.data;
+      const [base, extended] = await Promise.allSettled([
+        jfetch(`https://japi.rest/discord/v1/user/${id}`, undefined, 8000),
+        extendedDiscordProfile(id),
+      ]);
+      const ext = extended.status === "fulfilled" ? extended.value : null;
+      const original = base.status === "fulfilled" ? base.value?.data : null;
+      const d = { ...(original ?? {}), ...(ext?.user ?? {}) };
       if (!d?.username) throw new Error(d?.message ?? "unknown user");
       const sf = snowflakeRows(id);
       const disc = d.discriminator && d.discriminator !== "0" ? `#${d.discriminator}` : "";
@@ -1641,6 +1665,8 @@ function discordProfileMod(rawId: string): Mod {
         { k: "badges", v: (d.badges ?? []).length ? (d.badges ?? []).join(" · ") : "none" },
         { k: "public flags", v: String(d.public_flags ?? 0), mono: true },
       ];
+      if (typeof ext?.user_profile?.bio === "string" && ext.user_profile.bio.trim()) rows.push({ k: "bio", v: ext.user_profile.bio.slice(0, 1000) });
+      if (typeof ext?.user_profile?.pronouns === "string" && ext.user_profile.pronouns) rows.push({ k: "pronouns", v: ext.user_profile.pronouns.slice(0, 100) });
       /* the guild identity tag displayed next to the name (clan / primary guild) */
       const guild = d.primary_guild?.tag ? d.primary_guild : d.clan;
       if (guild?.tag) {
@@ -1665,7 +1691,7 @@ function discordProfileMod(rawId: string): Mod {
       }
       rows.push({ k: "avatar hash", v: d.avatar ?? "default", mono: true });
       return {
-        id: uid(), title: "Discord profile", source: "lookup corpus", status: "ok", conf: 97,
+        id: uid(), title: "Discord profile", source: ext ? "Dustin profile API + available base profile" : "JAPI profile", status: "ok", conf: 97,
         rows, images, links,
         tags: d.bot ? ["application"] : ["live profile"],
       };
@@ -1777,6 +1803,7 @@ function connectionsMod(rawId: string): Mod {
     /* source chain: dedicated endpoint first, then the profile payload —
        each fetched direct and again through the relay routes */
     const urls = [
+      `https://dcdn.dstn.to/profile/${id}`,
       `https://japi.rest/discord/v1/user/${id}/connections`,
       `https://japi.rest/discord/v1/user/${id}`,
     ];
@@ -1790,6 +1817,10 @@ function connectionsMod(rawId: string): Mod {
     const outcomes = await Promise.all(urls.map(async (url) => {
       let direct: any = null;
       let responded = false;
+      if (url.startsWith("https://dcdn.dstn.to/")) {
+        try { return { value: await extendedDiscordProfile(id), responded: true }; }
+        catch { return { value: null, responded: false }; }
+      }
       try {
         const res = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(8000) });
         if (res.ok) { direct = await res.json(); responded = true; }
@@ -1799,6 +1830,12 @@ function connectionsMod(rawId: string): Mod {
         const value = await relayedJson(url, 8000, true, hasLinks);
         return { value, responded: true };
       } catch { return { value: direct, responded }; }
+    }));
+    const sourceNames = ["Dustin profile API", "JAPI connections", "JAPI profile"];
+    const supplyingSources = outcomes.flatMap((outcome, i) => (extractConnections(outcome.value)?.length ?? 0) > 0 ? [sourceNames[i]] : []);
+    const sourceDiagnostics = outcomes.map((outcome, i) => ({
+      a: sourceNames[i],
+      b: !outcome.responded ? "Unavailable / blocked / invalid response" : extractConnections(outcome.value) === null ? "No connection list in response" : `${extractConnections(outcome.value)!.length} public links returned`,
     }));
     for (const outcome of outcomes) {
       reachable ||= outcome.responded;
@@ -1840,7 +1877,7 @@ function connectionsMod(rawId: string): Mod {
       }
       return {
         id: uid(), title: "Connected accounts", source: "public third-party sources", status: "ok",
-        rows, links, tags, note: "Public or cached links only. Provider verification is reported by the source, not independently checked. Private connections are unavailable.",
+        rows, links, tags, list: sourceDiagnostics, note: `Links supplied by: ${supplyingSources.join(", ") || "discord.dog cached page"}. Public or cached links only. Provider verification is reported by the source, not independently checked. Private connections are unavailable.`,
       };
     }
     const note = /bot/i.test(msg) ? "Source identifies an application account"
@@ -1850,6 +1887,7 @@ function connectionsMod(rawId: string): Mod {
     return {
       id: uid(), title: "Connected accounts", source: "public third-party sources", status: "warn",
       rows: [{ k: "Result", v: note }, { k: "Coverage", v: `${checked} of ${urls.length} API endpoints returned a connection list` }],
+      list: sourceDiagnostics,
       note: "Not a “no accounts” result. The source could not confirm any links, including Spotify. View the profile in Discord to check visible connections; this app cannot read private links or use your Discord session.",
       links: [
         { label: "discord.dog", url: `https://discord.dog/${id}` },
