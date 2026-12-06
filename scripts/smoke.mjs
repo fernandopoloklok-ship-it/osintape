@@ -74,7 +74,7 @@ const clickMain = (label) => clickText("main button", label);
 await sleep(1200);
 
 // ---- landing ----
-has("auth.spy") ? ok("auth.spy wordmark") : fail("auth.spy wordmark missing");
+has("federal.lol") ? ok("federal.lol wordmark") : fail("federal.lol wordmark missing");
 if (has("proxy.dox")) { fail("proxy.dox brand remnants present"); } else { ok("old proxy.dox fully renamed"); }
 if (has("proxy.rape")) fail("old proxy.rape brand remnants present"); else ok("old brand fully renamed");
 if (has("fuck") || has("fed.gov") || has("extort")) fail("old brand remnants present"); else ok("old brands fully removed");
@@ -103,7 +103,7 @@ await sleep(1400);
 has("sign-in required") ? ok("signed-out console gate present") : fail("console gate missing");
 has("Connect GitHub") ? ok("gate offers Connect GitHub") : fail("gate connect button missing");
 window.localStorage.setItem("proxy_gate_bypass", "1");
-window.dispatchEvent(new window.Event("authspy-bypass"));
+window.dispatchEvent(new window.Event("federal-bypass"));
 await sleep(500);
 has("What would you like to investigate?") ? ok("console search hero") : fail("console hero missing");
 has("Waiting for activity") ? fail("activity rail still present") : ok("activity rail removed");
