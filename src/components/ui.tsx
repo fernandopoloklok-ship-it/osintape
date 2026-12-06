@@ -12,7 +12,7 @@ export { federalBadgeUrl, fisLogoUrl, fisBackgroundUrl };
 /* ---------- flat button, cut corners ---------- */
 export function Btn({ children, onClick, kind = "ghost", className, disabled, title, type }: {
   children: ReactNode; onClick?: () => void;
-  kind?: "solid" | "ghost" | "line" | "danger" | "green";
+  kind?: "solid" | "ghost" | "line" | "danger" | "green" | "fed";
   className?: string; disabled?: boolean; title?: string; type?: "button" | "submit";
 }) {
   return (
@@ -22,6 +22,7 @@ export function Btn({ children, onClick, kind = "ghost", className, disabled, ti
         "focusable inline-flex items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-medium transition-colors duration-150 select-none",
         "disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer",
         kind === "solid" && "bg-ink-100 text-ink-950 hover:bg-blood hover:text-ink-100 px-3.5 h-8",
+        kind === "fed" && "bg-blood text-ink-100 hover:bg-blood-deep px-3.5 h-8 shadow-[0_0_0_1px_rgba(46,95,208,0.4)]",
         kind === "ghost" && "text-ink-300 hover:text-ink-100 hover:bg-ink-750 px-2.5 h-8",
         kind === "line" && "border border-ink-600 text-ink-200 hover:border-ink-500 hover:text-ink-100 bg-ink-850/60 px-3.5 h-8",
         kind === "danger" && "border border-danger/30 text-danger hover:bg-danger/10 px-3.5 h-8",
@@ -95,7 +96,7 @@ export function Field({ label, children, hint }: { label: string; children: Reac
   );
 }
 
-export const inputCls = "focusable w-full rounded-lg border border-ink-600 bg-ink-900 px-3 h-9 text-[13px] text-ink-100 placeholder:text-ink-500 transition-colors hover:border-ink-500 focus:border-ink-400";
+export const inputCls = "focusable w-full rounded-lg border border-ink-600 bg-ink-900 px-3 h-9 text-[13px] text-ink-100 placeholder:text-ink-500 transition-colors hover:border-blood/50 focus:border-blood focus:ring-1 focus:ring-blood/40";
 
 export function Toggle({ on, onChange, label }: { on: boolean; onChange: (b: boolean) => void; label?: string }) {
   return (

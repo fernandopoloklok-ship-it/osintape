@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Copy, Trash2, Crosshair, ExternalLink, Check, ShieldAlert, Download, Eye, Link2, ChevronDown } from "lucide-react";
+import { Copy, Trash2, Crosshair, ExternalLink, Check, ShieldAlert, ShieldCheck, Download, Eye, Link2, ChevronDown } from "lucide-react";
 import type { Capture, GrabPayload, StoredCapture, Vault } from "../../lib/engine";
 import { captureVisitor, encodeGrab, sendCapture, download, timeAgo, createVault, vaultRead, vaultAppend, parseVault, vaultToken, randomCover } from "../../lib/engine";
 import { useStore } from "../../lib/store";
@@ -147,27 +147,36 @@ export function GrabifyView() {
       {/* builder */}
       <Panel>
         <PanelTitle right={live ? <Tag tone="green">live sync</Tag> : <Tag tone="dim">local</Tag>}>create a link</PanelTitle>
+        {/* federal header strip */}
+        <div className="mb-4 flex items-center gap-2 border-b border-ink-700 pb-3">
+          <ShieldCheck size={14} className="text-blood" />
+          <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-ink-400">fis · link intelligence</span>
+          <span className="flex-1 border-t border-dashed border-ink-750" />
+          <Tag tone="blue">federal</Tag>
+        </div>
         <Field label="destination" hint="where visitors land after the grab — the only field you need">
           <input value={dest} onChange={(e) => setDest(e.target.value)} placeholder="https://…" spellCheck={false} className={inputCls} />
         </Field>
 
-        <details className="mt-3 group">
-          <summary className="focusable cursor-pointer list-none inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.14em] text-ink-500 hover:text-ink-300">
-            optional — label & webhook
-          </summary>
-          <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {/* delivery channels — always open */}
+        <div className="mt-4 rounded-xl border border-blood/30 bg-blood/5 p-3.5">
+          <div className="flex items-center gap-2 mb-3">
+            <ShieldAlert size={13} className="text-blood" />
+            <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-blood">optional · delivery channels</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <Field label="campaign label">
               <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="campaign-01" spellCheck={false} className={inputCls} />
             </Field>
-            <Field label="discord webhook" hint="extra delivery channel">
+            <Field label="discord webhook" hint="remote captures → your discord">
               <input value={webhook} onChange={(e) => setWebhook(e.target.value)} placeholder="https://discord.com/api/webhooks/…" spellCheck={false}
                 className={cn(inputCls, "font-mono text-[11.5px]", webhook && !webhookOk && "border-danger/50")} />
             </Field>
           </div>
-        </details>
+        </div>
 
         <div className="flex flex-wrap gap-2 mt-4">
-          <Btn kind="solid" onClick={createLink} disabled={!consent}>
+          <Btn kind="fed" onClick={createLink} disabled={!consent}>
             <Link2 size={13} /> Create link
           </Btn>
           <Btn kind="line" onClick={test} disabled={testing || !consent}>
