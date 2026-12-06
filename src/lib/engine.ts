@@ -1712,31 +1712,25 @@ function connectionUrl(type: string, id: string, name: string): string {
 }
 /* tolerant pull of a connections array out of any response shape the lookup
    sources use: {data:[…]}, {connections:[…]}, {data:{connections:[…]}}, etc. */
-function extractConnections(j: any): any[] | null {
-  const isObjArr = (v: any[]) => v.every((x) => x && typeof x === "object");
-  if (Array.isArray(j)) return isObjArr(j) ? j : null;
-  if (!j || typeof j !== "object") return null;
-  const named = (o: any): any[] | null => {
-    for (const k of ["connections", "connected_accounts", "accounts"]) {
-      const v = o?.[k];
-      if (Array.isArray(v)) return isObjArr(v) ? v : null;
-    }
-    return null;
-  };
-  const direct =
-    Array.isArray(j.data) && isObjArr(j.data) ? j.data :
-    named(j) ?? named(j.data) ?? named(j.result) ?? null;
-  if (direct) return direct;
-  /* deep scan — only accept objects that structurally look like Discord
-     connection records (verified / visibility), so profile fields like
-     presence.activities never masquerade as connections */
-  const root = j.data && typeof j.data === "object" && !Array.isArray(j.data) ? j.data : j;
-  for (const v of Object.values(root)) {
-    if (Array.isArray(v) && v.length && v.length <= 60 && v.every((x) => x && typeof x === "object")) {
-      if (v.every((x: any) => typeof x.verified === "boolean" || (typeof x.type === "string" && "visibility" in x))) return v;
+export function extractConnections(j: unknown, depth = 0): any[] | null {
+  if (depth > 4 || !j || typeof j !== "object") return null;
+  const valid = (v: unknown): v is any[] => Array.isArray(v) && v.every(c => c && typeof c === "object" && typeof c.type === "string" && (typeof c.name === "string" || typeof c.id === "string"));
+  if (Array.isArray(j)) return valid(j) ? j : null;
+  const obj = j as Record<string, unknown>;
+  let empty: any[] | null = null;
+  // Only named connection lists and known envelope keys: activities are not links.
+  for (const key of ["connections", "connected_accounts", "connectedAccounts", "accounts"]) {
+    if (valid(obj[key])) {
+      if (obj[key].length) return obj[key];
+      empty = [];
     }
   }
-  return null;
+  for (const key of ["data", "result", "user", "profile"]) {
+    const found = extractConnections(obj[key], depth + 1);
+    if (found?.length) return found;
+    if (found) empty = [];
+  }
+  return empty;
 }
 
 /* tolerant parse of a discord.dog profile page: connections + mutual servers */
@@ -1840,12 +1834,12 @@ function connectionsMod(rawId: string): Mod {
     }
     const note = /bot/i.test(msg) ? "Source identifies an application account"
       : checked > 0 ? "No public linked accounts returned"
-      : reachable ? "Source responded without connection data"
+      : reachable ? "Linked accounts unavailable from these sources"
       : "Connection sources unavailable";
     return {
       id: uid(), title: "Connected accounts", source: "public third-party sources", status: "warn",
       rows: [{ k: "Result", v: note }, { k: "Coverage", v: `${checked} of ${urls.length} API endpoints returned a connection list` }],
-      note: "This does not prove the person has no linked accounts. Connections may be private, missing from the source, or outdated. Open a source below to check manually.",
+      note: "Spotify or other links can appear in Discord but be missing here. These sources do not provide complete connection coverage. Check the profile in Discord; no link was confirmed by this lookup.",
       links: [
         { label: "discord.dog", url: `https://discord.dog/${id}` },
         { label: "discord.id", url: `https://discord.id/?prefill=${id}` },

@@ -148,7 +148,7 @@ export function TikTokView() {
         <div className="mt-6">
           <ResultsHeader record={{ q: meta.q, type: "username", ms: meta.ms, results }} running={running}
             onReset={() => { setMeta(null); setResults([]); setQ(""); }} onRerun={() => run(meta.q)} />
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 items-start gap-3">
             {results.map((r, i) => <ModuleCard key={r.id} r={r} index={i} />)}
           </div>
         </div>

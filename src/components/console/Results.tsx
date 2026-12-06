@@ -24,132 +24,45 @@ function Stamp({ status }: { status: ModuleResult["status"] }) {
 
 /* ---------- dossier card ---------- */
 export function ModuleCard({ r, index = 0 }: { r: ModuleResult; index?: number }) {
-  return (
-    <Panel className="anim-card overflow-hidden" pad={false}>
-      <div style={{ animationDelay: `${Math.min(index * 40, 240)}ms` }}>
-        {/* file header */}
-        <div className="flex items-center gap-2.5 px-4 h-10 border-b border-ink-750 bg-ink-900/60">
-          <span className="font-mono text-[10px] text-ink-500 font-semibold">{String(index + 1).padStart(2, "0")}</span>
-          <span className="font-disp font-semibold text-[13px] text-ink-100 truncate">{r.title}</span>
-          <span className="flex-1" />
-          <Stamp status={r.status} />
+  const technical = /^(unix ms|worker \/ process|increment|public flags|accent color|banner|avatar hash|guild id)$/i;
+  const primary = r.rows.filter(row => !technical.test(row.k));
+  const summary = primary.slice(0, 4);
+  const rest = [...primary.slice(4), ...r.rows.filter(row => technical.test(row.k))];
+  const portrait = r.images?.find(img => /avatar|headshot|portrait/i.test(img.label));
+  const extras = (r.images ?? []).filter(img => img !== portrait);
+  const renderRows = (rows: ModuleResult["rows"]) => rows.map((row, i) => <KV key={i} k={row.k} v={row.v} mono={row.mono} />);
+  const renderLinks = (links: NonNullable<ModuleResult["links"]>) => links.filter(l => safeExternalUrl(l.url)).map((l, i) => <a key={i} href={safeExternalUrl(l.url)} target="_blank" rel="noreferrer" className="focusable text-[11px] text-ink-300 hover:text-ink-100 inline-flex items-center gap-1">{l.label}<ExternalLink size={10} /></a>);
+  const extraLinks = (r.links ?? []).slice(3);
+  return <Panel className="anim-card overflow-hidden self-start" pad={false}>
+    <div style={{ animationDelay: `${Math.min(index * 40, 240)}ms` }}>
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-ink-750">
+        <h3 className="font-disp font-semibold text-[13px] text-ink-100 flex-1 min-w-0">{r.title}</h3>
+        <Stamp status={r.status} />
+      </div>
+      <div className="p-3">
+        <div className="flex gap-3">
+          {portrait && safeExternalUrl(portrait.url) && <a href={safeExternalUrl(portrait.url)} target="_blank" rel="noreferrer" className="focusable shrink-0 self-start"><img src={safeExternalUrl(portrait.url)} alt={portrait.label} loading="lazy" className="size-12 rounded-md object-cover" onError={e => { e.currentTarget.style.display = "none"; }} /></a>}
+          <div className="min-w-0 flex-1">{renderRows(summary)}</div>
         </div>
-
-        <div className="p-4 pt-3">
-          <p className="mb-3 text-[11px] text-ink-400">Source: {r.source}</p>
-          {r.tags && r.tags.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 mb-2.5">
-              {r.tags.map((t) => (
-                <span key={t} className={cn(
-                  "font-mono text-[9px] uppercase tracking-[0.14em] px-1.5 py-0.5 border rounded-[3px]",
-                  r.status === "ok" ? "border-signal/30 text-signal" : r.status === "warn" ? "border-amberish/30 text-amberish" : "border-danger/30 text-danger",
-                )}>{t}</span>
-              ))}
-            </div>
-          )}
-
-          {(() => {
-            const imgs = r.images ?? [];
-            const portrait = imgs.find((i) => /avatar|headshot|portrait|gravatar/i.test(i.label));
-            const banner = imgs.find((i) => /banner/i.test(i.label));
-            const extras = imgs.filter((i) => i !== portrait && i !== banner);
-            const rowsBlock = (
-              <div className="min-w-0 flex-1">
-                {r.rows.map((row, i) => <KV key={i} k={row.k} v={row.v} mono={row.mono} />)}
-              </div>
-            );
-            return (
-              <>
-                {portrait ? (
-                  <div className="flex gap-4">
-                    {/* profile beside the account description */}
-                    <div className="shrink-0 w-[104px] sm:w-[116px]">
-                      <a href={safeExternalUrl(portrait.url)} target="_blank" rel="noreferrer" title={`${portrait.label} — full PNG`}
-                        className="focusable group relative block rounded-xl overflow-hidden border border-ink-600 hover:border-ink-400 transition-colors">
-                        <img src={safeExternalUrl(portrait.url)} alt={portrait.label} loading="lazy"
-                          className="w-full aspect-square object-cover block bg-ink-900"
-                          onError={(e) => { (e.currentTarget.parentElement as HTMLElement).style.display = "none"; }} />
-                        <span className="absolute bottom-0 inset-x-0 h-[3px] bg-ink-200/50" />
-                        <span className="absolute bottom-1.5 left-1.5 font-mono text-[8px] px-1 py-0.5 rounded bg-black/75 text-ink-200 uppercase tracking-wider opacity-0 group-hover:opacity-100 transition-opacity">{portrait.label} ↗</span>
-                      </a>
-                      {extras.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 mt-1.5">
-                          {extras.map((img) => (
-                            <a key={img.label + img.url} href={safeExternalUrl(img.url)} target="_blank" rel="noreferrer" title={img.label}
-                              className="focusable block rounded-md overflow-hidden border border-ink-600 hover:border-ink-400 transition-colors">
-                              <img src={safeExternalUrl(img.url)} alt={img.label} loading="lazy" className="size-9 object-cover block bg-ink-900"
-                                onError={(e) => { (e.currentTarget.parentElement as HTMLElement).style.display = "none"; }} />
-                            </a>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                    {rowsBlock}
-                  </div>
-                ) : (
-                  <>
-                    {rowsBlock}
-                    {extras.length > 0 && (
-                      <div className="flex flex-wrap gap-2 mt-3 pt-3 border-t border-dotted border-ink-700">
-                        {extras.map((img) => (
-                          <a key={img.label + img.url} href={safeExternalUrl(img.url)} target="_blank" rel="noreferrer" title={`${img.label} — full PNG`}
-                            className="focusable group relative block rounded-lg overflow-hidden border border-ink-600 hover:border-ink-400 transition-colors">
-                            <img src={safeExternalUrl(img.url)} alt={img.label} loading="lazy" className="h-16 max-w-[180px] object-cover block bg-ink-900"
-                              onError={(e) => { (e.currentTarget.parentElement as HTMLElement).style.display = "none"; }} />
-                            <span className="absolute bottom-1 left-1 font-mono text-[8px] px-1 py-0.5 rounded bg-black/75 text-ink-200 uppercase tracking-wider">{img.label} ↗</span>
-                          </a>
-                        ))}
-                      </div>
-                    )}
-                  </>
-                )}
-                {banner && (
-                  <a href={safeExternalUrl(banner.url)} target="_blank" rel="noreferrer" title="banner — full PNG"
-                    className="focusable group relative block mt-3 rounded-lg overflow-hidden border border-ink-600 hover:border-ink-400 transition-colors">
-                    <img src={safeExternalUrl(banner.url)} alt="banner" loading="lazy" className="w-full h-20 object-cover block bg-ink-900"
-                      onError={(e) => { (e.currentTarget.parentElement as HTMLElement).style.display = "none"; }} />
-                    <span className="absolute bottom-1 left-1.5 font-mono text-[8px] px-1 py-0.5 rounded bg-black/75 text-ink-200 uppercase tracking-wider">banner ↗</span>
-                  </a>
-                )}
-              </>
-            );
-          })()}
-
-          {r.list && r.list.length > 0 && (
-            <div className="mt-3 rounded-lg border border-ink-700 bg-ink-950/70 overflow-hidden">
-              <div className="flex items-center gap-2 px-3 h-7 border-b border-ink-750 bg-ink-900/70">
-                <span className="font-mono text-[8.5px] uppercase tracking-[0.22em] text-ink-400">ledger</span>
-                <span className="flex-1 border-t border-dotted border-ink-700" />
-                <span className="font-mono text-[8.5px] text-ink-500">{r.list.length} entries</span>
-              </div>
-              <div className="max-h-[200px] overflow-y-auto px-3 py-1.5 font-mono text-[10.5px] leading-[1.9]">
-                {r.list.map((e, i) => (
-                  <div key={i} className="flex items-baseline gap-2 group">
-                    <span className="text-ink-600 select-none w-5 text-right shrink-0">{String(i + 1).padStart(2, "0")}</span>
-                    <span className="text-ink-200 truncate flex-1 group-hover:text-ink-100">{e.a}</span>
-                    {e.b && <span className="text-ink-500 shrink-0">{e.b}</span>}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {r.links && r.links.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 mt-3 pt-3 border-t border-dotted border-ink-700">
-              {r.links.map((l) => (
-                <a
-                  key={l.label + l.url} href={safeExternalUrl(l.url)} target="_blank" rel="noreferrer"
-                  className="focusable inline-flex items-center gap-1 rounded-md border border-ink-600 bg-ink-800 px-2 py-1 text-[10.5px] font-mono text-ink-300 hover:text-ink-100 hover:border-ink-500 transition-colors"
-                >
-                  {l.label} <ExternalLink size={9} className="text-ink-500" />
-                </a>
-              ))}
-            </div>
-          )}
+        {r.note && <p className="mt-2 text-[11px] leading-relaxed text-ink-400">{r.note}</p>}
+        {!!r.list?.length && <div className="mt-2 space-y-1 text-xs">{r.list.slice(0, 3).map((item, i) => <p key={i} className="break-words">{item.a}{item.b && <span className="text-ink-400"> — {item.b}</span>}</p>)}</div>}
+        {(rest.length > 0 || extras.length > 0 || (r.list?.length ?? 0) > 3 || extraLinks.length > 0 || !!r.tags?.length) && <details className="mt-2 border-t border-ink-800 pt-2">
+          <summary className="focusable cursor-pointer text-[11px] text-ink-300">More details{rest.length ? ` · ${rest.length} fields` : ""}</summary>
+          <div className="mt-2 space-y-2">
+            {renderRows(rest)}
+            {r.tags && <p className="text-[10px] text-ink-400">{r.tags.join(" · ")}</p>}
+            {r.list?.slice(3).map((item, i) => <p key={i} className="text-xs break-words">{item.a}{item.b ? ` — ${item.b}` : ""}</p>)}
+            <div className="flex flex-wrap gap-3">{renderLinks(extraLinks)}</div>
+            {extras.filter(img => safeExternalUrl(img.url)).map((img, i) => <a key={i} href={safeExternalUrl(img.url)} target="_blank" rel="noreferrer" className="focusable inline-block mr-2"><img src={safeExternalUrl(img.url)} alt={img.label} loading="lazy" className="h-16 max-w-full rounded object-cover" /></a>)}
+          </div>
+        </details>}
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          {renderLinks((r.links ?? []).slice(0, 3))}
+          <span className="text-[10px] text-ink-500 break-words">Source: {r.source}</span>
         </div>
       </div>
-    </Panel>
-  );
+    </div>
+  </Panel>;
 }
 
 export function PendingCard({ name }: { name: string }) {
