@@ -1617,6 +1617,42 @@ export function discordAvatarUrl(id: string, hash: string | null | undefined): s
   catch { return "https://cdn.discordapp.com/embed/avatars/0.png"; }
 }
 
+/** Normalize badge arrays from extended/base profiles and decode public flags. */
+export function discordBadgeLabels(...profiles: any[]): string[] {
+  const labels = new Map<string, string>();
+  const add = (value: string) => {
+    const label = value.trim().slice(0, 150);
+    if (label) labels.set(label.toLowerCase(), label);
+  };
+  const publicBadges: Array<[number, string]> = [
+    [0, "Discord Staff"], [1, "Partnered Server Owner"], [2, "HypeSquad Events"],
+    [3, "Bug Hunter Level 1"], [6, "HypeSquad Bravery"], [7, "HypeSquad Brilliance"],
+    [8, "HypeSquad Balance"], [9, "Early Supporter"], [14, "Bug Hunter Level 2"],
+    [16, "Verified Bot"], [17, "Early Verified Bot Developer"], [18, "Discord Certified Moderator"],
+    [22, "Active Developer"],
+  ];
+  for (const p of profiles) {
+    if (!p || typeof p !== "object") continue;
+    for (const badges of [p.badges, p.user?.badges, p.user_profile?.badges]) {
+      if (!Array.isArray(badges)) continue;
+      for (const badge of badges) {
+        if (typeof badge === "string") add(badge);
+        else if (badge && typeof badge === "object") {
+          const text = [badge.description, badge.name, badge.id].find(v => typeof v === "string" && v.trim());
+          if (text) add(text);
+        }
+      }
+    }
+    // Do not interpret private/internal flags as public profile badges.
+    for (const value of [p.public_flags, p.user?.public_flags]) {
+      if (!((typeof value === "number" && Number.isSafeInteger(value) && value >= 0) || (typeof value === "string" && /^\d{1,20}$/.test(value)))) continue;
+      const flags = BigInt(value);
+      for (const [bit, label] of publicBadges) if ((flags & (1n << BigInt(bit))) !== 0n) add(label);
+    }
+  }
+  return [...labels.values()];
+}
+
 // Documented by https://github.com/nichtlegacy/discord-presence-api/blob/main/src/lib/dcdn.ts
 // Share in-flight reads only; failures and empty profiles are not persisted.
 const discordProfileReads = new Map<string, Promise<any>>();
@@ -1656,6 +1692,7 @@ function discordProfileMod(rawId: string): Mod {
       if (!d?.username) throw new Error(d?.message ?? "unknown user");
       const sf = snowflakeRows(id);
       const disc = d.discriminator && d.discriminator !== "0" ? `#${d.discriminator}` : "";
+      const badges = discordBadgeLabels(ext, original);
       const rows: Row[] = [
         { k: "username", v: d.username + disc, mono: true },
         { k: "display name", v: d.global_name ?? d.username },
@@ -1663,7 +1700,7 @@ function discordProfileMod(rawId: string): Mod {
         { k: "Discord ID", v: id, mono: true },
         { k: "created (UTC)", v: sf ? sf[0].v : "—", mono: true },
         ...(sf ? sf.filter(row => row.k === "account age") : []),
-        { k: "badges", v: (d.badges ?? []).length ? (d.badges ?? []).join(" · ") : "none" },
+        { k: "badges", v: badges.length ? badges.join(" · ") : "No badges returned by sources" },
         { k: "public flags", v: String(d.public_flags ?? 0), mono: true },
       ];
       if (typeof ext?.user_profile?.bio === "string" && ext.user_profile.bio.trim()) rows.push({ k: "bio", v: ext.user_profile.bio.slice(0, 1000) });
