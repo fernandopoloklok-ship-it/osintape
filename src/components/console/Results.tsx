@@ -2,7 +2,7 @@ import { ExternalLink, Download, RefreshCw, Plus, X } from "lucide-react";
 import type { LookupRecord, ModuleResult } from "../../lib/engine";
 import { TYPE_LABEL, download } from "../../lib/engine";
 import { useStore } from "../../lib/store";
-import { Btn, CopyBtn, KV, Panel, Tag, fisLogoUrl } from "../ui";
+import { Btn, CopyBtn, KV, Panel, Tag, aseLogoUrl } from "../ui";
 import { cn } from "../../utils/cn";
 
 /* ---------- terminal status stamp ---------- */
@@ -189,13 +189,13 @@ export function SearchPortrait({ results, running, size = 88 }: { results: Modul
           <img
             src={url} alt="target portrait"
             className="size-full object-cover anim-fade"
-            onError={(e) => { e.currentTarget.src = fisLogoUrl; e.currentTarget.onerror = null; }}
+            onError={(e) => { e.currentTarget.src = aseLogoUrl; e.currentTarget.onerror = null; }}
           />
         </a>
       ) : running ? (
         <div className="skel size-full" />
       ) : (
-        <img src={fisLogoUrl} alt="no portrait" className="size-full object-cover opacity-40" />
+        <img src={aseLogoUrl} alt="no portrait" className="size-full object-cover opacity-40" />
       )}
       {url && <span className="absolute bottom-0 inset-x-0 h-[3px] bg-ink-200/50" />}
     </div>

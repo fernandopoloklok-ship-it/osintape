@@ -36,7 +36,7 @@ export function HistoryView() {
       <ViewHead title="History" sub={`${history.length} reports · ${cloud.state === "on" ? "synced to your GitHub database" : "stored locally on this device"}`}
         right={
           <div className="flex gap-2">
-            <Btn kind="line" disabled={!history.length} onClick={() => { download("fis_history.json", JSON.stringify(history, null, 2)); toast("History exported", "ok"); }}>
+            <Btn kind="line" disabled={!history.length} onClick={() => { download("ase_history.json", JSON.stringify(history, null, 2)); toast("History exported", "ok"); }}>
               <Download size={12} /> Export all
             </Btn>
             <Btn kind="danger" disabled={!history.length} onClick={() => { clearHistory(); setSel({}); }}><Trash2 size={12} /> Clear</Btn>

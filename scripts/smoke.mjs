@@ -74,7 +74,7 @@ const clickMain = (label) => clickText("main button", label);
 await sleep(1200);
 
 // ---- landing ----
-has("FIS") ? ok("FIS wordmark") : fail("FIS wordmark missing");
+has("ASE") ? ok("ASE wordmark") : fail("ASE wordmark missing");
 if (has("proxy.dox")) { fail("proxy.dox brand remnants present"); } else { ok("old proxy.dox fully renamed"); }
 if (has("proxy.rape")) fail("old proxy.rape brand remnants present"); else ok("old brand fully renamed");
 if (has("fuck") || has("fed.gov") || has("extort")) fail("old brand remnants present"); else ok("old brands fully removed");
@@ -84,9 +84,9 @@ has("Investigate") ? ok("Investigate CTA present") : fail("Investigate CTA missi
 has("Connect GitHub") ? ok("landing github connect present") : fail("landing github connect missing");
 has("Continue with Google") ? fail("google button should be parked until a client id ships") : ok("google button parked (github-only)");
 if (has("passive intelligence")) fail("kicker still present"); else ok("kicker removed");
-document.querySelector(".fbi-scene") ? ok("fbi on-scene background wired") : fail("fbi scene background missing");
+document.querySelector(".ase-scene") ? ok("ase background wired") : fail("ase background missing");
 document.querySelector(".rounded-2xl.border ul") ? fail("rules frame still present") : ok("rules frame removed");
-has("Federal Info Station") ? ok("federal info station tagline") : fail("federal info station tagline missing");
+has("All Seeing Eye") ? ok("all seeing eye tagline") : fail("all seeing eye tagline missing");
 if (has("rules of engagement") || has("malicious")) fail("rules still present"); else ok("rules removed");
 if (has("60+ sources") || has("20+ modules")) fail("stat line still present"); else ok("stat line removed");
 if (has("UTC") || has("v2.1")) fail("clock/version still present"); else ok("clock/version removed");
@@ -102,7 +102,7 @@ await sleep(1400);
 has("sign-in required") ? ok("signed-out console gate present") : fail("console gate missing");
 has("Connect GitHub") ? ok("gate offers Connect GitHub") : fail("gate connect button missing");
 window.localStorage.setItem("proxy_gate_bypass", "1");
-window.dispatchEvent(new window.Event("fis-bypass"));
+window.dispatchEvent(new window.Event("ase-bypass"));
 await sleep(500);
 has("What would you like to investigate?") ? ok("console search hero") : fail("console hero missing");
 has("Waiting for activity") ? fail("activity rail still present") : ok("activity rail removed");
