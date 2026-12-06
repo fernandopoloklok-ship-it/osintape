@@ -188,7 +188,7 @@ async function putGist(content: string): Promise<void> {
   const g = await gh<GistResp>("/gists", {
     method: "POST",
     body: JSON.stringify({
-      description: "auth.spy · research database",
+      description: "federal.lol · research database",
       public: false,
       files: { [GIST_FILE]: { content } },
     }),
@@ -341,7 +341,7 @@ async function driveUpload(content: string): Promise<void> {
     localStorage.removeItem(GFILE_KEY);
   }
   const boundary = "osintape" + Math.random().toString(36).slice(2);
-  const meta = JSON.stringify({ name: GFILE_NAME, description: "auth.spy · research database" });
+  const meta = JSON.stringify({ name: GFILE_NAME, description: "federal.lol · research database" });
   const body =
     `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n` +
     `--${boundary}\r\nContent-Type: text/plain\r\n\r\n${content}\r\n--${boundary}--`;
@@ -647,8 +647,8 @@ export function startGitHubOAuth(dest: string): void {
   savePending(state, dest);
   const callback = oauthCallbackUrl();
   const manifest = {
-    name: `authspy-${Math.random().toString(36).slice(2, 7)}`,
-    description: "auth.spy research console",
+    name: `federal-${Math.random().toString(36).slice(2, 7)}`,
+    description: "federal.lol research console",
     url: window.location.origin,
     redirect_url: callback,
     callback_urls: [callback],

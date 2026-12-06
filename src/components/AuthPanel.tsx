@@ -188,7 +188,7 @@ export function LandingAuth({ onSignedIn }: { onSignedIn: () => void }) {
       <div className="rounded-2xl border border-ink-700 bg-ink-900/85 backdrop-blur-sm p-4 sm:p-5 shadow-[0_18px_50px_-20px_rgba(0,0,0,0.9)]">
         <div className="mb-3.5">
           <span className="font-disp font-semibold text-[15.5px] tracking-[0.03em] text-ink-100">
-            auth<span className="text-blood">.spy</span>
+            federal<span className="text-blood">.lol</span>
           </span>
         </div>
 

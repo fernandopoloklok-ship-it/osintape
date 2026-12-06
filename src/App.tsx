@@ -5,7 +5,7 @@ import Console from "./components/console/Console";
 import { CaptureScreen } from "./components/console/Grabify";
 import { decodeGrab } from "./lib/engine";
 import type { GrabPayload } from "./lib/engine";
-import jesterUrl from "./assets/jester.png";
+import federalBadgeUrl from "./assets/federal-badge.svg";
 
 function readGrab(): GrabPayload | null {
   const m = window.location.hash.match(/^#(?:grab|v)=(.+)$/);
@@ -20,7 +20,7 @@ function Shell() {
 
   useEffect(() => {
     const link = document.querySelector<HTMLLinkElement>("link[rel='icon']");
-    if (link) link.href = jesterUrl;
+    if (link) link.href = federalBadgeUrl;
   }, []);
 
   useEffect(() => {
@@ -69,7 +69,7 @@ export default function App() {
 
   useEffect(() => {
     const link = document.querySelector<HTMLLinkElement>("link[rel='icon']");
-    if (link) link.href = jesterUrl;
+    if (link) link.href = federalBadgeUrl;
     const fn = () => setGrab(readGrab());
     window.addEventListener("hashchange", fn);
     return () => window.removeEventListener("hashchange", fn);
