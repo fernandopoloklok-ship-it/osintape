@@ -41,7 +41,7 @@ function useAuthFlow(opts: { onSignedIn?: () => void; dest: string }) {
 }
 
 /** Shown when Google sign-in isn't connected yet — pure info, zero inputs. */
-function GoogleSetupHint() {
+function GoogleSetupHint({ className }: { className?: string }) {
   const [copied, setCopied] = useState(false);
   const copy = () => {
     void navigator.clipboard?.writeText(GOOGLE_AUTHORIZED_ORIGINS.join("\n"));
@@ -49,7 +49,7 @@ function GoogleSetupHint() {
     window.setTimeout(() => setCopied(false), 1600);
   };
   return (
-    <div className="mt-2.5 rounded-lg border border-ink-700 bg-ink-900 p-3.5 text-[11.5px] text-ink-400 leading-relaxed anim-fade">
+    <div className={`mt-2.5 rounded-lg border border-ink-700 bg-ink-900 p-3.5 text-[11.5px] text-ink-400 leading-relaxed anim-fade ${className ?? ""}`}>
       <div className="text-ink-200 font-medium mb-1.5">Google sign-in — one-time connection (free, ~2 min)</div>
       <ol className="list-decimal ml-4 space-y-1">
         <li>
@@ -91,11 +91,11 @@ function GitHubBtn({ f, className }: { f: ReturnType<typeof useAuthFlow>; classN
   );
 }
 
-function AuthError({ f }: { f: ReturnType<typeof useAuthFlow> }) {
+function AuthError({ f, className }: { f: ReturnType<typeof useAuthFlow>; className?: string }) {
   const { cloud } = useStore();
   const msg = f.err || (cloud.state !== "on" ? cloud.error : null);
   if (!msg) return null;
-  return <div className="mt-2 text-[11.5px] text-danger anim-fade">{humanError(msg)}</div>;
+  return <div className={`mt-2 text-[11.5px] text-danger anim-fade ${className ?? ""}`}>{humanError(msg)}</div>;
 }
 
 /* --------------------------- signed-in row --------------------------- */
@@ -161,7 +161,12 @@ export function AuthCard() {
   );
 }
 
-/** Compact block for the landing page — signs in, then walks into the console. */
+/**
+ * Sign-in controls for the landing page — rendered as items of the hero
+ * button row, next to "Investigate". Same button system as the rest of
+ * the site: dark outline (`Btn kind="line"`), just taller. No card, no
+ * competing solid-blue block. Signs in, then walks into the console.
+ */
 export function LandingAuth({ onSignedIn }: { onSignedIn: () => void }) {
   const { cloud, signOut, toast } = useStore();
   const f = useAuthFlow({ onSignedIn, dest: "#console" });
@@ -169,7 +174,7 @@ export function LandingAuth({ onSignedIn }: { onSignedIn: () => void }) {
 
   if (signedIn && cloud.user) {
     return (
-      <div className="flex items-center gap-2.5 h-10 px-3.5 rounded-xl border border-ink-700 bg-ink-900/70 backdrop-blur-sm anim-fade max-w-[420px]">
+      <div className="flex items-center gap-2.5 h-11 px-3.5 rounded-lg border border-ink-600 bg-ink-850/60 backdrop-blur-sm anim-fade max-w-full">
         {cloud.user.avatar
           ? <img src={cloud.user.avatar} alt="" referrerPolicy="no-referrer" className="size-6 rounded-full border border-ink-600" />
           : <span className="text-ink-400"><ShieldCheck size={14} /></span>}
@@ -184,25 +189,14 @@ export function LandingAuth({ onSignedIn }: { onSignedIn: () => void }) {
   }
 
   return (
-    <div className="max-w-[460px]">
-      <div className="rounded-2xl border border-ink-700 bg-ink-900/85 backdrop-blur-sm p-4 sm:p-5 shadow-[0_18px_50px_-20px_rgba(0,0,0,0.9)]">
-        <div className="mb-3.5">
-          <span className="font-disp font-semibold text-[15.5px] tracking-[0.03em] text-ink-100">Seeing Eye</span>
-        </div>
-
-        <div className="flex flex-col sm:flex-row gap-2">
-          {GG_ON && <GoogleBtn f={f} className="flex-1 h-12 text-[13.5px]" />}
-          <button
-            onClick={f.doGitHub}
-            className="focusable w-full sm:flex-1 h-12 rounded-xl bg-blood text-ink-100 text-[14px] font-semibold tracking-tight inline-flex items-center justify-center gap-2.5 hover:brightness-110 active:scale-[0.99] transition cursor-pointer"
-          >
-            <GithubGlyph size={17} /> Connect GitHub
-          </button>
-        </div>
-
-        <AuthError f={f} />
-        {f.ggOpen && <GoogleSetupHint />}
+    <>
+      {GG_ON && <GoogleBtn f={f} className="h-11 px-5 text-[13.5px]" />}
+      <GitHubBtn f={f} className="h-11 px-5 text-[13.5px]" />
+      <AuthError f={f} className="basis-full text-center" />
+      {f.ggOpen && <GoogleSetupHint className="basis-full w-full max-w-[460px] text-left" />}
+      <div className="basis-full font-mono text-[10px] tracking-wide text-ink-500">
+        no account needed to investigate · sign-in syncs your history
       </div>
-    </div>
+    </>
   );
 }
