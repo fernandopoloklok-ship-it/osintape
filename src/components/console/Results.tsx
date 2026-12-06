@@ -22,8 +22,46 @@ function Stamp({ status }: { status: ModuleResult["status"] }) {
   );
 }
 
+/** A visual identity card, separate from compact lookup diagnostics. */
+function DiscordProfileCard({ r }: { r: ModuleResult }) {
+  const portrait = r.images?.find(img => /avatar|portrait/i.test(img.label));
+  const banner = r.images?.find(img => /banner/i.test(img.label));
+  const field = (key: string) => r.rows.find(row => row.k === key)?.v;
+  const username = field("username") || "Discord profile";
+  const displayName = field("display name");
+  const technical = r.rows.filter(row => /^(public flags|accent color|banner|avatar hash|guild id)$/i.test(row.k));
+  const facts = r.rows.filter(row => !["username", "display name"].includes(row.k) && !technical.includes(row));
+  return <Panel pad={false} className="md:col-span-2 overflow-hidden anim-card">
+    <header className="flex items-center gap-3 px-5 py-3 border-b border-ink-750">
+      <h3 className="font-disp font-semibold text-sm flex-1">Discord profile</h3><Stamp status={r.status} />
+    </header>
+    <div className="relative bg-ink-850 border-b border-ink-750">
+      {banner && safeExternalUrl(banner.url) ? <a href={safeExternalUrl(banner.url)} target="_blank" rel="noreferrer" className="focusable block" title="Open full banner"><img src={safeExternalUrl(banner.url)} alt="Discord profile banner" className="w-full h-40 sm:h-52 object-cover" loading="lazy" onError={e => { e.currentTarget.style.display = "none"; }} /></a> : <div className="h-28 sm:h-36 bg-gradient-to-r from-ink-850 via-ink-900 to-ink-850 flex items-start justify-end p-4"><span className="text-xs text-ink-400">Banner not returned by source</span></div>}
+    </div>
+    <div className="px-4 sm:px-6 pb-5">
+      <div className="relative -mt-12 flex flex-col sm:flex-row sm:items-end gap-3 sm:gap-5">
+        <div className="shrink-0 rounded-2xl border-4 border-ink-900 bg-ink-900 overflow-hidden size-28 sm:size-36">
+          {portrait && safeExternalUrl(portrait.url) ? <a href={safeExternalUrl(portrait.url)} target="_blank" rel="noreferrer" className="focusable block size-full" title="Open full profile picture"><img src={safeExternalUrl(portrait.url)} alt="Discord profile picture" className="size-full object-cover" loading="lazy" onError={e => { e.currentTarget.src = seeingEyeLogoUrl; e.currentTarget.onerror = null; }} /></a> : <img src={seeingEyeLogoUrl} alt="Profile picture unavailable" className="size-full" />}
+        </div>
+        <div className="min-w-0 pb-1">
+          <h4 className="font-disp text-xl sm:text-2xl font-semibold text-ink-100 break-words">{displayName || username}</h4>
+          <p className="text-sm text-ink-300 mt-1 break-all">@{username}</p>
+          <p className="text-[11px] text-ink-400 mt-2">Public profile · Source: {r.source}</p>
+        </div>
+      </div>
+      <dl className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-4 mt-6">
+        {facts.map((row, i) => <div key={i} className="border-t border-ink-750 pt-3 min-w-0"><dt className="text-xs text-ink-400 capitalize">{row.k}</dt><dd className="mt-1 text-sm text-ink-100 break-words">{row.v}</dd></div>)}
+      </dl>
+      {r.note && <p className="text-xs text-ink-400 mt-4">{r.note}</p>}
+      <div className="mt-5 flex flex-wrap gap-2">{r.links?.filter(l => safeExternalUrl(l.url)).map((l, i) => <a key={i} href={safeExternalUrl(l.url)} target="_blank" rel="noreferrer" className="focusable inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-ink-600 text-xs text-ink-200 hover:bg-ink-800">{l.label}<ExternalLink size={12} /></a>)}</div>
+      {!!technical.length && <details className="mt-4 border-t border-ink-750 pt-3"><summary className="focusable text-xs text-ink-400 cursor-pointer">Technical identifiers · {technical.length} fields</summary><div className="mt-2">{technical.map((row, i) => <KV key={i} k={row.k} v={row.v} mono />)}</div></details>}
+    </div>
+  </Panel>;
+}
+
 /* ---------- dossier card ---------- */
 export function ModuleCard({ r, index = 0 }: { r: ModuleResult; index?: number }) {
+  if (r.title === "Discord profile") return <DiscordProfileCard r={r} />;
   const technical = /^(unix ms|worker \/ process|increment|public flags|accent color|banner|avatar hash|guild id)$/i;
   const primary = r.rows.filter(row => !technical.test(row.k));
   const summary = primary.slice(0, 4);

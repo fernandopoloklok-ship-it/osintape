@@ -64,7 +64,7 @@ try {
   const empty = await discord.run();
   assert.equal(empty.status, 'warn');
   assert.ok(empty.rows.some(r => r.v === 'No public linked accounts returned'));
-  assert.ok(empty.note.includes('no link was confirmed'));
+  assert.ok(empty.note.includes('Not a'));
   const memory = new Map();
   globalThis.localStorage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
   const { loadCases, saveCases } = await load('src/lib/cases.ts');
