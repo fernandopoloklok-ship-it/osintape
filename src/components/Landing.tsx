@@ -9,17 +9,16 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
   return (
     <div className="relative h-full overflow-hidden grain">
       {/* animated ink field */}
-      <LiquidBackground dim={0.55} motion={true} />
+      <LiquidBackground dim={0.9} motion={true} />
       {/* navy scrim for legibility */}
       <div className="pointer-events-none fixed inset-0 z-[1]" style={{ background: "radial-gradient(130% 105% at 50% 40%, rgba(6,10,20,0.55) 0%, rgba(5,8,15,0.7) 55%, rgba(4,6,13,0.85) 100%)" }} />
       {/* blue glow behind the eye */}
       <div className="pointer-events-none fixed inset-0 z-[1]" style={{ background: "radial-gradient(42% 44% at 50% 46%, rgba(46,95,208,0.18) 0%, transparent 70%)" }} />
 
       <div className="relative z-10 h-full flex flex-col">
-        {/* chrome: logo + wordmark only */}
-        <header className="flex items-center justify-between px-6 sm:px-10 h-14 anim-fade" style={{ animationDelay: "0.12s" }}>
+        {/* chrome: wordmark only */}
+        <header className="flex items-center px-6 sm:px-10 h-14 anim-fade" style={{ animationDelay: "0.12s" }}>
           <Wordmark />
-          <img src={seeingEyeLogoUrl} alt="Seeing Eye mark" className="size-9 opacity-90" draggable={false} />
         </header>
 
         {/* the eye */}
