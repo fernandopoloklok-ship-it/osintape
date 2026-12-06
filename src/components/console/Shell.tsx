@@ -155,6 +155,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.16", date: "2026-12-06", items: ["Colors rebranded — federal navy, blue and gold across the whole console", "Landing background replaced with an FBI on-scene backdrop; the reaper figure removed from the ink field"] },
   { v: "v2.15", date: "2026-12-06", items: ["Rebrand — the site is now FIS (Federal Info Station), with a custom logo and landing background"] },
   { v: "v2.14", date: "2026-12-06", items: ["Rebrand — the site is now FIS, with a custom landing background"] },
   { v: "v2.13", date: "2026-12-06", items: ["Grabify simplified — gate, one destination field, one button: create a link, share it, captures land in results", "Grabify gate now states authorized law enforcement tool only, unlocked by government-ID confirmation"] },

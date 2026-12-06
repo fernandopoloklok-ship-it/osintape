@@ -1,23 +1,19 @@
 import { ArrowRight } from "lucide-react";
-import LiquidBackground from "./LiquidBackground";
 import { Wordmark, fisLogoUrl, fisBackgroundUrl } from "./ui";
-import { useStore } from "../lib/store";
 import { LandingAuth } from "./AuthPanel";
 
 export default function Landing({ onEnter }: { onEnter: () => void }) {
-  const { motion } = useStore();
 
   return (
     <div className="relative h-full overflow-hidden grain">
-      <LiquidBackground dim={1} motion={motion} />
-      {/* the background image, full-bleed */}
+      {/* the FBI on-scene background, full-bleed */}
       <div className="pointer-events-none fixed inset-0 z-[1]">
-        <img src={fisBackgroundUrl} alt="" draggable={false} className="w-full h-full object-cover" />
+        <img src={fisBackgroundUrl} alt="" draggable={false} className="fbi-scene w-full h-full object-cover" />
       </div>
-      {/* legibility scrim — keeps text readable over any background */}
-      <div className="pointer-events-none fixed inset-0 z-[1]" style={{ background: "linear-gradient(90deg, rgba(5,5,6,0.72) 0%, rgba(5,5,6,0.42) 46%, rgba(5,5,6,0.28) 100%)" }} />
+      {/* legibility scrim — keeps text readable over the scene */}
+      <div className="pointer-events-none fixed inset-0 z-[1]" style={{ background: "linear-gradient(90deg, rgba(4,6,12,0.78) 0%, rgba(4,6,12,0.48) 46%, rgba(4,6,12,0.3) 100%)" }} />
       {/* soft vignette */}
-      <div className="pointer-events-none fixed inset-0 z-[1]" style={{ background: "radial-gradient(130% 105% at 42% 42%, transparent 52%, rgba(0,0,0,0.5) 100%)" }} />
+      <div className="pointer-events-none fixed inset-0 z-[1]" style={{ background: "radial-gradient(130% 105% at 42% 42%, transparent 52%, rgba(0,0,0,0.55) 100%)" }} />
 
       <div className="relative z-10 h-full flex flex-col">
         {/* chrome: wordmark only */}

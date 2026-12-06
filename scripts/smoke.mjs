@@ -84,8 +84,7 @@ has("Investigate") ? ok("Investigate CTA present") : fail("Investigate CTA missi
 has("Connect GitHub") ? ok("landing github connect present") : fail("landing github connect missing");
 has("Continue with Google") ? fail("google button should be parked until a client id ships") : ok("google button parked (github-only)");
 if (has("passive intelligence")) fail("kicker still present"); else ok("kicker removed");
-const rf = document.querySelector(".reaper-fallback");
-rf && (rf.getAttribute("src")||"").startsWith("data:image") ? ok("soul-reaper texture wired (fallback path)") : fail("reaper fallback img missing");
+document.querySelector(".fbi-scene") ? ok("fbi on-scene background wired") : fail("fbi scene background missing");
 document.querySelector(".rounded-2xl.border ul") ? fail("rules frame still present") : ok("rules frame removed");
 has("Federal Info Station") ? ok("federal info station tagline") : fail("federal info station tagline missing");
 if (has("rules of engagement") || has("malicious")) fail("rules still present"); else ok("rules removed");

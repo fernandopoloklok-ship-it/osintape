@@ -5,7 +5,7 @@ import { cn } from "../utils/cn";
 import { seedRand } from "../lib/engine";
 import federalBadgeUrl from "../assets/federal-badge.svg";
 import fisLogoUrl from "../assets/fis-logo.png";
-import fisBackgroundUrl from "../assets/fis-background.png";
+import fisBackgroundUrl from "../assets/fbi-scene.png";
 
 export { federalBadgeUrl, fisLogoUrl, fisBackgroundUrl };
 
