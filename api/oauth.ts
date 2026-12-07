@@ -26,7 +26,7 @@ export default async function handler(req: any, res: any) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Vary", "Origin");
   const allowedOrigins = (process.env.OAUTH_ALLOWED_ORIGINS ||
-    "https://fernandopoloklok-ship-it.github.io,https://proxy-rape.vercel.app")
+    "https://fernandopoloklok-ship-it.github.io,https://authspy.vercel.app")
     .split(",").map((origin) => origin.trim()).filter(Boolean);
   const origin = req.headers?.origin;
   if (typeof origin !== "string" || !allowedOrigins.includes(origin)) {
