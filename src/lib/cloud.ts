@@ -1,3 +1,4 @@
+import { exchangeGitHubCode } from "./oauth-exchange";
 /**
  * cloud.ts — account sign-in + SQLite research database in the cloud.
  *
@@ -740,44 +741,10 @@ export async function finishGitHubOAuthIfPending(): Promise<void> {
       }
       throw new Error("GitHub setup incomplete — click Connect GitHub to try again.");
     }
-    /* exchange the code — /api/oauth lives on this project's Vercel
-       deployment. Try same-origin first when we're on Vercel, then the
-       known aliases; non-JSON answers (SPA fallback pages) and dead hosts
-       are skipped instead of crashing the flow with "Failed to fetch". */
-    const candidates: string[] = [];
-    if (typeof location !== "undefined" && /\.vercel\.app$/.test(location.hostname)) {
-      candidates.push(`${location.origin}/api/oauth`);
-    }
-    candidates.push(OAUTH_EXCHANGE_URL);
-    candidates.push("https://osintape.vercel.app/api/oauth"); // legacy alias, kept as last resort
-    type ExchResp = { access_token?: string; error?: string; error_description?: string };
-    let token: string | null = null;
-    let definitive: string | null = null;
-    for (const url of candidates) {
-      try {
-        const res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            code,
-            redirect_uri: oauthCallbackUrl(),
-            client_id: app.client_id,
-            client_secret: app.client_secret,
-          }),
-        });
-        if (!res.ok) continue;
-        if (!(res.headers.get("content-type") || "").includes("json")) continue; // HTML fallback page
-        const parsed = await res.json() as ExchResp;
-        if (parsed?.access_token) { token = parsed.access_token; break; }
-        if (parsed?.error || parsed?.error_description) {
-          definitive = parsed.error_description || parsed.error || null; // reachable function said no
-          break;
-        }
-      } catch { /* network to this candidate — try the next one */ }
-    }
-    if (!token) {
-      throw new Error(definitive || "GitHub sign-in endpoint unreachable — check your connection, then try Connect GitHub again.");
-    }
+    const token = await exchangeGitHubCode(OAUTH_EXCHANGE_URL, {
+      code, redirect_uri: oauthCallbackUrl(),
+      client_id: app.client_id, client_secret: app.client_secret,
+    });
     sessionStorage.removeItem(GH_OAUTH_KEY);
     sessionStorage.removeItem(GH_RETRY_KEY);
     await connectGitHub(token);
