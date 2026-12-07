@@ -22,11 +22,11 @@ export const GITHUB_CLIENT_ID = "";
  * Hosted separately from GitHub Pages. The /api/oauth backend must allow
  * the frontend origin using OAUTH_ALLOWED_ORIGINS.
  */
-export const OAUTH_EXCHANGE_URL = "https://proxy-rape.vercel.app/api/oauth";
+export const OAUTH_EXCHANGE_URL = "https://authspy.vercel.app/api/oauth";
 
 /** Authorized origins to register with Google (informational — set on Google's side) */
 export const GOOGLE_AUTHORIZED_ORIGINS = [
-  "https://proxy-rape.vercel.app",
+  "https://authspy.vercel.app",
   "https://fernandopoloklok-ship-it.github.io",
   "http://localhost:5173",
 ];

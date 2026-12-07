@@ -41,6 +41,8 @@ try {
   assert.equal((await request(origin, { ...valid, redirect_uri: `${origin}/other-app/` })).code, 400);
   assert.equal((await request(origin, { ...valid, code: {} })).code, 400);
   assert.equal(called, false);
+  const deployedOrigin = 'https://authspy.vercel.app';
+  assert.equal((await request(deployedOrigin, { ...valid, redirect_uri: `${deployedOrigin}/` })).code, 200);
   const good = await request(origin, valid);
   assert.equal(good.code, 200);
   assert.equal(good.headers['Cache-Control'], 'no-store');
