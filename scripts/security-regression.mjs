@@ -10,6 +10,20 @@ async function load(path) {
 }
 const originalFetch = globalThis.fetch;
 try {
+  const { exchangeGitHubCode } = await load('src/lib/oauth-exchange.ts');
+  const payload = { code: 'code', redirect_uri: 'https://example.org/', client_id: 'id', client_secret: 'secret' };
+  let exchanges = 0;
+  globalThis.fetch = async (_url, options) => {
+    exchanges++;
+    assert.equal(options.redirect, 'error');
+    return { ok: false, status: 403, headers: { get: () => 'application/json' }, json: async () => ({ error: 'origin not allowed' }) };
+  };
+  await assert.rejects(exchangeGitHubCode('https://example.org/api/oauth', payload), /origin/);
+  assert.equal(exchanges, 1);
+  globalThis.fetch = async () => { throw new Error('network'); };
+  await assert.rejects(exchangeGitHubCode('https://example.org/api/oauth', payload), /CORS/);
+  globalThis.fetch = async () => ({ ok: true, headers: { get: () => 'application/json' }, json: async () => ({ access_token: 'test-token' }) });
+  assert.equal(await exchangeGitHubCode('https://example.org/api/oauth', payload), 'test-token');
   const { safeExternalUrl } = await load('src/lib/safe-url.ts');
   for (const bad of ['javascript:alert(1)', 'data:text/html,test', '//evil.example', 'https://user:pass@example.org', null]) assert.equal(safeExternalUrl(bad), undefined);
   assert.equal(safeExternalUrl('https://example.org/profile'), 'https://example.org/profile');

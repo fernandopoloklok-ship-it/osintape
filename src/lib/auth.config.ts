@@ -19,8 +19,8 @@ export const GITHUB_CLIENT_ID = "";
 
 /**
  * Where browser OAuth codes are exchanged for tokens.
- * Hosted by the Vercel serverless function in /api/oauth (CORS open on
- * purpose so the GitHub Pages build can use it too).
+ * Hosted separately from GitHub Pages. The /api/oauth backend must allow
+ * the frontend origin using OAUTH_ALLOWED_ORIGINS.
  */
 export const OAUTH_EXCHANGE_URL = "https://proxy-rape.vercel.app/api/oauth";
 
