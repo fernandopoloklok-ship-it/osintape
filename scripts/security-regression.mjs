@@ -139,6 +139,25 @@ try {
   assert.equal((await passive[0].run()).status, 'warn');
   globalThis.fetch = async () => ({ ok: false, status: 429 });
   await assert.rejects(passive[0].run(), /429/);
+  let attempts = 0;
+  globalThis.fetch = async url => {
+    if (String(url).startsWith('https://dcdn.dstn.to/')) {
+      attempts++;
+      if (attempts === 1) return { ok: false, status: 503 };
+      return { ok: true, json: async () => ({ user: { id: '1182354088252411907', username: 'sample' }, connected_accounts: [spotify] }) };
+    }
+    throw new Error('offline');
+  };
+  const recoveredProfile = await planModules('1182354088252411907', 'discord', DEFAULT_OPTS, ['connected accounts'])[0].run();
+  assert.equal(recoveredProfile.status, 'ok');
+  assert.equal(attempts, 2);
+  attempts = 0;
+  globalThis.fetch = async url => {
+    if (String(url).startsWith('https://dcdn.dstn.to/')) { attempts++; return { ok: false, status: 429 }; }
+    throw new Error('offline');
+  };
+  await planModules('1182354088252411907', 'discord', DEFAULT_OPTS, ['connected accounts'])[0].run();
+  assert.equal(attempts, 1, 'rate limits must not be retried');
   const memory = new Map();
   globalThis.localStorage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
   const { loadCases, saveCases } = await load('src/lib/cases.ts');

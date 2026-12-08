@@ -1660,12 +1660,27 @@ function extendedDiscordProfile(id: string): Promise<any> {
   const existing = discordProfileReads.get(id);
   if (existing) return existing;
   const task = (async () => {
-    const res = await fetch(`https://dcdn.dstn.to/profile/${id}`, { cache: "no-store", signal: AbortSignal.timeout(8000) });
-    if (!res.ok) throw new Error(`Dustin profile API HTTP ${res.status}`);
-    const value = await res.json();
-    if (!value || typeof value !== "object" || Array.isArray(value) || value.error || value.message ||
-        (value.user?.id && String(value.user.id) !== id) || (!value.user && !Array.isArray(value.connected_accounts))) throw new Error("Invalid extended profile response");
-    return value;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let res: Response;
+      try {
+        res = await fetch(`https://dcdn.dstn.to/profile/${id}`, { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(10000) });
+      } catch (error) {
+        if (attempt === 1) throw error;
+        await new Promise(resolve => setTimeout(resolve, 750));
+        continue;
+      }
+      // Respect rate limits and permanent denials; retry only transient failures.
+      if (res.status >= 500 && attempt === 0) {
+        await new Promise(resolve => setTimeout(resolve, 750));
+        continue;
+      }
+      if (!res.ok) throw new Error(`Dustin profile API HTTP ${res.status}`);
+      const value = await res.json();
+      if (!value || typeof value !== "object" || Array.isArray(value) || value.error || value.message ||
+          (value.user?.id && String(value.user.id) !== id) || (!value.user && !Array.isArray(value.connected_accounts))) throw new Error("Invalid extended profile response");
+      return value;
+    }
+    throw new Error("Extended profile unavailable");
   })();
   discordProfileReads.set(id, task);
   void task.finally(() => discordProfileReads.delete(id)).catch(() => {});
@@ -1731,6 +1746,7 @@ function discordProfileMod(rawId: string): Mod {
       return {
         id: uid(), title: "Discord profile", source: ext ? "Dustin profile API + available base profile" : "JAPI profile", status: "ok", conf: 97,
         rows, images, links,
+        note: ext ? undefined : "Basic profile only: extended-profile service unavailable. Connections, bio, banner and badges may be missing; re-run to retry.",
         tags: d.bot ? ["application"] : ["live profile"],
       };
     } catch {
