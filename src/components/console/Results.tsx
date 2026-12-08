@@ -73,7 +73,7 @@ function ConnectedAccountsCard({ r }: { r: ModuleResult }) {
         <div className="min-w-0 flex-1"><p className="text-[11px] text-ink-400">{account.platform}</p><p className="text-sm text-ink-100 break-words mt-0.5">{account.name}</p></div>
         {safeExternalUrl(account.url) && <a href={safeExternalUrl(account.url)} target="_blank" rel="noreferrer" className="focusable shrink-0 inline-flex items-center gap-1.5 text-xs text-ink-200 border border-ink-600 rounded-lg px-3 py-2 hover:bg-ink-800">Profile<ExternalLink size={12} /></a>}
       </div>)}
-      {!accounts.length && <p className="py-4 text-xs text-ink-400">{r.status === "err" ? "Unable to look up connected accounts." : "No public accounts returned by the available sources."}</p>}
+      {!accounts.length && <p className="py-4 text-xs text-ink-400">{r.status === "err" || r.list?.some(item => item.a === "Dustin profile API" && item.b?.includes("Unavailable")) ? "Linked-account service unavailable. Re-run to retry." : "No public accounts returned by the available sources."}</p>}
     </div>
   </Panel>;
 }
