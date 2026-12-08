@@ -50,7 +50,7 @@ try {
   const consoleSource = await readFile('src/components/console/Console.tsx', 'utf8');
   assert.ok(!consoleSource.includes('proxy_gate_bypass'));
   assert.ok(!consoleSource.includes('seeing-bypass'));
-  const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels } = await load('src/lib/engine.ts');
+  const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels, isPublicLookupIPv4 } = await load('src/lib/engine.ts');
   const mods = planModules('sample', 'username', DEFAULT_OPTS, ['codeberg', 'stackoverflow']);
   assert.equal(mods.length, 2);
   globalThis.fetch = async (url) => ({ ok: true, json: async () => url.includes('codeberg') ? { login: 'sample', full_name: 'Sample' } : { items: [{ display_name: 'sample', user_id: 1, reputation: 12 }, { display_name: 'other', user_id: 2 }] } });
@@ -119,6 +119,26 @@ try {
   const unavailable = await planModules('1182354088252411907', 'discord', DEFAULT_OPTS, ['connected accounts'])[0].run();
   assert.equal(unavailable.status, 'warn');
   assert.ok(unavailable.list.some(item => item.a === 'Dustin profile API' && item.b.includes('Unavailable')));
+  for (const ip of ['127.0.0.1', '10.0.0.1', '169.254.169.254', '100.64.0.1', '192.0.2.1', '203.0.113.1', '999.1.1.1', '::1']) assert.equal(isPublicLookupIPv4(ip), false);
+  assert.equal(isPublicLookupIPv4('8.8.8.8'), true);
+  let passiveCalls = 0;
+  globalThis.fetch = async url => {
+    passiveCalls++;
+    return { ok: true, json: async () => String(url).includes('internetdb') ? { ip: '8.8.8.8', ports: [53, -1, 99999], hostnames: ['dns.google'], cpes: [], tags: [], vulns: ['CVE-2024-1234', 'not-a-cve'] } : { status: 'ok', data: { prefix: '8.8.8.0/24', asns: ['15169'] } } };
+  };
+  const passive = planModules('8.8.8.8', 'ip', DEFAULT_OPTS, ['observed services', 'routing ownership']);
+  assert.equal(passive.length, 2);
+  const services = await passive[0].run();
+  assert.equal(services.rows[0].v, '53');
+  assert.equal(services.list.length, 1);
+  assert.equal((await passive[1].run()).rows[2].v, 'AS15169');
+  const calls = passiveCalls;
+  for (const mod of planModules('127.0.0.1', 'ip', DEFAULT_OPTS, ['observed services', 'routing ownership'])) assert.equal((await mod.run()).status, 'warn');
+  assert.equal(passiveCalls, calls);
+  globalThis.fetch = async () => ({ ok: false, status: 404 });
+  assert.equal((await passive[0].run()).status, 'warn');
+  globalThis.fetch = async () => ({ ok: false, status: 429 });
+  await assert.rejects(passive[0].run(), /429/);
   const memory = new Map();
   globalThis.localStorage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
   const { loadCases, saveCases } = await load('src/lib/cases.ts');

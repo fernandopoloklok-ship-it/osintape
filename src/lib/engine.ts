@@ -1976,6 +1976,51 @@ function stackoverflowMod(q: string): Mod {
   };
 }
 
+/** Conservative public IPv4 guard for additional passive infrastructure sources. */
+export function isPublicLookupIPv4(ip: string): boolean {
+  if (!RE_IPV4.test(ip)) return false;
+  const n = ip.split(".").map(Number);
+  if (n.some(v => v > 255)) return false;
+  const [a, b] = n;
+  return !(a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) || (a === 192 && (b === 0 || b === 168)) ||
+    (a === 198 && (b === 18 || b === 19 || (b === 51 && n[2] === 100))) ||
+    (a === 203 && b === 0 && n[2] === 113));
+}
+function passiveInfrastructureMod(ip: string, provider: "internetdb" | "ripe"): Mod {
+  return async () => {
+    const title = provider === "internetdb" ? "Observed services" : "Routing ownership";
+    const source = provider === "internetdb" ? "Shodan InternetDB" : "RIPEstat RIS";
+    if (!isPublicLookupIPv4(ip)) return { id: uid(), title, source: "offline", status: "warn", rows: [{ k: "Lookup skipped", v: "This source currently supports public IPv4 only" }] };
+    const endpoint = provider === "internetdb" ? `https://internetdb.shodan.io/${encodeURIComponent(ip)}` : `https://stat.ripe.net/data/network-info/data.json?resource=${encodeURIComponent(ip)}`;
+    const res = await fetch(endpoint, { signal: AbortSignal.timeout(8000), credentials: "omit", redirect: "error" });
+    if (res.status === 404) return { id: uid(), title, source, status: "warn", rows: [{ k: "Result", v: "No record returned" }], note: "Missing records do not prove the host has no exposed services or routing." };
+    if (!res.ok) throw new Error(`${source} HTTP ${res.status}`);
+    const j = await res.json();
+    if (provider === "ripe") {
+      if (j.status !== "ok" || !j.data || !Array.isArray(j.data.asns)) throw new Error("Invalid RIPEstat response");
+      const asns = j.data.asns.filter((v: unknown) => /^\d+$/.test(String(v))).map(String);
+      return { id: uid(), title, source, status: j.data.prefix ? "ok" : "warn", rows: [
+        { k: "IP address", v: ip }, { k: "Routed prefix", v: String(j.data.prefix || "Not announced / not returned") },
+        { k: "Announcing ASNs", v: asns.map((v: string) => `AS${v}`).join(", ") || "Not returned" },
+      ], links: [{ label: "RIPEstat report", url: `https://stat.ripe.net/${ip}` }], note: "Routing evidence from periodic RIS data dumps; ASN ownership does not identify a person or their exact location." };
+    }
+    if (j.ip !== ip || !Array.isArray(j.ports) || !Array.isArray(j.hostnames) || !Array.isArray(j.vulns)) throw new Error("Invalid InternetDB response");
+    const strings = (values: unknown) => Array.isArray(values) ? values.filter((v): v is string => typeof v === "string").slice(0, 100) : [];
+    const ports = j.ports.filter((v: unknown) => Number.isInteger(v) && Number(v) > 0 && Number(v) <= 65535);
+    const cves = strings(j.vulns).filter(v => /^CVE-\d{4}-\d+$/i.test(v));
+    return { id: uid(), title, source, status: "ok", rows: [
+      { k: "Observed ports", v: ports.join(", ") || "None in snapshot" },
+      { k: "Hostnames", v: strings(j.hostnames).join(", ") || "None in snapshot" },
+      { k: "Software fingerprints", v: strings(j.cpes).join(", ") || "Not returned" },
+      { k: "Tags", v: strings(j.tags).join(", ") || "None in snapshot" },
+    ], list: cves.map(v => ({ a: v, b: "Provider-reported; requires verification" })),
+    links: [{ label: "Shodan host record", url: `https://www.shodan.io/host/${ip}` }],
+    note: "Passive provider snapshot, updated weekly—not a live scan. CVEs may be unverified or stale. An IP address is not proof of personal identity." };
+  };
+}
+
 export function planModules(q: string, type: Exclude<SelType, "auto">, opts: EngineOpts, only?: string[]): Array<{ name: string; run: Mod }> {
   const mods: Array<{ name: string; run: Mod }> = [];
   const live = (name: string, fn: Mod) => { if (opts.live) mods.push({ name, run: fn }); };
@@ -2018,6 +2063,8 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       break;
     case "ip":
       live("geo / asn", ipGeoMod(q));
+      live("observed services", passiveInfrastructureMod(q, "internetdb"));
+      live("routing ownership", passiveInfrastructureMod(q, "ripe"));
       live("reverse dns", ipPtrMod(q));
       live("reverse ip", revIpMod(q));
       pivot("reputation", () => repPivotMod(q, "ip"));
