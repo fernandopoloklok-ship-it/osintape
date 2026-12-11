@@ -205,6 +205,27 @@ try {
     assert.equal(badMod.code, 400);
     assert.ok(badMod.body.error.includes('email'), 'the unknown-module error lists the enabled modules');
 
+    // An upstream 400 relayed with no help is the "invalid username query"
+    // the operator saw. The relay must quote Kryptonite and say what the
+    // module accepts, so the message names the fix.
+    const savedFetch = globalThis.fetch;
+    globalThis.fetch = async () => ({ ok: false, status: 400, json: async () => ({ error: 'invalid query' }) });
+    const relayed400 = await call({ module: 'username', q: 'abcdef' });
+    assert.equal(relayed400.code, 400);
+    assert.ok(/handle of 2-64|letter/i.test(relayed400.body.error),
+      'an upstream 400 explains the accepted shape instead of being relayed bare');
+    assert.ok(!/^invalid query$/.test(relayed400.body.error), 'the bare upstream string is not the whole message');
+
+    // Our own give-up must not be attributed to Kryptonite: a 504 with no
+    // upstream body means this proxy hit its own attempt cap after retrying.
+    globalThis.fetch = async () => ({ ok: false, status: 504, json: async () => ({}) });
+    const gaveUp = await call({ module: 'username', q: 'abcdef' });
+    assert.equal(gaveUp.code, 504);
+    assert.ok(/did not finish in time/i.test(gaveUp.body.error ?? ''), 'a proxy give-up says so');
+    assert.ok(/145s/.test(gaveUp.body.error_description ?? ''),
+      'the timeout names the deadline actually enforced');
+    globalThis.fetch = savedFetch;
+
     // Happy path: key is a header, never a query param; response is scrubbed.
     let seenUrl = '', seenHeaders = {};
     globalThis.fetch = async (url, init) => {

@@ -23,7 +23,7 @@ const LEGACY = "https://authspy.vercel.app";
 const PUBLISHED = "https://fernandopoloklok-ship-it.github.io/osintape/";
 const BROWSER_ORIGIN = "https://fernandopoloklok-ship-it.github.io";
 /** Bumped whenever this file changes, so the live page proves which build it is. */
-const BUILD = "diag-8";
+const BUILD = "diag-9";
 
 interface ProbeResult {
   status?: number;
@@ -168,6 +168,7 @@ export default async function handler(req: any, res: any) {
 
   const payload = {
     ok: true,
+    build: BUILD,
     verdict,
     published: { url: PUBLISHED, note: publishedNote, hosts: publishedHosts, endpoints: publishedEndpoints, oauthEndpoints: oauthEndpoint },
     self: { preflight: selfPreflight, exchange: selfExchange },
@@ -228,7 +229,7 @@ export default async function handler(req: any, res: any) {
 </style>
 </head><body><main>
 <h1>API status</h1>
-<p class="lede">Server-side checks run from this deployment. The live test below runs from <em>your</em> browser — that is the one that matches what the app experiences.</p>
+<p class="lede">Build <code>${BUILD}</code>. Server-side checks run from this deployment. The live test below runs from <em>your</em> browser — that is the one that matches what the app experiences.</p>
 
 <h2>Server checks</h2>
 <table>${rows}</table>

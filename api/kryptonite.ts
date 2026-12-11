@@ -106,6 +106,22 @@ function queryProblem(module: string, raw: string): string | null {
 }
 
 /**
+ * What each module accepts, in the operator's words. Used when Kryptonite
+ * itself rejects a query we considered well-formed: their index is narrower
+ * than the shape, and a relayed bare rejection is useless.
+ */
+const HANDLE_SHAPE: Record<string, string> = {
+  email: "a complete Latin-script email address (name@domain.tld)",
+  username: "a handle of 2-64 letters, numbers, dot, underscore or hyphen",
+  social: "a single handle — not a display name and not a URL",
+  discord: "a 15-25 digit snowflake, or a plain handle",
+  telegram: "a Telegram username of 5-32 letters, numbers or underscore",
+  name: "a person's full name, 2-100 characters",
+  footprint: "either an email address or a handle",
+  ip: "a public IPv4 address written as four dotted numbers",
+};
+
+/**
  * Fold several successful upstream answers into one envelope.
  *
  * A fan-out (e.g. `social` -> username + discord + telegram) returns one
@@ -223,7 +239,10 @@ export default async function handler(req: any, res: any) {
   // lookup failed" for every module except telegram. Vercel allows 300s on
   // this plan; stay well under that but far above the upstream's own pace.
   const SLOW = new Set(["email", "username", "name", "footprint", "discord", "social"]);
-  const budget = SLOW.has(module) ? 55000 : 15000;
+  // The number reported to the operator must be the number actually enforced.
+  // These used to disagree (55s quoted, 40s enforced), so a timeout message
+  // named a deadline the code never used.
+  const budget = SLOW.has(module) ? 145000 : 40000;
 
   // Dedupe: `social` maps to username + discord + telegram, but a non-numeric
   // discord handle also resolves to /username. Without this, one query would
@@ -234,7 +253,7 @@ export default async function handler(req: any, res: any) {
   // timed out, and the documented remedy is to retry. Surfacing it on the
   // first attempt made a transient upstream hiccup look like a broken module,
   // so retry within a deadline the caller can still wait for.
-  const deadline = Date.now() + (SLOW.has(module) ? 145000 : 40000);
+  const deadline = Date.now() + budget;
   const attemptCap = SLOW.has(module) ? 42000 : 12000;
 
   const oneAttempt = async (u: string, cap: number) => {
@@ -290,6 +309,33 @@ export default async function handler(req: any, res: any) {
           error_description:
             "Kryptonite answered 503: its own search timed out or is temporarily unavailable. " +
             "The key is fine. Retry, or use a narrower selector.",
+        });
+        return;
+      }
+      if (first.status === 504) {
+        // A 504 with no upstream body is *this proxy* giving up on its own
+        // attempt cap; the licence and key are untouched. Blaming upstream
+        // here sent the operator looking for a problem that was not there.
+        const cut = first.raw && typeof first.raw.error === "string"
+          ? first.raw.error.slice(0, 200)
+          : `the ${module} lookup did not answer within ${Math.round(budget / 1000)}s, across up to 3 attempts.`;
+        res.status(504).json({
+          error: "Kryptonite lookup did not finish in time",
+          error_description: `${cut} The key is valid and the daily quota was likely still charged — retry, or use a narrower selector.`,
+        });
+        return;
+      }
+      if (first.status === 400) {
+        // The likeliest source of a bare "invalid <module> query" in the UI:
+        // Kryptonite's own 400 relayed through as-is. Quote it, then say what
+        // the module actually accepts, so the operator knows what to change.
+        const upstreamSaid = first.raw && typeof first.raw.error === "string" ? first.raw.error.slice(0, 200) : "";
+        const shape = HANDLE_SHAPE[module];
+        res.status(400).json({
+          error: `Kryptonite rejected that ${module} query${upstreamSaid ? ` ("${upstreamSaid}")` : ""}`
+            + (shape ? ` — it accepts ${shape}` : "") + ".",
+          error_description: shape ? `${module} accepts ${shape}. Check the target and try again.` : undefined,
+          field: module,
         });
         return;
       }
