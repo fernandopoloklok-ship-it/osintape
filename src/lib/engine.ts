@@ -798,7 +798,7 @@ function breachXonModule(email: string): Mod {
   return async () => fromBreach(await xonEmailCheck(email));
 }
 
-function kryptoniteModule(module: "email" | "footprint" | "username" | "social" | "discord", q: string): Mod {
+function kryptoniteModule(module: "email" | "footprint" | "username" | "social" | "discord" | "ip", q: string): Mod {
   return async () => fromBreach((await kryptoniteLookup(loadKryptoniteProxy(), module, q)).result);
 }
 
@@ -2131,6 +2131,12 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       live("routing ownership", passiveInfrastructureMod(q, "ripe"));
       live("reverse dns", ipPtrMod(q));
       live("reverse ip", revIpMod(q));
+      if (opts.kryptonite !== false) {
+        // An address appears in breach and stealer corpora too; Kryptonite
+        // returns those rows nested under `ip.leaks`, which the client hoists
+        // into per-corpus cards.
+        live("kryptonite: ip", kryptoniteModule("ip", q));
+      }
       pivot("reputation", () => repPivotMod(q, "ip"));
       pivot("dorks", () => dorkModule(q, "ip"));
       break;

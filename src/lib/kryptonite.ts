@@ -281,6 +281,45 @@ function extrasOf(body: KryptonitePayload): Array<{ name: string; value: unknown
   return out;
 }
 
+/** Keys whose array value is really a record list, not a detail object. */
+const RECORD_ARRAY_HINT = /^(leaks?|records?|results?|hits?|breaches?|entries|rows|accounts|combolist)$/i;
+
+/**
+ * Some modules return their hits *inside* a module-specific object rather than
+ * in the top-level `records`. The IP module is the clearest case: it answers
+ * `{ found: true, count: 0, records: [], ip: { geo, leaks: [ ...hundreds ] } }`.
+ * Reading only `records` therefore reports zero findings when hundreds exist.
+ * This walks the extras and lifts any record-shaped array out into a corpus.
+ */
+function hoistRecordArrays(value: unknown, name: string, out: Array<{ name: string; records: unknown[] }>) {
+  if (!value || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    const objs = value.filter((x) => x && typeof x === "object");
+    if (objs.length) out.push({ name, records: objs as unknown[] });
+    return;
+  }
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (Array.isArray(v) && RECORD_ARRAY_HINT.test(k)) {
+      const objs = v.filter((x) => x && typeof x === "object");
+      if (objs.length) {
+        // A record array usually names its corpus per row; group by that when
+        // possible so "NULLED CR …" and "BIGBASKET …" read as separate cards.
+        const byCorpus = new Map<string, unknown[]>();
+        for (const row of objs) {
+          const c = (row as any)?.source ?? (row as any)?.breach ?? name;
+          const key = typeof c === "string" ? c : name;
+          const bucket = byCorpus.get(key);
+          if (bucket) bucket.push(row);
+          else byCorpus.set(key, [row]);
+        }
+        for (const [corpus, rows] of byCorpus) out.push({ name: corpus, records: rows });
+      }
+    } else if (v && typeof v === "object") {
+      hoistRecordArrays(v, k, out);
+    }
+  }
+}
+
 function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLookupResult {
   const bodies = parts.map((p) => p.body).filter(Boolean) as KryptonitePayload[];
 
@@ -327,6 +366,16 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
       seenExtras.set(fingerprint, fresh);
       extras.push(fresh);
     }
+  }
+
+  // Lift hits that arrived nested inside module-specific objects — but only
+  // when the envelope itself carried no records. If it did, the extras are
+  // supplementary detail (profile, platform links) and are already rendered as
+  // extras; hoisting them again would count the same finding twice.
+  const nested: Array<{ name: string; records: unknown[] }> = [];
+  if (!allRecords.length) for (const e of extras) hoistRecordArrays(e.value, e.name, nested);
+  for (const n of nested) {
+    for (const rec of n.records) allRecords.push(safe({ ...(rec as object), source_name: (rec as any)?.source_name ?? n.name }));
   }
 
   const groups = groupBySource(allRecords);

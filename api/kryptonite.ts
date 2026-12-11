@@ -257,6 +257,29 @@ export default async function handler(req: any, res: any) {
     // Pass through module-specific objects verbatim (scrubbed). Dropping these
     // is what made a response with hits in `profile`/`platforms` render as
     // "none returned" — the operator saw an empty result that wasn't empty.
+    // Cap the passthrough. A single ip query can nest hundreds of leak rows in
+    // `ip.leaks`; forwarding that verbatim produced a multi-megabyte response
+    // that the browser then had to parse. Truncate arrays and note the cut.
+    const MAX_ARRAY = 60;
+    const capDeep = (v: unknown, depth = 0): unknown => {
+      if (depth > 6) return undefined;
+      if (Array.isArray(v)) {
+        const head = v.slice(0, MAX_ARRAY).map((x) => capDeep(x, depth + 1));
+        if (v.length > MAX_ARRAY) (head as any).__truncated = v.length - MAX_ARRAY;
+        return head;
+      }
+      if (v && typeof v === "object") {
+        const out: Record<string, unknown> = {};
+        for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+          const capped = capDeep(val, depth + 1);
+          if (capped !== undefined) out[k] = capped;
+        }
+        return out;
+      }
+      if (typeof v === "string" && v.length > 400) return `${v.slice(0, 400)}…`;
+      return v;
+    };
+
     const ENVELOPE = new Set(["ok", "module", "query", "found", "count", "records", "usage", "sources", "error", "error_description"]);
     const extra: Record<string, unknown> = {};
     if (raw && typeof raw === "object") {
@@ -265,7 +288,7 @@ export default async function handler(req: any, res: any) {
         if (v === null || v === undefined || v === "") continue;
         if (Array.isArray(v) && v.length === 0) continue;
         if (typeof v === "object" && !Array.isArray(v) && Object.keys(v as object).length === 0) continue;
-        extra[k] = scrub(v);
+        extra[k] = capDeep(scrub(v));
       }
     }
 
