@@ -21,6 +21,7 @@ interface OAuthBody {
 
 const CLIENT_ID = process.env.GITHUB_CLIENT_ID || "__GITHUB_CLIENT_ID__";
 const CLIENT_SECRET = process.env.GITHUB_CLIENT_SECRET || "__GITHUB_CLIENT_SECRET__";
+const CONFIGURED = CLIENT_ID.startsWith("__") === false || CLIENT_SECRET.startsWith("__") === false;
 
 export default async function handler(req: any, res: any) {
   res.setHeader("Cache-Control", "no-store");
@@ -42,6 +43,22 @@ export default async function handler(req: any, res: any) {
   res.setHeader("Access-Control-Allow-Headers", "content-type");
 
   if (req.method === "OPTIONS") { res.status(204).end(); return; }
+  if (req.method === "GET") {
+    // Readiness probe: no secrets, just whether the exchange can work.
+    res.status(200).json({
+      ok: true,
+      service: "oauth-exchange",
+      method: "POST { code, redirect_uri, client_id?, client_secret? }",
+      server_credentials: CONFIGURED
+        ? { client_id: CLIENT_ID.startsWith("__") ? "missing" : "set", client_secret: CLIENT_SECRET.startsWith("__") ? "missing" : "set" }
+        : { client_id: "missing", client_secret: "missing" },
+      accepts_browser_credentials: true,
+      hint: CONFIGURED
+        ? "Server-side OAuth app configured; the browser may omit client_id/client_secret."
+        : "No server-side OAuth app configured; the browser must send client_id and client_secret (register the app at github.com/settings/applications).",
+    });
+    return;
+  }
   if (req.method !== "POST") { res.status(405).json({ error: "method not allowed" }); return; }
 
   try {
@@ -66,6 +83,14 @@ export default async function handler(req: any, res: any) {
     }
     const cid = body.client_id || CLIENT_ID;
     const sec = body.client_secret || CLIENT_SECRET;
+    if (!cid || cid.startsWith("__") || !sec || sec.startsWith("__")) {
+      res.status(501).json({
+        error: "oauth_not_configured",
+        error_description:
+          "No GitHub OAuth app is configured for this exchange. Register one at github.com/settings/applications and set GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET on the backend, or sign in with the app credentials the browser supplies.",
+      });
+      return;
+    }
 
     const gh = await fetch("https://github.com/login/oauth/access_token", {
       method: "POST",
