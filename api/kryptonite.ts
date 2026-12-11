@@ -84,14 +84,21 @@ export default async function handler(req: any, res: any) {
     ? `${base}/telegram?q=${encodeURIComponent(q.replace(/^@/, ""))}`
     : `${base}/${module}?q=${encodeURIComponent(q)}`;
 
+  // Recursive modules (email, username, footprint) walk the whole graph and
+  // routinely take 20-40s. A short timeout here is what made "Kryptonite
+  // lookup failed" for every module except telegram. Vercel allows 300s on
+  // this plan; stay well under that but far above the upstream's own pace.
+  const SLOW = new Set(["email", "username", "name", "footprint"]);
+  const budget = SLOW.has(module) ? 55000 : 15000;
+
   try {
     const upstream = await fetch(url, {
       headers: {
         "X-API-Key": key.trim(),
         Accept: "application/json",
-        "user-agent": "SeeingEye-KryptoniteProxy/1.3",
+        "user-agent": "SeeingEye-KryptoniteProxy/1.4",
       },
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(budget),
     });
 
     if (upstream.status === 401) { res.status(401).json({ error: "Kryptonite rejected the server key" }); return; }
@@ -147,8 +154,21 @@ export default async function handler(req: any, res: any) {
           }
         : undefined,
     });
-  } catch {
-    // Never echo raw upstream exception text.
+  } catch (e) {
+    // Never echo raw upstream exception text, but DO distinguish a timeout
+    // from a real failure. The old catch-all said "lookup failed" for both,
+    // and the browser additionally blamed a missing key, which sent the
+    // operator to re-paste a key that was already correct.
+    const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+    if (timedOut) {
+      res.status(504).json({
+        error: "Kryptonite did not finish in time",
+        error_description:
+          `The ${module} lookup is recursive and can take 30-60s; it was cut off at ` +
+          `${Math.round(budget / 1000)}s. The key is fine — retry, or try a narrower selector.`,
+      });
+      return;
+    }
     res.status(502).json({ error: "Kryptonite lookup failed" });
   }
 }

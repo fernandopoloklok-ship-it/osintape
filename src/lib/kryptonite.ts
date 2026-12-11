@@ -96,15 +96,32 @@ export async function kryptoniteLookup(
   base.searchParams.set("module", module);
   base.searchParams.set("q", q.trim());
 
+  // Recursive modules (email, username, footprint) run 30-60s upstream. A
+  // 14s cap here killed them and then blamed a missing key, which is wrong:
+  // a key problem is a 401/501 from the server, not a dropped connection.
+  // Keep this above the proxy's own 55s budget so its answer wins.
+  const slow = module === "email" || module === "username" || module === "name" || module === "footprint";
+  const capSeconds = slow ? 65 : 20;
+
   let res: Response;
   try {
-    res = await fetch(base.toString(), { credentials: "omit", redirect: "error", signal: AbortSignal.timeout(14000) });
-  } catch {
+    res = await fetch(base.toString(), {
+      credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.timeout(capSeconds * 1000),
+    });
+  } catch (e) {
+    const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
     return {
       result: {
         source: "Kryptonite",
         status: "err",
-        rows: [{ k: "status", v: "proxy unreachable — deploy api/kryptonite.ts and set KRYP_API_KEY" }],
+        rows: [{
+          k: "status",
+          v: timedOut
+            ? `${module} lookup timed out in the browser after ${capSeconds}s — the proxy was still working; retry`
+            : "could not reach the proxy — check your connection or an extension blocking *.vercel.app",
+        }],
       },
     };
   }
@@ -113,6 +130,12 @@ export async function kryptoniteLookup(
   try { body = await res.json(); } catch { /* non-JSON */ }
   if (res.status === 501) {
     return { result: { source: "Kryptonite", status: "err", rows: [{ k: "status", v: "proxy is up but KRYP_API_KEY is not set on the server" }] } };
+  }
+  if (res.status === 504) {
+    // The proxy cut the lookup off, not the browser. Say which, so nobody
+    // goes looking for a key problem that isn't there.
+    const msg = typeof body?.error_description === "string" ? body.error_description : "the lookup took too long upstream";
+    return { result: { source: "Kryptonite", status: "err", rows: [{ k: "status", v: msg }] } };
   }
   if (!res.ok) {
     const msg = typeof body?.error === "string" ? body.error : `proxy HTTP ${res.status}`;
