@@ -5,7 +5,7 @@
  * sent upstream as an `X-API-Key` header. It never reaches a browser.
  *
  * Capability boundary: only metadata modules are forwarded — email, username,
- * name, footprint, telegram. Password, phone, domain, Roblox and Minecraft
+ * name, footprint, telegram, discord, social, ip. Password, phone, domain, Roblox and Minecraft
  * modules are refused, because Kryptonite documents those as plaintext
  * password search, "leak rows", "leak-origin search" and "leak enrichment".
  *
@@ -14,7 +14,21 @@
  *   501 no KRYP_API_KEY, 400 bad module/query, 401/403/429 forwarded, 502 other
  */
 
-const ALLOWED = new Set(["email", "username", "name", "footprint", "telegram"]);
+const ALLOWED = new Set([
+  "email", "username", "name", "footprint", "telegram",
+  // Added so the UI can cover social/gaming handles and Discord snowflakes.
+  // These are still metadata lookups; the credential modules below stay shut.
+  "discord", "social", "ip",
+]);
+
+/**
+ * `social` is a fan-out, not an upstream path: Kryptonite has no /social, so
+ * the proxy expands it into the handle-shaped modules and merges the answers.
+ * One query then returns Discord, Telegram and platform hits together.
+ */
+const FANOUT: Record<string, string[]> = {
+  social: ["username", "discord", "telegram"],
+};
 
 /**
  * `me` is not a lookup — it is Kryptonite's own /me endpoint, which reports the
@@ -33,7 +47,34 @@ function validQuery(module: string, q: string): boolean {
   if (module === "name") return q.trim().length >= 2 && q.trim().length <= 100;
   if (module === "footprint") return /^(@?[\w.\-]{2,64}|[^\s@]+@[^\s@]+\.[^\s@]{2,})$/.test(q);
   if (module === "telegram") return /^@?[a-z0-9_]{5,32}$/i.test(q);
+  if (module === "discord") return /^\d{15,25}$/.test(q) || /^@?[\w.\-]{2,64}$/.test(q);
+  if (module === "social") return /^@?[\w.\-]{2,64}$/.test(q);
+  if (module === "ip") return /^(\d{1,3}\.){3}\d{1,3}$/.test(q);
   return false;
+}
+
+/**
+ * Fold several successful upstream answers into one envelope.
+ *
+ * A fan-out (e.g. `social` -> username + discord + telegram) returns one
+ * answer per branch. Records are concatenated so nothing is lost, and the
+ * first answer's module-specific objects win; later branches are kept under
+ * `by_module` so the UI can still show which branch produced what.
+ */
+function mergeAnswers(answers: Array<{ status: number; raw: any }>): any {
+  const parts = answers.map((a) => a.raw).filter(Boolean);
+  if (parts.length === 1) return parts[0];
+  const out: any = { ok: true, module: "social", records: [] as any[], by_module: {} as Record<string, unknown> };
+  for (const p of parts) {
+    if (Array.isArray(p.records)) out.records.push(...p.records);
+    const label = typeof p.module === "string" ? p.module : "branch";
+    (out.by_module as Record<string, unknown>)[label] = p;
+    out.found = out.found || !!p.found;
+    if (p.usage) out.usage = p.usage;
+    if (typeof p.count === "number") out.count = (out.count || 0) + p.count;
+  }
+  out.count = out.records.length || out.count || 0;
+  return out;
 }
 
 export default async function handler(req: any, res: any) {
@@ -109,48 +150,68 @@ export default async function handler(req: any, res: any) {
     return;
   }
 
-  const url = module === "telegram"
-    ? `${base}/telegram?q=${encodeURIComponent(q.replace(/^@/, ""))}`
-    : `${base}/${module}?q=${encodeURIComponent(q)}`;
+  // Per the API reference: telegram strips a leading @, ip takes `address`
+  // rather than `q`, and everything else takes `q`. `discord` is a handle or a
+  // snowflake, so it goes upstream as a username lookup when it is not numeric.
+  const upstreamUrl = (m: string): string => {
+    const v = q.replace(/^@/, "");
+    if (m === "ip") return `${base}/ip?address=${encodeURIComponent(v)}`;
+    if (m === "discord" && !/^\d+$/.test(v)) return `${base}/username?q=${encodeURIComponent(v)}`;
+    if (m === "discord") return `${base}/discord?q=${encodeURIComponent(v)}`;
+    return `${base}/${m}?q=${encodeURIComponent(v)}`;
+  };
+  const url = upstreamUrl(module);
 
   // Recursive modules (email, username, footprint) walk the whole graph and
   // routinely take 20-40s. A short timeout here is what made "Kryptonite
   // lookup failed" for every module except telegram. Vercel allows 300s on
   // this plan; stay well under that but far above the upstream's own pace.
-  const SLOW = new Set(["email", "username", "name", "footprint"]);
+  const SLOW = new Set(["email", "username", "name", "footprint", "discord", "social"]);
   const budget = SLOW.has(module) ? 55000 : 15000;
 
+  // Dedupe: `social` maps to username + discord + telegram, but a non-numeric
+  // discord handle also resolves to /username. Without this, one query would
+  // hit the same endpoint twice and bill two requests for one answer.
+  const paths = [...new Set(FANOUT[module] ? FANOUT[module].map(upstreamUrl) : [url])];
+
   try {
-    const upstream = await fetch(url, {
-      headers: {
-        "X-API-Key": key.trim(),
-        Accept: "application/json",
-        "user-agent": "SeeingEye-KryptoniteProxy/1.4",
-      },
-      signal: AbortSignal.timeout(budget),
-    });
-
-    if (upstream.status === 401) { res.status(401).json({ error: "Kryptonite rejected the server key" }); return; }
-    if (upstream.status === 403) { res.status(403).json({ error: "Kryptonite module is blocked for this licence" }); return; }
-    if (upstream.status === 429) { res.status(429).json({ error: "Kryptonite daily cap reached" }); return; }
-    if (upstream.status === 503) {
-      // Documented as "search timed out or temporarily unavailable". Not a
-      // bad key and not a broken deployment — the recursive walk ran long.
-      res.status(504).json({
-        error: "Kryptonite search timed out upstream",
-        error_description:
-          "Kryptonite answered 503: its own search timed out or is temporarily unavailable. " +
-          "The key is fine. Retry, or use a narrower selector.",
+    const answers = await Promise.all(paths.map(async (u) => {
+      const r = await fetch(u, {
+        headers: {
+          "X-API-Key": key.trim(),
+          Accept: "application/json",
+          "user-agent": "SeeingEye-KryptoniteProxy/1.6",
+        },
+        signal: AbortSignal.timeout(budget),
       });
-      return;
-    }
-    if (!upstream.ok) { res.status(502).json({ error: `Kryptonite responded ${upstream.status}` }); return; }
+      let j: any = null;
+      try { j = await r.json(); } catch { /* empty */ }
+      return { status: r.status, raw: j };
+    }));
 
-    const raw: any = await upstream.json();
-    if (raw && raw.ok === false && typeof raw.error === "string") {
-      res.status(502).json({ error: raw.error.slice(0, 200) });
+    // Keep whatever answered successfully; a single dead branch in a fan-out
+    // must not blank out the whole answer.
+    const good = answers.filter((a) => a.status >= 200 && a.status < 300 && a.raw && a.raw.ok !== false);
+    const upstream = answers[0];
+    if (!good.length) {
+      const first = answers.find((a) => a.status >= 400) ?? upstream;
+      if (first.status === 401) { res.status(401).json({ error: "Kryptonite rejected the server key" }); return; }
+      if (first.status === 403) { res.status(403).json({ error: "Kryptonite module is blocked for this licence" }); return; }
+      if (first.status === 429) { res.status(429).json({ error: "Kryptonite daily cap reached" }); return; }
+      if (first.status === 503) {
+        res.status(504).json({
+          error: "Kryptonite search timed out upstream",
+          error_description:
+            "Kryptonite answered 503: its own search timed out or is temporarily unavailable. " +
+            "The key is fine. Retry, or use a narrower selector.",
+        });
+        return;
+      }
+      if (first.raw && typeof first.raw.error === "string") { res.status(502).json({ error: first.raw.error.slice(0, 200) }); return; }
+      res.status(502).json({ error: `Kryptonite responded ${first.status}` });
       return;
     }
+    const raw: any = mergeAnswers(good);
 
     // Defence in depth: strip credential-shaped fields even though the
     // allowlist above already avoids the modules that return them.
@@ -178,12 +239,114 @@ export default async function handler(req: any, res: any) {
       return sourceName ? { ...rec, source_name: sourceName } : rec;
     };
     const records = Array.isArray(raw?.records) ? scrub(raw.records).map(normalise) : [];
+
+    // Group by corpus so the UI can render breaches, stealer logs and social
+    // hits as separate cards instead of one undifferentiated list.
+    const bySource = new Map<string, any[]>();
+    for (const rec of records) {
+      const name = (rec && typeof rec === "object" && typeof rec.source_name === "string" && rec.source_name)
+        || "unspecified source";
+      const bucket = bySource.get(name);
+      if (bucket) bucket.push(rec);
+      else bySource.set(name, [rec]);
+    }
+    const sources = [...bySource.entries()]
+      .map(([name, recs]) => ({ name, count: recs.length, records: recs.slice(0, 50) }))
+      .sort((a, b) => b.count - a.count);
+
+    // Pass through module-specific objects verbatim (scrubbed). Dropping these
+    // is what made a response with hits in `profile`/`platforms` render as
+    // "none returned" — the operator saw an empty result that wasn't empty.
+    // Some modules put their hits *inside* a module-specific object instead of
+    // in `records`. The ip module is the clearest case: it answers
+    // `{ found: true, count: 0, records: [], ip: { geo, leaks: [...] } }`, so a
+    // proxy that only reads `records` reports zero findings when hundreds
+    // exist. Lift record-shaped arrays into `sources` so the envelope stops
+    // lying about what it found.
+    const RECORD_ARRAY = /^(leaks?|records?|results?|hits?|breaches?|entries|rows|accounts|combolist)$/i;
+    const nestedCorpora: Array<{ name: string; count: number; records: any[] }> = [];
+    const liftRecordArrays = (value: unknown, fallback: string) => {
+      if (!value || typeof value !== "object") return;
+      if (Array.isArray(value)) return;
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        if (Array.isArray(v) && RECORD_ARRAY.test(k)) {
+          const rows = v.filter((x) => x && typeof x === "object") as any[];
+          if (!rows.length) continue;
+          // Group by the row's own corpus name so each leak list keeps its
+          // provenance ("NULLED CR ...", "BIGBASKET ...") as a separate bucket.
+          const byCorpus = new Map<string, any[]>();
+          for (const row of rows) {
+            const c = row?.source_name ?? row?.source;
+            const key = typeof c === "string" && c ? c : fallback;
+            const bucket = byCorpus.get(key);
+            if (bucket) bucket.push(row);
+            else byCorpus.set(key, [row]);
+          }
+          for (const [name, recs] of byCorpus) nestedCorpora.push({ name, count: recs.length, records: recs });
+        } else if (v && typeof v === "object") {
+          // `by_module` nests whole branch envelopes; recurse but stop there.
+          if (k !== "by_module") liftRecordArrays(v, k);
+        }
+      }
+    };
+
+    // Cap the passthrough. A single ip query can nest hundreds of leak rows in
+    // `ip.leaks`; forwarding that verbatim produced a multi-megabyte response
+    // that the browser then had to parse. Truncate arrays and note the cut.
+    const MAX_ARRAY = 60;
+    const capDeep = (v: unknown, depth = 0): unknown => {
+      if (depth > 6) return undefined;
+      if (Array.isArray(v)) {
+        const head = v.slice(0, MAX_ARRAY).map((x) => capDeep(x, depth + 1));
+        if (v.length > MAX_ARRAY) (head as any).__truncated = v.length - MAX_ARRAY;
+        return head;
+      }
+      if (v && typeof v === "object") {
+        const out: Record<string, unknown> = {};
+        for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+          const capped = capDeep(val, depth + 1);
+          if (capped !== undefined) out[k] = capped;
+        }
+        return out;
+      }
+      if (typeof v === "string" && v.length > 400) return `${v.slice(0, 400)}…`;
+      return v;
+    };
+
+    const ENVELOPE = new Set(["ok", "module", "query", "found", "count", "records", "usage", "sources", "error", "error_description"]);
+    const extra: Record<string, unknown> = {};
+    if (raw && typeof raw === "object") {
+      for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+        if (ENVELOPE.has(k)) continue;
+        if (v === null || v === undefined || v === "") continue;
+        if (Array.isArray(v) && v.length === 0) continue;
+        if (typeof v === "object" && !Array.isArray(v) && Object.keys(v as object).length === 0) continue;
+        // Lift from the full list first: the corpus count must report the true
+        // size, not whatever survived truncation. Then cap for transport.
+        const clean = scrub(v);
+        liftRecordArrays(clean, k);
+        extra[k] = capDeep(clean);
+      }
+    }
+
+    // `sources` now reflects everything the response actually contains, not
+    // just what arrived in the top-level `records` array.
+    for (const n of nestedCorpora) {
+      const existing = sources.find((x) => x.name === n.name);
+      if (existing) continue; // already counted from top-level records
+      sources.push({ name: n.name, count: n.count, records: n.records.slice(0, 50) });
+    }
+    sources.sort((a, b) => b.count - a.count);
+    const totalFound = records.length + nestedCorpora.reduce((sum, n) => sum + n.count, 0);
+
     res.status(200).json({
       ok: true,
       module,
-      found: !!raw?.found,
-      count: Number.isFinite(raw?.count) ? raw.count : (Array.isArray(records) ? records.length : 0),
+      found: !!raw?.found || totalFound > 0,
+      count: Number.isFinite(raw?.count) && raw.count > 0 ? raw.count : totalFound,
       records,
+      sources,
+      extra,
       usage: raw?.usage && typeof raw.usage === "object"
         ? {
             plan: typeof raw.usage.plan === "string" ? raw.usage.plan : undefined,

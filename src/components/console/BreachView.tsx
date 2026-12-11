@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Database, ExternalLink, KeyRound, Radar, RefreshCw, Search, ShieldAlert, ShieldCheck, Skull } from "lucide-react";
 import type { BreachResult, HIBPConfig } from "../../lib/breach";
-import type { KryptoniteModule, KryptoniteUsage } from "../../lib/kryptonite";
+import type { KryptoniteModule, KryptoniteLookupResult, KryptoniteUsage } from "../../lib/kryptonite";
 import {
   DEFAULT_KRYPTONITE_PROXY, KRYPTONITE_MODULES, kryptoniteLookup,
   loadKryptoniteProxy, saveKryptoniteProxy,
@@ -52,6 +52,104 @@ function BreachCard({ r }: { r: BreachResult }) {
         </div>
       </div>
     </Panel>
+  );
+}
+
+/* --------------------------- Kryptonite corpora --------------------------- */
+
+/**
+ * Renders one card per corpus plus a card for each module-specific object.
+ *
+ * Kryptonite mixes breaches, stealer logs, social hits and profile objects in
+ * one response. Collapsing that into the single summary card is what made real
+ * hits look like "no results" — the summary only had room for one record. Each
+ * corpus gets its own card so the operator sees what was actually found.
+ */
+function CorporaCards({ data }: { data: KryptoniteLookupResult }) {
+  const groups = data.groups ?? [];
+  const extras = data.extras ?? [];
+  const stats = data.stats;
+
+  const card = (title: string, tone: string, body: React.ReactNode, count?: number) => (
+    <Panel pad={false} className="anim-card overflow-hidden self-start">
+      <div className="flex items-center gap-2 px-4 py-2.5 border-b border-ink-750">
+        <Database size={13} className={tone} />
+        <h3 className="font-disp font-semibold text-[12.5px] flex-1 min-w-0 truncate">{title}</h3>
+        {count !== undefined && <span className="font-mono text-[10px] text-ink-500">{count}</span>}
+      </div>
+      <div className="p-4 space-y-2">{body}</div>
+    </Panel>
+  );
+
+  /** Render a record as key/value lines, capped so one huge row cannot flood. */
+  const recordRows = (rec: unknown, i: number) => {
+    if (!rec || typeof rec !== "object") {
+      return <div key={i} className="font-mono text-[11px] text-ink-200 break-words">{String(rec)}</div>;
+    }
+    const entries = Object.entries(rec as Record<string, unknown>)
+      .filter(([k]) => k !== "source" && k !== "source_name")
+      .filter(([, v]) => v !== null && v !== undefined && v !== "")
+      .slice(0, 14);
+    return (
+      <div key={i} className="border-t border-ink-800 pt-2 first:border-0 first:pt-0">
+        <div className="font-mono text-[9.5px] text-ink-600 mb-1">#{i + 1}</div>
+        {entries.map(([k, v]) => (
+          <div key={k} className="flex gap-2 text-[11.5px] leading-snug">
+            <span className="text-ink-500 font-mono shrink-0 min-w-[7rem]">{k}</span>
+            <span className="text-ink-200 min-w-0 break-words">
+              {typeof v === "object" ? JSON.stringify(v) : String(v)}
+            </span>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {!!stats && (
+        <Panel className="md:col-span-2">
+          <div className="flex flex-wrap gap-x-6 gap-y-2 font-mono text-[11px]">
+            <span className="text-ink-400">records <span className="text-ink-100">{stats.breaches}</span></span>
+            <span className="text-ink-400">stealer <span className={stats.stealer ? "text-amberish" : "text-ink-100"}>{stats.stealer}</span></span>
+            <span className="text-ink-400">social <span className={stats.social ? "text-signal" : "text-ink-100"}>{stats.social}</span></span>
+            <span className="text-ink-400">object groups <span className="text-ink-100">{stats.platforms}</span></span>
+            <span className="text-ink-400">corpora <span className="text-ink-100">{groups.length}</span></span>
+          </div>
+        </Panel>
+      )}
+      {groups.map((g) => (
+        card(
+          g.name,
+          /stealer/i.test(g.name) ? "text-danger" : "text-signal",
+          g.records.slice(0, 8).map(recordRows),
+          // The true corpus size: rows are capped for transport, so a corpus
+          // of 120 arrives as a handful of rows and must not read as "2".
+          g.count ?? g.records.length,
+        )
+      ))}
+      {extras.map((e) =>
+        card(
+          e.name,
+          "text-ink-300",
+          <div className="space-y-1">
+            {Array.isArray(e.value)
+              ? (e.value as unknown[]).slice(0, 10).map(recordRows)
+              : typeof e.value === "object" && e.value
+                ? Object.entries(e.value as Record<string, unknown>).slice(0, 14).map(([k, v]) => (
+                    <div key={k} className="flex gap-2 text-[11.5px] leading-snug">
+                      <span className="text-ink-500 font-mono shrink-0 min-w-[7rem]">{k}</span>
+                      <span className="text-ink-200 min-w-0 break-words" title={String(v)}>
+                        {typeof v === "object" ? JSON.stringify(v) : String(v)}
+                      </span>
+                    </div>
+                  ))
+                : <div className="text-[11.5px] text-ink-200 break-words">{String(e.value)}</div>}
+          </div>,
+          Array.isArray(e.value) ? e.value.length : undefined,
+        ),
+      )}
+    </div>
   );
 }
 
@@ -140,6 +238,7 @@ export function BreachView() {
   const [krypQ, setKrypQ] = useState("");
   const [krypBusy, setKrypBusy] = useState(false);
   const [krypResult, setKrypResult] = useState<BreachResult | null>(null);
+  const [krypData, setKrypData] = useState<KryptoniteLookupResult | null>(null);
   const [krypUsage, setKrypUsage] = useState<KryptoniteUsage | undefined>();
   const krypMeta = KRYPTONITE_MODULES.find((m) => m.id === krypModule) ?? KRYPTONITE_MODULES[0];
 
@@ -176,10 +275,12 @@ export function BreachView() {
     setKrypBusy(true);
     bumpSession();
     pushEvent("cmd", `kryptonite ${krypModule} → ${q}`);
-    const { result, usage } = await kryptoniteLookup(krypProxy, krypModule, q);
-    setKrypResult(result);
-    setKrypUsage(usage);
-    pushEvent(result.status === "ok" ? "ok" : result.status === "warn" ? "warn" : "err", `kryptonite ${krypModule} → ${result.status.toUpperCase()}`);
+    const data = await kryptoniteLookup(krypProxy, krypModule, q);
+    setKrypData(data);
+    setKrypResult(data.result);
+    setKrypUsage(data.usage);
+    const st = data.result.status;
+    pushEvent(st === "ok" ? "ok" : st === "warn" ? "warn" : "err", `kryptonite ${krypModule} → ${st.toUpperCase()}`);
     setKrypBusy(false);
   };
 
@@ -229,7 +330,7 @@ export function BreachView() {
             <>
               <div className="flex flex-wrap gap-1.5 mb-2">
                 {KRYPTONITE_MODULES.map((m) => (
-                  <button key={m.id} onClick={() => { setKrypModule(m.id); setKrypResult(null); }}
+                  <button key={m.id} onClick={() => { setKrypModule(m.id); setKrypResult(null); setKrypData(null); }}
                     className={cn(
                       "focusable h-7 px-3 rounded-full border text-[11.5px] font-medium transition-colors cursor-pointer",
                       krypModule === m.id ? "border-ink-400 bg-ink-700 text-ink-100" : "border-ink-700 text-ink-400 hover:text-ink-200 hover:border-ink-500",
@@ -248,15 +349,23 @@ export function BreachView() {
                 </Btn>
               </div>
               <p className="mt-3 font-mono text-[10px] text-ink-500">
-                key lives on the server · credential modules refused · only {KRYPTONITE_MODULES.length} metadata modules reachable
+                key lives on the server · credential modules refused · {KRYPTONITE_MODULES.length} metadata modules reachable
               </p>
               <div className="mt-6">
                 {!krypResult ? (
                   <Empty icon={<Radar size={26} />} title={krypBusy ? "Querying Kryptonite…" : "No Kryptonite query yet"}
-                    sub="email · username · name · footprint · telegram" />
+                    sub="email · username · social · discord · telegram · name · footprint · ip" />
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <BreachCard r={krypResult} />
+                  <div className="space-y-3">
+                    {krypData && <CorporaCards data={krypData} />}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <BreachCard r={krypResult} />
+                    </div>
+                    {krypData && krypData.groups && krypData.groups.length > 0 && (
+                      <p className="font-mono text-[10px] text-ink-500">
+                        one card per corpus · {krypData.groups.reduce((n, g) => n + (g.count ?? g.records.length), 0)} records across {krypData.groups.length} sources
+                      </p>
+                    )}
                   </div>
                 )}
               </div>
