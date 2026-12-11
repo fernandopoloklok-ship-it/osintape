@@ -207,6 +207,40 @@ try {
     assert.ok(blob.includes('manila'), 'harmless fields survive the scrub');
     assert.equal(okRes.body.usage.remaining, 4999);
 
+    // Module-specific objects and a per-corpus breakdown must survive: dropping
+    // them is what made a response with hits render as "no results".
+    globalThis.fetch = async () => ({
+      ok: true, status: 200,
+      json: async () => ({
+        ok: true, module: 'username', found: true, count: 2,
+        records: [
+          { source: { name: 'Stealer Logs' }, machine: 'DESKTOP-K7', password: 'hunter2' },
+          { source: { name: 'Telegram Scrape' }, username: 'durov' },
+        ],
+        platforms: [{ site: 'github', url: 'https://github.com/durov' }],
+      }),
+    });
+    const rich = await call({ module: 'username', q: 'durov' });
+    assert.equal(rich.code, 200);
+    assert.ok(Array.isArray(rich.body.sources) && rich.body.sources.length === 2,
+      'records are grouped into one entry per corpus');
+    assert.ok(rich.body.sources.some((g) => g.name === 'Stealer Logs'),
+      'the stealer corpus is named, not flattened away');
+    assert.ok(rich.body.extra && rich.body.extra.platforms,
+      'module-specific objects are forwarded instead of being dropped');
+    assert.ok(!JSON.stringify(rich.body).toLowerCase().includes('hunter2'),
+      'non-records objects are scrubbed too');
+
+    // A fan-out must not call the same endpoint twice (each call is billed).
+    let fanoutUrls = [];
+    globalThis.fetch = async (url) => {
+      fanoutUrls.push(String(url));
+      return { ok: true, status: 200, json: async () => ({ ok: true, module: 'username', found: false, count: 0, records: [] }) };
+    };
+    const fan = await call({ module: 'social', q: 'durov' });
+    assert.equal(fan.code, 200);
+    assert.equal(new Set(fanoutUrls).size, fanoutUrls.length, 'fan-out must dedupe identical upstream paths');
+
     // Upstream error codes map to honest proxy responses, not raw text.
     globalThis.fetch = async () => ({ ok: false, status: 401, json: async () => ({ error: 'Invalid API key' }) });
     assert.equal((await call({ module: 'email', q: 'a@b.co' })).code, 401);

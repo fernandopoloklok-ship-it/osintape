@@ -798,7 +798,7 @@ function breachXonModule(email: string): Mod {
   return async () => fromBreach(await xonEmailCheck(email));
 }
 
-function kryptoniteModule(module: "email" | "footprint", q: string): Mod {
+function kryptoniteModule(module: "email" | "footprint" | "username" | "social" | "discord", q: string): Mod {
   return async () => fromBreach((await kryptoniteLookup(loadKryptoniteProxy(), module, q)).result);
 }
 
@@ -2100,6 +2100,11 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       live("telegram", telegramMod(q));
       live("linktree", linktreeMod(q));
       live("soundcloud", soundcloudMod(q));
+      if (opts.kryptonite !== false) {
+        // Corpora this handle appears in: breaches, stealer logs, social rows.
+        live("kryptonite: username", kryptoniteModule("username", q));
+        live("kryptonite: social", kryptoniteModule("social", q));
+      }
       if (opts.index) mods.push({ name: "presence sweep", run: async () => sweepModule(q) });
       pivot("dorks", () => dorkModule(q, "username"));
       break;
@@ -2141,6 +2146,11 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       mods.push({ name: "snowflake", run: snowflakeMod(q) });
       live("discord profile", discordProfileMod(q));
       live("connected accounts", connectionsMod(q));
+      if (opts.kryptonite !== false) {
+        // A snowflake shows up in stealer logs and breach corpora; this is the
+        // "discord lens" the operator asked for, without a credential module.
+        live("kryptonite: discord", kryptoniteModule("discord", q));
+      }
       pivot("guild dorks", () => dorkModule(q, "discord"));
       break;
     case "invite":
