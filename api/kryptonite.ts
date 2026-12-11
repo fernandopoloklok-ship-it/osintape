@@ -5,7 +5,7 @@
  * sent upstream as an `X-API-Key` header. It never reaches a browser.
  *
  * Capability boundary: only metadata modules are forwarded — email, username,
- * name, footprint, telegram. Password, phone, domain, Roblox and Minecraft
+ * name, footprint, telegram, discord, social, ip. Password, phone, domain, Roblox and Minecraft
  * modules are refused, because Kryptonite documents those as plaintext
  * password search, "leak rows", "leak-origin search" and "leak enrichment".
  *
@@ -166,7 +166,7 @@ export default async function handler(req: any, res: any) {
   // routinely take 20-40s. A short timeout here is what made "Kryptonite
   // lookup failed" for every module except telegram. Vercel allows 300s on
   // this plan; stay well under that but far above the upstream's own pace.
-  const SLOW = new Set(["email", "username", "name", "footprint"]);
+  const SLOW = new Set(["email", "username", "name", "footprint", "discord", "social"]);
   const budget = SLOW.has(module) ? 55000 : 15000;
 
   // Dedupe: `social` maps to username + discord + telegram, but a non-numeric
