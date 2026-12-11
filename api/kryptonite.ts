@@ -16,6 +16,14 @@
 
 const ALLOWED = new Set(["email", "username", "name", "footprint", "telegram"]);
 
+/**
+ * `me` is not a lookup — it is Kryptonite's own /me endpoint, which reports the
+ * plan and remaining quota and, per their docs, does not consume a daily
+ * request. It answers "is this key valid and how much is left?" without
+ * spending anything, which is what you want when diagnosing a failure.
+ */
+const FREE_PROBE = "me";
+
 const MAX_Q = 254;
 
 function validQuery(module: string, q: string): boolean {
@@ -56,6 +64,8 @@ export default async function handler(req: any, res: any) {
   if (req.method === "OPTIONS") { res.status(204).end(); return; }
   if (req.method !== "GET") { res.status(405).json({ error: "method not allowed" }); return; }
 
+  const base = (process.env.KRYP_API_BASE || "https://www.kryptonite.wtf/api/v1").replace(/\/$/, "");
+
   // Server-held key only. No browser-supplied key path exists on purpose:
   // Kryptonite licences are per-person and must not travel to visitors.
   const key = process.env.KRYP_API_KEY || "";
@@ -70,6 +80,26 @@ export default async function handler(req: any, res: any) {
 
   const module = typeof req.query?.module === "string" ? req.query.module.trim().toLowerCase() : "";
   const q = typeof req.query?.q === "string" ? req.query.q.trim() : "";
+
+  if (module === FREE_PROBE) {
+    // Deliberately outside the lookup path: no query validation, no records,
+    // no quota. Returns only plan/quota metadata.
+    try {
+      const r = await fetch(`${base}/me`, {
+        headers: { "X-API-Key": key.trim(), Accept: "application/json", "user-agent": "SeeingEye-KryptoniteProxy/1.5" },
+        signal: AbortSignal.timeout(10000),
+      });
+      const body: any = await r.json().catch(() => null);
+      if (r.status === 401) { res.status(401).json({ error: "Kryptonite rejected the server key" }); return; }
+      if (!r.ok) { res.status(502).json({ error: `Kryptonite /me responded ${r.status}` }); return; }
+      res.status(200).json({ ok: true, module: FREE_PROBE, key_valid: true, plan: body });
+      return;
+    } catch {
+      res.status(502).json({ error: "Could not reach Kryptonite /me" });
+      return;
+    }
+  }
+
   if (!ALLOWED.has(module)) {
     res.status(400).json({ error: "module is not enabled on this deployment" });
     return;
@@ -79,24 +109,41 @@ export default async function handler(req: any, res: any) {
     return;
   }
 
-  const base = (process.env.KRYP_API_BASE || "https://www.kryptonite.wtf/api/v1").replace(/\/$/, "");
   const url = module === "telegram"
     ? `${base}/telegram?q=${encodeURIComponent(q.replace(/^@/, ""))}`
     : `${base}/${module}?q=${encodeURIComponent(q)}`;
+
+  // Recursive modules (email, username, footprint) walk the whole graph and
+  // routinely take 20-40s. A short timeout here is what made "Kryptonite
+  // lookup failed" for every module except telegram. Vercel allows 300s on
+  // this plan; stay well under that but far above the upstream's own pace.
+  const SLOW = new Set(["email", "username", "name", "footprint"]);
+  const budget = SLOW.has(module) ? 55000 : 15000;
 
   try {
     const upstream = await fetch(url, {
       headers: {
         "X-API-Key": key.trim(),
         Accept: "application/json",
-        "user-agent": "SeeingEye-KryptoniteProxy/1.3",
+        "user-agent": "SeeingEye-KryptoniteProxy/1.4",
       },
-      signal: AbortSignal.timeout(12000),
+      signal: AbortSignal.timeout(budget),
     });
 
     if (upstream.status === 401) { res.status(401).json({ error: "Kryptonite rejected the server key" }); return; }
     if (upstream.status === 403) { res.status(403).json({ error: "Kryptonite module is blocked for this licence" }); return; }
     if (upstream.status === 429) { res.status(429).json({ error: "Kryptonite daily cap reached" }); return; }
+    if (upstream.status === 503) {
+      // Documented as "search timed out or temporarily unavailable". Not a
+      // bad key and not a broken deployment — the recursive walk ran long.
+      res.status(504).json({
+        error: "Kryptonite search timed out upstream",
+        error_description:
+          "Kryptonite answered 503: its own search timed out or is temporarily unavailable. " +
+          "The key is fine. Retry, or use a narrower selector.",
+      });
+      return;
+    }
     if (!upstream.ok) { res.status(502).json({ error: `Kryptonite responded ${upstream.status}` }); return; }
 
     const raw: any = await upstream.json();
@@ -147,8 +194,21 @@ export default async function handler(req: any, res: any) {
           }
         : undefined,
     });
-  } catch {
-    // Never echo raw upstream exception text.
+  } catch (e) {
+    // Never echo raw upstream exception text, but DO distinguish a timeout
+    // from a real failure. The old catch-all said "lookup failed" for both,
+    // and the browser additionally blamed a missing key, which sent the
+    // operator to re-paste a key that was already correct.
+    const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+    if (timedOut) {
+      res.status(504).json({
+        error: "Kryptonite did not finish in time",
+        error_description:
+          `The ${module} lookup is recursive and can take 30-60s; it was cut off at ` +
+          `${Math.round(budget / 1000)}s. The key is fine — retry, or try a narrower selector.`,
+      });
+      return;
+    }
     res.status(502).json({ error: "Kryptonite lookup failed" });
   }
 }
