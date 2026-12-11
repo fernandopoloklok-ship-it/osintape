@@ -73,12 +73,27 @@ try {
   assert.equal((await request(origin, { ...valid, redirect_uri: `${origin}/other-app/` })).code, 400);
   assert.equal((await request(origin, { ...valid, code: {} })).code, 400);
   assert.equal(called, false);
-  const deployedOrigin = 'https://authspy.vercel.app';
-  assert.equal((await request(deployedOrigin, { ...valid, redirect_uri: `${deployedOrigin}/` })).code, 200);
-  const good = await request(origin, valid);
+  // A second allowed deployment origin (the previously used authspy host) is
+  // accepted by the gate, but with no OAuth app configured the handler must
+  // say so explicitly instead of forwarding placeholder credentials to GitHub.
+  const secondOrigin = 'https://authspy.vercel.app';
+  assert.equal((await request(secondOrigin, { ...valid, redirect_uri: `${secondOrigin}/` })).code, 501);
+  assert.equal(called, false, 'unconfigured exchange must not call GitHub');
+
+  // With browser-supplied app credentials the exchange proceeds; that is the
+  // supported path until server-side GITHUB_CLIENT_ID/SECRET are set.
+  const good = await request(origin, { ...valid, client_id: 'Iv1.abc123', client_secret: 'shhh' });
   assert.equal(good.code, 200);
   assert.equal(good.headers['Cache-Control'], 'no-store');
   assert.equal(good.headers['Access-Control-Allow-Origin'], origin);
+  assert.equal(called, true);
+
+  // Readiness probe reports configuration state without leaking secrets.
+  const health = await request(origin, undefined, 'GET');
+  assert.equal(health.code, 200);
+  assert.equal(health.body.ok, true);
+  assert.equal(health.body.server_credentials.client_secret, 'missing');
+  assert.equal(JSON.stringify(health.body).includes('__GITHUB'), false);
 
   /* ---------------- kryptonite proxy ---------------- */
   {
