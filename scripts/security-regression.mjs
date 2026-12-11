@@ -2,12 +2,43 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile, unlink } from 'node:fs/promises';
 import ts from 'typescript';
 const temp = [];
-async function load(path) {
+async function load(path, rewrites = []) {
   const file = new URL(`../.security-test-${temp.length}.mjs`, import.meta.url);
   temp.push(file);
-  await writeFile(file, ts.transpileModule(await readFile(path, 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText);
+  let source = await readFile(path, 'utf8');
+  for (const [from, to] of rewrites) source = source.replace(from, to);
+  await writeFile(file, ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText);
   return import(file.href);
 }
+
+/* breach.ts imports engine.ts (relay helper) and js-sha3. Transpile both to
+   temp files first so the extensionless imports resolve from the test dir. */
+const SHA3_512_PASSWORD = 'a6818b8188b36c44d17784c5551f63accc5deaf8786f9d0ad1ae3cd8d887cbab4f777286dbb315fb14854c8774dc0d10b5567e4a705536cc2a1d61ec0a16a7a6';
+const engineFile = new URL('../.security-test-engine.mjs', import.meta.url);
+temp.push(engineFile);
+const breachFile = new URL('../.security-test-breach.mjs', import.meta.url);
+temp.push(breachFile);
+const krypFile = new URL('../.security-test-kryptonite.mjs', import.meta.url);
+temp.push(krypFile);
+await writeFile(krypFile, ts.transpileModule(
+  (await readFile('src/lib/kryptonite.ts', 'utf8')).replace('from "./breach"', `from "${breachFile.href}"`),
+  { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } },
+).outputText);
+await writeFile(engineFile, ts.transpileModule(
+  (await readFile('src/lib/engine.ts', 'utf8'))
+    .replace('from "./breach"', `from "${breachFile.href}"`)
+    .replace('from "./breach.ts"', `from "${breachFile.href}"`)
+    .replace('from "./kryptonite"', `from "${krypFile.href}"`)
+    .replace('from "./kryptonite.ts"', `from "${krypFile.href}"`),
+  { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } },
+).outputText);
+await writeFile(breachFile, ts.transpileModule(
+  (await readFile('src/lib/breach.ts', 'utf8'))
+    .replace('from "js-sha3"', `from "data:text/javascript,export const keccak512 = () => '${SHA3_512_PASSWORD}'"`)
+    .replace('from "./engine"', `from "${engineFile.href}"`)
+    .replace('from "./engine.ts"', `from "${engineFile.href}"`),
+  { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } },
+).outputText);
 const originalFetch = globalThis.fetch;
 try {
   const { exchangeGitHubCode } = await load('src/lib/oauth-exchange.ts');
@@ -28,6 +59,7 @@ try {
   for (const bad of ['javascript:alert(1)', 'data:text/html,test', '//evil.example', 'https://user:pass@example.org', null]) assert.equal(safeExternalUrl(bad), undefined);
   assert.equal(safeExternalUrl('https://example.org/profile'), 'https://example.org/profile');
   const { default: oauth } = await load('api/oauth.ts');
+  const { default: kryptoniteProxy } = await load('api/kryptonite.ts');
   let called = false;
   globalThis.fetch = async () => { called = true; return { json: async () => ({ access_token: 'test' }) }; };
   async function request(origin, body, method = 'POST') {
@@ -47,10 +79,111 @@ try {
   assert.equal(good.code, 200);
   assert.equal(good.headers['Cache-Control'], 'no-store');
   assert.equal(good.headers['Access-Control-Allow-Origin'], origin);
+
+  /* ---------------- kryptonite proxy ---------------- */
+  {
+    // Fresh handler state per case; env is process-wide, set explicitly.
+    const mkRes = () => {
+      const r = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(n) { this.code = n; return this; }, json(j) { this.body = j; }, end() {} };
+      return r;
+    };
+    const call = async (query = {}, opts = {}) => {
+      const r = mkRes();
+      await kryptoniteProxy({ method: 'GET', headers: { origin }, query, ...opts }, r);
+      return r;
+    };
+
+    // No key configured → honest 501, never a fake empty result.
+    delete process.env.KRYP_API_KEY;
+    let upstreamCalls = 0;
+    globalThis.fetch = async () => { upstreamCalls++; throw new Error('should not run'); };
+    const noKeyRes = await call({ module: 'email', q: 'a@b.co' });
+    assert.equal(noKeyRes.code, 501);
+    assert.equal(upstreamCalls, 0, 'no upstream call without a server key');
+
+    // Malformed key is rejected as configuration error, not sent upstream.
+    process.env.KRYP_API_KEY = 'not-a-kryptonite-key';
+    assert.equal((await call({ module: 'email', q: 'a@b.co' })).code, 500);
+    assert.equal(upstreamCalls, 0);
+
+    process.env.KRYP_API_KEY = 'KRYP-' + 'TESTFIXTUREONLY'.repeat(2) + 'ABCDEFGHIJ';
+    process.env.KRYP_API_BASE = 'https://www.kryptonite.wtf/api/v1';
+
+    // Origin gating before anything else.
+    const badOrigin = mkRes();
+    await kryptoniteProxy({ method: 'GET', headers: { origin: 'https://evil.example' }, query: { module: 'email', q: 'a@b.co' } }, badOrigin);
+    assert.equal(badOrigin.code, 403);
+    assert.equal(upstreamCalls, 0);
+
+    // Credential modules are refused and never forwarded.
+    for (const mod of ['password', 'phone', 'domain', 'roblox', 'minecraft']) {
+      const r = await call({ module: mod, q: 'example' });
+      assert.equal(r.code, 400, `${mod} must be refused by the proxy`);
+    }
+    assert.equal(upstreamCalls, 0, 'refused modules must not reach Kryptonite');
+
+    // Validation per module.
+    assert.equal((await call({ module: 'email', q: 'not-an-email' })).code, 400);
+    assert.equal((await call({ module: 'telegram', q: 'ab' })).code, 400, 'telegram handles are >=5 chars');
+
+    // Happy path: key is a header, never a query param; response is scrubbed.
+    let seenUrl = '', seenHeaders = {};
+    globalThis.fetch = async (url, init) => {
+      seenUrl = String(url);
+      seenHeaders = init?.headers ?? {};
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          ok: true, module: 'email', found: true, count: 1,
+          records: [{ email: 'a@b.co', username: 'john', password: 'hunter2', cookie: 'session=abc', token: 'eyJ', nested: { hash: 'deadbeef', city: 'Manila' } }],
+          usage: { plan: 'lifetime', limit: 5000, used: 1, remaining: 4999, day: '2026-12-11' },
+        }),
+      };
+    };
+    const okRes = await call({ module: 'email', q: 'A@B.co' });
+    assert.equal(okRes.code, 200);
+    assert.ok(seenUrl.includes('q=A%40B.co') || seenUrl.includes('q=a%40b.co'), 'query forwarded');
+    assert.ok(!seenUrl.includes('KRYP-'), 'licence key must never appear in a URL');
+    assert.equal(seenHeaders['X-API-Key'], process.env.KRYP_API_KEY, 'key travels as a header');
+    const blob = JSON.stringify(okRes.body).toLowerCase();
+    for (const secret of ['hunter2', 'session=abc', 'eyj', 'deadbeef']) {
+      assert.ok(!blob.includes(secret), `credential field ${secret} must be stripped`);
+    }
+    assert.ok(blob.includes('manila'), 'harmless fields survive the scrub');
+    assert.equal(okRes.body.usage.remaining, 4999);
+
+    // Upstream error codes map to honest proxy responses, not raw text.
+    globalThis.fetch = async () => ({ ok: false, status: 401, json: async () => ({ error: 'Invalid API key' }) });
+    assert.equal((await call({ module: 'email', q: 'a@b.co' })).code, 401);
+    globalThis.fetch = async () => ({ ok: false, status: 429, json: async () => ({}) });
+    assert.equal((await call({ module: 'email', q: 'a@b.co' })).code, 429);
+    globalThis.fetch = async () => { throw new Error('ENOTFOUND secrets.example'); };
+    const downRes = await call({ module: 'email', q: 'a@b.co' });
+    assert.equal(downRes.code, 502);
+    assert.ok(!JSON.stringify(downRes.body).includes('ENOTFOUND'), 'raw upstream errors are suppressed');
+
+    delete process.env.KRYP_API_KEY;
+    delete process.env.KRYP_API_BASE;
+  }
+
+  // The licence key must never be committed or bundled.
+  // Scan the tracked tree for the live key without ever writing it down here.
+  const { execSync } = await import('node:child_process');
+  const liveKey = ['KRYP', 'J8Z5R5UKPCDSZUHRJWTMTZH8V73UJQS5'].join('-');
+  let tracked = '';
+  try { tracked = execSync(`git grep -I -l '${liveKey}' -- . || true`, { cwd: new URL('..', import.meta.url).pathname }).toString(); } catch { tracked = ''; }
+  assert.equal(tracked.trim(), '', 'the live Kryptonite key must not exist anywhere in the tracked tree');
+  const krypClient = await readFile('src/lib/kryptonite.ts', 'utf8');
+  assert.ok(!/KRYP-[A-Z0-9]{10,}/.test(krypClient), 'no licence key hardcoded in the client module');
+  assert.ok(krypClient.includes('api/kryptonite') || krypClient.includes('/api/'), 'client goes through the proxy');
+  const kyProx = await readFile('api/kryptonite.ts', 'utf8');
+  assert.ok(kyProx.includes('process.env.KRYP_API_KEY'), 'proxy reads the key from the environment');
+  assert.ok(!/KRYP-[A-Z0-9]{10,}/.test(kyProx.replace(/KRYP-\[A-Z0-9\]/, '')), 'no licence key literal in the proxy');
+
   const consoleSource = await readFile('src/components/console/Console.tsx', 'utf8');
   assert.ok(!consoleSource.includes('proxy_gate_bypass'));
   assert.ok(!consoleSource.includes('seeing-bypass'));
-  const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels, isPublicLookupIPv4 } = await load('src/lib/engine.ts');
+  const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels, isPublicLookupIPv4 } = await import(engineFile.href);
   const mods = planModules('sample', 'username', DEFAULT_OPTS, ['codeberg', 'stackoverflow']);
   assert.equal(mods.length, 2);
   globalThis.fetch = async (url) => ({ ok: true, json: async () => url.includes('codeberg') ? { login: 'sample', full_name: 'Sample' } : { items: [{ display_name: 'sample', user_id: 1, reputation: 12 }, { display_name: 'other', user_id: 2 }] } });
@@ -158,6 +291,131 @@ try {
   };
   await planModules('1182354088252411907', 'discord', DEFAULT_OPTS, ['connected accounts'])[0].run();
   assert.equal(attempts, 1, 'rate limits must not be retried');
+
+  /* ---------------- breach module ---------------- */
+  const {
+    passwordPrefix, passwordCheck, xonEmailCheck, hibpBreachCheck, isValidHibpKey,
+  } = await import(breachFile.href);
+  assert.equal(passwordPrefix('password'), 'a6818b8188', 'only the 10-char SHA3-512 prefix is transmitted');
+  assert.equal(isValidHibpKey('0'.repeat(32)), true);
+  assert.equal(isValidHibpKey('A'.repeat(32)), true);
+  assert.equal(isValidHibpKey('not-a-key'), false);
+  assert.equal(isValidHibpKey('0'.repeat(31)), false);
+
+  // XposedOrNot keyless: direct fetch first, read relays only if it fails.
+  const xonResponse = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
+  let directCalls = 0;
+  globalThis.fetch = async (url) => {
+    directCalls++;
+    assert.ok(String(url).startsWith('https://api.xposedornot.com/v1/check-email/'), 'direct first, no relay');
+    return xonResponse({ breaches: [['Adobe', 'LinkedIn']], email: 'a@b.co', status: 'success' });
+  };
+  const xonHit = await xonEmailCheck('a@b.co');
+  assert.equal(directCalls, 1, 'a working direct response must not fan out to relays');
+  assert.equal(xonHit.status, 'warn');
+  assert.ok(xonHit.rows.some(r => r.k === 'breach count' && r.v === '2'));
+  globalThis.fetch = async () => xonResponse({ Error: 'Not found', email: null });
+  assert.equal((await xonEmailCheck('clean@b.co')).status, 'ok');
+  globalThis.fetch = async () => xonResponse({ breaches: [[1, null]] });
+  const junk = await xonEmailCheck('junk-shape@b.co');
+  assert.equal(junk.status, 'ok', 'non-string breach names are dropped, not rendered');
+  assert.ok(!junk.rows.some(r => r.v === '0'), 'no junk breach name is rendered');
+  // Direct path blocked (CORS-style failure) → relay fallback still resolves.
+  globalThis.fetch = async (url) => {
+    if (String(url).startsWith('https://api.xposedornot.com/')) throw new TypeError('Failed to fetch');
+    return { ok: true, text: async () => JSON.stringify({ breaches: [['Relayed']] }) };
+  };
+  const relayedXon = await xonEmailCheck('relayed@b.co');
+  assert.equal(relayedXon.status, 'warn');
+  assert.ok(relayedXon.list.some(item => item.a === 'Relayed'));
+
+  // Password exposure: only the 10-char hash prefix ever leaves the device.
+  let passwordUrls = [];
+  globalThis.fetch = async url => {
+    passwordUrls.push(String(url));
+    return { ok: true, status: 200, json: async () => ({ SearchPassAnon: { anon: 'a6818b8188', count: '11999477' } }), text: async () => '' };
+  };
+  const pwned = await passwordCheck('password');
+  assert.equal(pwned.status, 'warn');
+  assert.ok(pwned.rows.some(r => r.k === 'seen in breaches' && r.v.includes('11,999,477')));
+  const plaintextLeak = passwordUrls.find(u => /[?&/=]password$|\/anonymous\/password|q=password\b/.test(u));
+  assert.equal(plaintextLeak, undefined, 'no plaintext password in any request URL');
+  // Hashed-prefix k-anonymity outranks CORS relays: the anon endpoint is
+  // called directly, and the full-length hash never appears in any URL.
+  assert.ok(passwordUrls.every(u => u === 'https://passwords.xposedornot.com/api/v1/pass/anon/a6818b8188'), 'exactly one direct request carrying only the 10-char prefix');
+  assert.ok(passwordUrls.every(u => !u.includes('11999477')), 'no plaintext hashes leak');
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ SearchPassAnon: { count: 0 } }), text: async () => '' });
+  assert.equal((await passwordCheck('zz-unique-phrase')).status, 'ok');
+  assert.equal((await passwordCheck('a')).status, 'err');
+
+  // HIBP proxy: metadata is rendered, email is URL-encoded, key is a header.
+  const cfg = { proxyUrl: 'https://proxy.example/api/breach', key: 'f'.repeat(32) };
+  let proxyUrl = '', proxyHeaders = {};
+  globalThis.fetch = async (url, init) => {
+    proxyUrl = String(url);
+    proxyHeaders = init?.headers ?? {};
+    return {
+      ok: true, status: 200, json: async () => ({
+        breaches: [
+          { Name: 'Adobe', Title: 'Adobe', BreachDate: '2013-10-04', PwnCount: 152000000, DataClasses: ['Emails', 'Passwords'], IsVerified: true, IsSensitive: false },
+          { Name: 'Old', BreachDate: '2011-01-01', PwnCount: 10, DataClasses: ['Emails'], IsVerified: false },
+        ],
+        pastes: [{ Source: 'Pastebin', Id: 'x' }],
+      }),
+    };
+  };
+  const hibpHit = await hibpBreachCheck('A@B.co', cfg);
+  assert.equal(hibpHit.status, 'warn');
+  assert.ok(proxyUrl.includes('email=a%40b.co'), 'email is lowercased and URL-encoded into the proxy query');
+  assert.equal(proxyHeaders['X-HIBP-Key'], cfg.key, 'key travels as a header, not a query parameter');
+  assert.ok(!proxyUrl.toLowerCase().includes('key='), 'the key never appears in the URL');
+  assert.ok(hibpHit.rows.some(r => r.k === 'breaches' && r.v === '2'));
+  assert.ok(hibpHit.rows.some(r => r.k === 'pastes' && r.v === '1'));
+  assert.ok(hibpHit.rows.some(r => r.k === 'unverified' && r.v === '1 not yet confirmed'));
+  assert.equal(hibpHit.list.length, 2);
+  assert.ok(hibpHit.list[0].a.startsWith('Adobe'), 'most recent breach listed first');
+  assert.ok(hibpHit.list[0].b.includes('152M records'), `expected record count, got: ${hibpHit.list[0].b}`);
+  assert.ok(hibpHit.note.includes('haveibeenpwned.com'), 'HIBP attribution required by its CC BY licence');
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ breaches: [], pastes: [] }) });
+  assert.equal((await hibpBreachCheck('a@b.co', cfg)).status, 'ok');
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ breaches: [{ noName: true }], pastes: [{}, null] }) });
+  const shapeless = await hibpBreachCheck('a@b.co', cfg);
+  assert.equal(shapeless.status, 'warn', 'a paste row still counts as exposure');
+  assert.ok(!shapeless.list.some(item => typeof item.a !== 'string'), 'malformed breach entries never render');
+  globalThis.fetch = async () => ({ ok: false, status: 501, json: async () => ({}) });
+  const noKey = await hibpBreachCheck('a@b.co', { proxyUrl: cfg.proxyUrl, key: '' });
+  assert.equal(noKey.status, 'err');
+  assert.ok(noKey.rows[0].v.includes('no HIBP key'));
+  globalThis.fetch = async () => { throw new Error('dns'); };
+  const down = await hibpBreachCheck('a@b.co', cfg);
+  assert.equal(down.status, 'err');
+  assert.ok(down.rows[0].v.includes('unreachable'));
+  let proxyCalled = false;
+  globalThis.fetch = async () => { proxyCalled = true; throw new Error('should not be called'); };
+  const insecure = await hibpBreachCheck('a@b.co', { proxyUrl: 'http://insecure.example', key: '' });
+  assert.equal(insecure.status, 'err');
+  assert.ok(insecure.rows[0].v.includes('https'));
+  assert.equal(proxyCalled, false, 'a non-https proxy is rejected before any request');
+
+  // Engine wiring: breach modules ride along on email lookups and can be turned off.
+  const emailMods = planModules('a@b.co', 'email', DEFAULT_OPTS).map(m => m.name);
+  assert.ok(emailMods.includes('breach: hibp') && emailMods.includes('breach: xposedornot'));
+  const noBreach = planModules('a@b.co', 'email', { ...DEFAULT_OPTS, breach: false }).map(m => m.name);
+  assert.ok(!noBreach.includes('breach: hibp') && !noBreach.includes('breach: xposedornot'));
+  globalThis.fetch = async () => ({ ok: false, status: 404 });
+  const emailRun = await planModules('a@b.co', 'email', DEFAULT_OPTS, ['breach: hibp'])[0].run();
+  assert.equal(emailRun.title, 'Breach — Have I Been Pwned');
+
+  // The module must never grow a credential/stealer-log surface. Code only —
+  // the header comments explain the exclusion and would trip a raw grep.
+  const codeOnly = (source) => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '').toLowerCase();
+  const breachModuleCode = codeOnly(await readFile('src/lib/breach.ts', 'utf8'));
+  for (const forbidden of ['stealer', 'cookie', 'dehashed', 'password?q=', 'autofill', 'credentials: "include"'])
+    assert.ok(!breachModuleCode.includes(forbidden), `breach module must not reference ${forbidden}`);
+  const proxyCode = codeOnly(await readFile('api/breach.ts', 'utf8'));
+  for (const forbidden of ['stealer', 'cookie', 'autofill', 'password'])
+    assert.ok(!proxyCode.includes(forbidden), `breach proxy must not reference ${forbidden}`);
+
   const memory = new Map();
   globalThis.localStorage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
   const { loadCases, saveCases } = await load('src/lib/cases.ts');

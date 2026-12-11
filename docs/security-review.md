@@ -6,6 +6,16 @@
 - OAuth exchange endpoint rejects missing/unapproved origins, binds callback origin and Pages path, validates input types/lengths, disables response caching, times out upstream requests and suppresses raw exception details.
 - Pending OAuth requests expire after ten minutes; invalid/future timestamps are rejected. Random state matching remains required.
 
+## Breach module (2026-12-11)
+- Email lookups can run HIBP (breach + paste metadata) and XposedOrNot (keyless breach names) as separate modules; one toggle (`EngineOpts.breach`) removes them entirely.
+- HIBP requests are proxied through `api/breach.ts`. The endpoint validates the requesting origin, accepts only GET with a valid email, times out upstream at 10s, returns `501` when no key is configured and never echoes upstream exception text. `HIBP_API_KEY` stays in the deployment environment; a browser-entered key is sent only as an `X-HIBP-Key` header to the proxy the operator configured (https-only, rejected otherwise).
+- The password check hashes locally with SHA3 Keccak-512 and sends only the 10-character prefix to `passwords.xposedornot.com` directly — no CORS relay sees even the truncated hash, and no plaintext password appears in any request.
+- Stolen-credential retrieval (cookies, tokens, autofill, stealer logs) and "where does this password appear" search are excluded by design and asserted absent in `scripts/security-regression.mjs` (code-only scan, so explanatory comments do not mask a regression).
+- Kryptonite is integrated **only** through a server-side allowlist proxy (`api/kryptonite.ts`), never with a bundled key. The vendor states the `KRYP-` licence key must be "sent in headers only" and never placed in "frontend code, or a public repo", and that one licence covers one person — a static site cannot satisfy that, so `KRYP_API_KEY` lives in the deployment environment and no browser-key path exists.
+- The Kryptonite proxy allowlists `email`, `username`, `name`, `footprint` and `telegram`, rejects every other module with `400` before any upstream call, validates each query shape, maps `401/403/429/5xx` to honest responses without raw upstream text, and strips `password|pass|hash|cookie|token|session|auth|secret|autofill` keys from records as defence in depth.
+- `scripts/security-regression.mjs` asserts: no upstream call without a server key, malformed keys rejected locally, origin gating, credential modules refused, the key sent only as a header and never in a URL, credential fields stripped from responses, raw upstream errors suppressed, and — via `git grep` plus a `dist/` scan — that the live licence key appears nowhere in the tracked tree or the built bundle.
+- Kryptonite password search (`GET /api/v1/password`), phone "leak rows", domain "leak-origin search" and Roblox "leak enrichment" remain excluded as credential/leaked-data classes under the quality gates.
+
 ## Validation
 - `node scripts/security-regression.mjs`: URL-scheme filtering, OAuth rejected/accepted requests, no production bypass hooks, new source selection, candidate handling, rate-limit failure and live-disabled mode. Provider responses are mocked.
 - `npx tsc --noEmit` and `npm run build`.

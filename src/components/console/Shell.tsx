@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import {
-  Search, Bot, Cpu, Eye, Radar, Mail, Globe, MapPin, UserSearch, Split, Bitcoin,
+  Search, Bot, Cpu, Eye, Radar, Mail, Globe, MapPin, UserSearch, Split, Bitcoin, ShieldAlert,
   Network, FolderOpen, History, Bell, Megaphone, CircleHelp, Home, ChevronRight,
   ChevronDown, Menu, Link2, FileSearch, ImageDown, Clapperboard,
 } from "lucide-react";
@@ -26,6 +26,7 @@ export const NAV: NavSection[] = [
       { id: "monitor", label: "Monitor", icon: Eye },
       { id: "deepsearch", label: "Deep Search", icon: Radar },
       { id: "email", label: "Email", icon: Mail },
+      { id: "breach", label: "Breach", icon: ShieldAlert },
       { id: "domain", label: "Domain", icon: Globe },
     ],
   },
@@ -155,6 +156,8 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.20", date: "2026-12-11", items: ["Kryptonite tab — email, username, name, footprint and telegram lookups through a server-side proxy", "KRYP_API_KEY stays on the server: no browser-key path, no key in the bundle, enforced by regression tests", "Credential modules (password, phone, domain, Roblox) refused by the proxy, credential fields scrubbed from responses"] },
+  { v: "v2.19", date: "2026-12-11", items: ["Breach module — HIBP breach + paste metadata behind your own /api/breach proxy, keyless XposedOrNot fallback, k-anonymous password check", "Email runs the breach modules by default; each one can be switched off", "No credential, cookie or stealer-log retrieval by design"] },
   { v: "v2.18", date: "2026-12-06", items: ["Rebrand — the site is now Seeing Eye (All Seeing Eye)", "Landing background removed; the All Seeing Eye now watches the cursor", "Logo background removed — clean mark on transparent"] },
   { v: "v2.17", date: "2026-12-06", items: ["Rebrand — the site is now Seeing Eye (All Seeing Eye), with a new logo and landing background tuned to the theme colors"] },
   { v: "v2.16", date: "2026-12-06", items: ["Colors rebranded — federal navy, blue and gold across the whole console", "Landing background replaced with an FBI on-scene backdrop; the reaper figure removed from the ink field"] },
