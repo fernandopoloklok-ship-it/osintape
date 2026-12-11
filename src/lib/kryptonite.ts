@@ -133,9 +133,18 @@ function groupBySource(records: unknown[]): Array<{ name: string; records: unkno
 /** Anything that looks like a credential is already stripped server-side; this
  *  is a second pass so a browser-side render can never reintroduce one. */
 const BLOCKED_FIELD = /^(password|pass|passwd|pwd|hash|hashed_password|cookie|cookies|token|access_token|refresh_token|session|auth|secret|autofill)$/i;
-/** `redacted` is the proxy's marker that a credential field existed and was
- *  withheld. It is a fact about the record, not a credential, so it survives. */
+/**
+ * Second-pass scrub so a browser render can never reintroduce a credential the
+ * server withheld. When the operator has explicitly enabled full rows the
+ * server already decided to send them, and stripping again here would silently
+ * undo that choice — which is the exact bug this module was fixed for.
+ */
+let allowCredentials = false;
+export function setKryptoniteCredentials(on: boolean): void { allowCredentials = on; }
+export function kryptoniteCredentialsEnabled(): boolean { return allowCredentials; }
+
 function safe(v: unknown): unknown {
+  if (allowCredentials) return v;
   if (Array.isArray(v)) return v.map(safe);
   if (v && typeof v === "object") {
     const out: Record<string, unknown> = {};
@@ -215,6 +224,7 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
   const url = new URL(base.toString());
   url.searchParams.set("module", module);
   url.searchParams.set("q", q);
+  if (allowCredentials) url.searchParams.set("creds", "1");
 
   // Recursive modules (email, username, name, footprint, social) run 30-60s
   // upstream. A 14s cap here killed them and then blamed a missing key, which

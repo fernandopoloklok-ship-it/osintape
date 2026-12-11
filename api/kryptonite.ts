@@ -9,7 +9,7 @@
  * modules are refused, because Kryptonite documents those as plaintext
  * password search, "leak rows", "leak-origin search" and "leak enrichment".
  *
- * GET /api/kryptonite?module=email&q=user@example.com
+ * GET /api/kryptonite?module=email&q=user@example.com[&creds=1]
  *   -> { ok, module, found, count, records, usage }
  *   501 no KRYP_API_KEY, 400 bad module/query, 401/403/429 forwarded, 502 other
  */
@@ -174,20 +174,50 @@ export default async function handler(req: any, res: any) {
   // hit the same endpoint twice and bill two requests for one answer.
   const paths = [...new Set(FANOUT[module] ? FANOUT[module].map(upstreamUrl) : [url])];
 
+  // A 503 from this API is not a permanent failure: it means *their* search
+  // timed out, and the documented remedy is to retry. Surfacing it on the
+  // first attempt made a transient upstream hiccup look like a broken module,
+  // so retry within a deadline the caller can still wait for.
+  const deadline = Date.now() + (SLOW.has(module) ? 145000 : 40000);
+  const attemptCap = SLOW.has(module) ? 42000 : 12000;
+
+  const oneAttempt = async (u: string, cap: number) => {
+    const r = await fetch(u, {
+      headers: {
+        "X-API-Key": key.trim(),
+        Accept: "application/json",
+        "user-agent": "SeeingEye-KryptoniteProxy/1.7",
+      },
+      signal: AbortSignal.timeout(cap),
+    });
+    let j: any = null;
+    try { j = await r.json(); } catch { /* empty */ }
+    return { status: r.status, raw: j };
+  };
+
+  /** Retry 503/504 twice; anything else is final. */
+  const fetchWithRetry = async (u: string) => {
+    let last = { status: 0, raw: null as any };
+    for (let i = 0; i < 3; i++) {
+      const left = deadline - Date.now();
+      if (left < 3000) break;
+      try {
+        last = await oneAttempt(u, Math.min(attemptCap, left));
+      } catch (e) {
+        // Our own timeout counts as retryable too.
+        last = { status: 504, raw: null };
+        if (!(e instanceof Error) || (e.name !== "TimeoutError" && e.name !== "AbortError")) throw e;
+      }
+      if (last.status !== 503 && last.status !== 504) break;
+      if (i < 2 && deadline - Date.now() > 6000) {
+        await new Promise((res) => setTimeout(res, 1500 * (i + 1)));
+      }
+    }
+    return last;
+  };
+
   try {
-    const answers = await Promise.all(paths.map(async (u) => {
-      const r = await fetch(u, {
-        headers: {
-          "X-API-Key": key.trim(),
-          Accept: "application/json",
-          "user-agent": "SeeingEye-KryptoniteProxy/1.6",
-        },
-        signal: AbortSignal.timeout(budget),
-      });
-      let j: any = null;
-      try { j = await r.json(); } catch { /* empty */ }
-      return { status: r.status, raw: j };
-    }));
+    const answers = await Promise.all(paths.map((u) => fetchWithRetry(u)));
 
     // Keep whatever answered successfully; a single dead branch in a fan-out
     // must not blank out the whole answer.
@@ -213,8 +243,12 @@ export default async function handler(req: any, res: any) {
     }
     const raw: any = mergeAnswers(good);
 
-    // Defence in depth: strip credential-shaped fields even though the
-    // allowlist above already avoids the modules that return them.
+    // Credential fields are withheld by default. The licence holder can ask
+    // for the full rows with `&creds=1`; that is an informed choice made by the
+    // operator running the deployment, and the UI states it plainly. Without
+    // the flag nothing credential-shaped leaves the server, and every record
+    // that lost a field says so via `redacted`.
+    const includeCred = /^(1|true|yes|on)$/i.test(String(req.query?.creds || ""));
     const BLOCKED = /^(password|pass|passwd|pwd|hash|hashed_password|cookie|cookies|token|session|auth|secret|autofill)$/i;
     /**
      * Strip credential fields — but never silently. A stealer-log row is
@@ -226,6 +260,7 @@ export default async function handler(req: any, res: any) {
      * the server; the *fact* that it exists does.
      */
     const scrub = (v: unknown): unknown => {
+      if (includeCred) return v;
       if (Array.isArray(v)) return v.map(scrub);
       if (v && typeof v === "object") {
         const out: Record<string, unknown> = {};
@@ -262,7 +297,7 @@ export default async function handler(req: any, res: any) {
       else bySource.set(name, [rec]);
     }
     const sources = [...bySource.entries()]
-      .map(([name, recs]) => ({ name, count: recs.length, records: recs.slice(0, 50) }))
+      .map(([name, recs]) => ({ name, count: recs.length, records: recs.slice(0, 250) }))
       .sort((a, b) => b.count - a.count);
 
     // Pass through module-specific objects verbatim (scrubbed). Dropping these
@@ -304,7 +339,7 @@ export default async function handler(req: any, res: any) {
     // Cap the passthrough. A single ip query can nest hundreds of leak rows in
     // `ip.leaks`; forwarding that verbatim produced a multi-megabyte response
     // that the browser then had to parse. Truncate arrays and note the cut.
-    const MAX_ARRAY = 60;
+    const MAX_ARRAY = 250;
     const capDeep = (v: unknown, depth = 0): unknown => {
       if (depth > 6) return undefined;
       if (Array.isArray(v)) {
@@ -320,7 +355,7 @@ export default async function handler(req: any, res: any) {
         }
         return out;
       }
-      if (typeof v === "string" && v.length > 400) return `${v.slice(0, 400)}…`;
+      if (typeof v === "string" && v.length > 2000) return `${v.slice(0, 2000)}…`;
       return v;
     };
 
@@ -345,7 +380,7 @@ export default async function handler(req: any, res: any) {
     for (const n of nestedCorpora) {
       const existing = sources.find((x) => x.name === n.name);
       if (existing) continue; // already counted from top-level records
-      sources.push({ name: n.name, count: n.count, records: n.records.slice(0, 50) });
+      sources.push({ name: n.name, count: n.count, records: n.records.slice(0, 250) });
     }
     sources.sort((a, b) => b.count - a.count);
     const totalFound = records.length + nestedCorpora.reduce((sum, n) => sum + n.count, 0);
