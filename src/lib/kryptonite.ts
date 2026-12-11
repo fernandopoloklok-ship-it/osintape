@@ -226,23 +226,39 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
   url.searchParams.set("q", q);
   if (allowCredentials) url.searchParams.set("creds", "1");
 
-  // Recursive modules (email, username, name, footprint, social) run 30-60s
-  // upstream. A 14s cap here killed them and then blamed a missing key, which
-  // is wrong: a key problem is a 401/501 from the server, not a slow lookup.
-  // Keep this above the proxy's own 55s budget so its answer wins.
+  // The proxy retries upstream 503s inside a 145s deadline for slow modules.
+  // This cap used to be 65s, so the browser abandoned a lookup the server was
+  // still working on and the operator saw "timed out" for a query that was
+  // about to succeed. The cap must sit *above* the proxy's own deadline, or
+  // the proxy's answer can never win. Vercel allows 300s per invocation.
   const slow = module === "email" || module === "username" || module === "name"
     || module === "footprint" || module === "discord" || module === "social";
-  const capSeconds = slow ? 65 : 20;
+  const capSeconds = slow ? 165 : 45;
 
-  let res: Response;
-  try {
-    res = await fetch(url.toString(), {
-      credentials: "omit",
-      redirect: "error",
-      signal: AbortSignal.timeout(capSeconds * 1000),
-    });
-  } catch (e) {
-    const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+  /**
+   * One attempt. A browser timeout is not a final answer: the request may
+   * still be running server-side, so retry once before giving up — and say
+   * plainly which side timed out, because "proxy was still working" and "the
+   * lookup really is too slow" need different responses from the operator.
+   */
+  let res: Response | null = null;
+  let lastError = "";
+  for (let attempt = 0; attempt < 2 && !res; attempt++) {
+    try {
+      res = await fetch(url.toString(), {
+        credentials: "omit",
+        redirect: "error",
+        signal: AbortSignal.timeout(capSeconds * 1000),
+      });
+    } catch (e) {
+      const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+      lastError = timedOut ? "timeout" : "unreachable";
+      if (!timedOut) break; // a network failure will not fix itself
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 1200));
+    }
+  }
+
+  if (!res) {
     return {
       module,
       body: null,
@@ -251,10 +267,13 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
         status: "err",
         rows: [{
           k: "status",
-          v: timedOut
-            ? `${module} lookup timed out in the browser after ${capSeconds}s — the proxy was still working; retry`
+          v: lastError === "timeout"
+            ? `${module} did not finish within ${capSeconds}s, retried once. This module walks a graph of related records and is genuinely slow — try a narrower selector, or the same module from the Kryptonite site.`
             : "could not reach the proxy — check your connection or an extension blocking *.vercel.app",
         }],
+        note: lastError === "timeout"
+          ? "Quota is not consumed by a timeout on this side; the upstream lookup may still complete."
+          : undefined,
       },
     };
   }

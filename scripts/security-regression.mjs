@@ -177,9 +177,33 @@ try {
     }
     assert.equal(upstreamCalls, 0, 'refused modules must not reach Kryptonite');
 
-    // Validation per module.
-    assert.equal((await call({ module: 'email', q: 'not-an-email' })).code, 400);
-    assert.equal((await call({ module: 'telegram', q: 'ab' })).code, 400, 'telegram handles are >=5 chars');
+    // Validation per module — and the rejection must say what to fix, not just
+    // "invalid query", which reads like a broken module.
+    const badEmail = await call({ module: 'email', q: 'not-an-email' });
+    assert.equal(badEmail.code, 400);
+    assert.ok(/email address/.test(badEmail.body.error), 'an invalid email explains the shape it needs');
+    const badTg = await call({ module: 'telegram', q: 'ab' });
+    assert.equal(badTg.code, 400, 'telegram handles are >=5 chars');
+    assert.ok(/5-32/.test(badTg.body.error), 'the telegram rejection states the length rule');
+
+    // Handles real users type must be accepted: dots, underscores, a leading @,
+    // unicode, and a trailing dot are all legal handle characters.
+    for (const handle of ['_sample_', 'user.name', '@user-name', 'naïve', 'user_name', 'a.b-c']) {
+      const r = await call({ module: 'username', q: handle });
+      assert.notEqual(r.code, 400, `the handle "${handle}" must not be rejected as invalid`);
+    }
+    // A too-short snowflake explains itself instead of a generic 400.
+    const shortId = await call({ module: 'discord', q: '12345' });
+    assert.equal(shortId.code, 400);
+    assert.ok(/15-25 digits|Discord ID/.test(shortId.body.error), 'a bad snowflake explains the format');
+    // An out-of-range octet is called out.
+    const badIp = await call({ module: 'ip', q: '999.1.1.1' });
+    assert.equal(badIp.code, 400);
+    assert.ok(/0-255/.test(badIp.body.error), 'an out-of-range IPv4 octet is explained');
+    // An unknown module lists what IS enabled instead of a dead end.
+    const badMod = await call({ module: 'stealer', q: 'x' });
+    assert.equal(badMod.code, 400);
+    assert.ok(badMod.body.error.includes('email'), 'the unknown-module error lists the enabled modules');
 
     // Happy path: key is a header, never a query param; response is scrubbed.
     let seenUrl = '', seenHeaders = {};
