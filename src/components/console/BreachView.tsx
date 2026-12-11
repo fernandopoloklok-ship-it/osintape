@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { Database, ExternalLink, KeyRound, RefreshCw, Search, ShieldAlert, ShieldCheck, Skull } from "lucide-react";
+import { Database, ExternalLink, KeyRound, Radar, RefreshCw, Search, ShieldAlert, ShieldCheck, Skull } from "lucide-react";
 import type { BreachResult, HIBPConfig } from "../../lib/breach";
+import type { KryptoniteModule, KryptoniteUsage } from "../../lib/kryptonite";
+import {
+  DEFAULT_KRYPTONITE_PROXY, KRYPTONITE_MODULES, kryptoniteLookup,
+  loadKryptoniteProxy, saveKryptoniteProxy,
+} from "../../lib/kryptonite";
 import {
   clearHIBPConfig, hibpBreachCheck, isValidHibpKey, loadHIBPConfig, passwordCheck,
   passwordPrefix, saveHIBPConfig, xonEmailCheck,
@@ -117,17 +122,26 @@ function SettingsPanel({ cfg, onSave }: { cfg: HIBPConfig; onSave: (c: HIBPConfi
 
 /* ------------------------------ views ------------------------------ */
 
-type Tab = "email" | "password";
+type Tab = "email" | "password" | "kryptonite";
 
 export function BreachView() {
   const { pushEvent, pushNotif, bumpSession, opts, toast, setOpts } = useStore();
   const enabled = opts.breach !== false;
+  const krypEnabled = opts.kryptonite !== false;
   const [tab, setTab] = useState<Tab>("email");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<BreachResult[]>([]);
   const [cfg, setCfg] = useState<HIBPConfig>(() => loadHIBPConfig());
+  const [krypProxy, setKrypProxy] = useState<string>(() => loadKryptoniteProxy());
+  const [krypInput, setKrypInput] = useState(krypProxy);
+  const [krypModule, setKrypModule] = useState<KryptoniteModule>("email");
+  const [krypQ, setKrypQ] = useState("");
+  const [krypBusy, setKrypBusy] = useState(false);
+  const [krypResult, setKrypResult] = useState<BreachResult | null>(null);
+  const [krypUsage, setKrypUsage] = useState<KryptoniteUsage | undefined>();
+  const krypMeta = KRYPTONITE_MODULES.find((m) => m.id === krypModule) ?? KRYPTONITE_MODULES[0];
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
   const prefix = useMemo(() => (password.length >= 2 ? passwordPrefix(password) : ""), [password]);
@@ -154,6 +168,19 @@ export function BreachView() {
       toast("No exposure returned by the enabled sources", "ok");
     }
     setBusy(false);
+  };
+
+  const runKryptonite = async () => {
+    const q = krypQ.trim();
+    if (!q || krypBusy) return;
+    setKrypBusy(true);
+    bumpSession();
+    pushEvent("cmd", `kryptonite ${krypModule} → ${q}`);
+    const { result, usage } = await kryptoniteLookup(krypProxy, krypModule, q);
+    setKrypResult(result);
+    setKrypUsage(usage);
+    pushEvent(result.status === "ok" ? "ok" : result.status === "warn" ? "warn" : "err", `kryptonite ${krypModule} → ${result.status.toUpperCase()}`);
+    setKrypBusy(false);
   };
 
   const runPassword = async () => {
@@ -185,7 +212,7 @@ export function BreachView() {
 
       {/* tabs */}
       <div className="inline-flex items-center rounded-lg border border-ink-600 bg-ink-900 p-0.5 gap-0.5 mb-5">
-        {([["email", "Email exposure", <Database key="d" size={11} />], ["password", "Password check", <KeyRound key="k" size={11} />]] as const).map(([v, label, icon]) => (
+        {([["email", "Email exposure", <Database key="d" size={11} />], ["password", "Password check", <KeyRound key="k" size={11} />], ["kryptonite", "Kryptonite", <Radar key="r" size={11} />]] as const).map(([v, label, icon]) => (
           <button key={v} onClick={() => { setTab(v as Tab); setResults([]); }}
             className={cn(
               "focusable rounded-md font-medium px-3 h-7 text-[12px] inline-flex items-center gap-1.5 transition-colors cursor-pointer",
@@ -198,7 +225,43 @@ export function BreachView() {
 
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4 items-start">
         <div>
-          {tab === "email" ? (
+          {tab === "kryptonite" ? (
+            <>
+              <div className="flex flex-wrap gap-1.5 mb-2">
+                {KRYPTONITE_MODULES.map((m) => (
+                  <button key={m.id} onClick={() => { setKrypModule(m.id); setKrypResult(null); }}
+                    className={cn(
+                      "focusable h-7 px-3 rounded-full border text-[11.5px] font-medium transition-colors cursor-pointer",
+                      krypModule === m.id ? "border-ink-400 bg-ink-700 text-ink-100" : "border-ink-700 text-ink-400 hover:text-ink-200 hover:border-ink-500",
+                    )}>
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input value={krypQ} onChange={(e) => setKrypQ(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && runKryptonite()}
+                  placeholder={krypMeta.placeholder} spellCheck={false} autoComplete="off"
+                  className={cn(inputCls, "h-10 flex-1 font-mono")} />
+                <Btn kind="solid" className="h-10 px-5" disabled={!krypQ.trim() || krypBusy || !krypEnabled} onClick={runKryptonite}>
+                  {krypBusy ? <><RefreshCw size={13} className="animate-spin" /> Querying</> : <><Radar size={13} /> Query proxy</>}
+                </Btn>
+              </div>
+              <p className="mt-3 font-mono text-[10px] text-ink-500">
+                key lives on the server · credential modules refused · only {KRYPTONITE_MODULES.length} metadata modules reachable
+              </p>
+              <div className="mt-6">
+                {!krypResult ? (
+                  <Empty icon={<Radar size={26} />} title={krypBusy ? "Querying Kryptonite…" : "No Kryptonite query yet"}
+                    sub="email · username · name · footprint · telegram" />
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <BreachCard r={krypResult} />
+                  </div>
+                )}
+              </div>
+            </>
+          ) : tab === "email" ? (
             <>
               <div className="flex flex-col sm:flex-row gap-2">
                 <input value={email} onChange={(e) => setEmail(e.target.value)}
@@ -258,6 +321,39 @@ export function BreachView() {
         </div>
 
         <div className="space-y-4">
+          <Panel>
+            <PanelTitle right={<Tag tone="dim">{krypUsage?.remaining !== undefined ? `${krypUsage.remaining} left` : "key · server"}</Tag>}>
+              Kryptonite proxy
+            </PanelTitle>
+            <p className="text-[11.5px] text-ink-400 leading-relaxed mb-3">
+              Queries go to <code className="font-mono text-ink-300">api/kryptonite.ts</code>, which holds the
+              <code className="font-mono text-ink-300"> KRYP_API_KEY</code>. The licence key never reaches this browser or the bundle.
+            </p>
+            <label className="block">
+              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-400">proxy url</span>
+              <input value={krypInput} onChange={(e) => setKrypInput(e.target.value)} spellCheck={false} autoComplete="off"
+                placeholder={DEFAULT_KRYPTONITE_PROXY}
+                className={cn(inputCls, "mt-1.5 font-mono", !/^https:\/\//i.test(krypInput.trim()) && "border-blood/60")} />
+            </label>
+            <div className="flex items-center gap-2 mt-3">
+              <Btn kind="line" disabled={!/^https:\/\//i.test(krypInput.trim())}
+                onClick={() => { saveKryptoniteProxy(krypInput.trim()); setKrypProxy(loadKryptoniteProxy()); toast("Kryptonite proxy saved", "ok"); }}>
+                Save
+              </Btn>
+              <Btn kind="line" onClick={() => { saveKryptoniteProxy(DEFAULT_KRYPTONITE_PROXY); setKrypInput(DEFAULT_KRYPTONITE_PROXY); setKrypProxy(DEFAULT_KRYPTONITE_PROXY); }}>
+                Default
+              </Btn>
+              <button onClick={() => setOpts({ ...opts, kryptonite: !krypEnabled })}
+                className="focusable ml-auto text-[11px] text-ink-400 hover:text-ink-200 cursor-pointer underline-offset-2 hover:underline">
+                {krypEnabled ? "disable module" : "enable module"}
+              </button>
+            </div>
+            {krypUsage && (
+              <p className="mt-3 pt-3 border-t border-ink-750 font-mono text-[10px] text-ink-500">
+                plan {krypUsage.plan ?? "—"} · used {krypUsage.used ?? "—"} · remaining {krypUsage.remaining ?? "—"} · {krypUsage.day ?? ""}
+              </p>
+            )}
+          </Panel>
           <SettingsPanel cfg={cfg} onSave={setCfg} />
           <Panel>
             <PanelTitle>what this module does not do</PanelTitle>

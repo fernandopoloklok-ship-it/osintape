@@ -1,6 +1,10 @@
 import { md5 } from "js-md5";
 import { hibpBreachCheck, xonEmailCheck, loadHIBPConfig } from "./breach";
 import type { BreachResult } from "./breach";
+import { kryptoniteLookup, loadKryptoniteProxy } from "./kryptonite";
+
+/** Non-credential Kryptonite modules only; the proxy enforces the same list. */
+export const KRYPTONITE_EMAIL_MODULES = ["email", "footprint"] as const;
 
 /* ============================= types ============================= */
 
@@ -37,8 +41,9 @@ export interface EngineOpts {
   index: boolean;     // heuristic presence sweep
   pivots: boolean;    // dork / pivot cards
   breach?: boolean;   // breach-exposure module (default on; opt out per device)
+  kryptonite?: boolean; // Kryptonite metadata via server proxy (default on)
 }
-export const DEFAULT_OPTS: EngineOpts = { live: true, index: true, pivots: true, breach: true };
+export const DEFAULT_OPTS: EngineOpts = { live: true, index: true, pivots: true, breach: true, kryptonite: true };
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -791,6 +796,10 @@ function breachHibpModule(email: string): Mod {
 
 function breachXonModule(email: string): Mod {
   return async () => fromBreach(await xonEmailCheck(email));
+}
+
+function kryptoniteModule(module: "email" | "footprint", q: string): Mod {
+  return async () => fromBreach((await kryptoniteLookup(loadKryptoniteProxy(), module, q)).result);
 }
 
 export async function tiktokRelay(handle: string): Promise<ModuleResult | null> {
@@ -2099,6 +2108,10 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       if (opts.breach !== false) {
         live("breach: hibp", breachHibpModule(q));
         live("breach: xposedornot", breachXonModule(q));
+      }
+      if (opts.kryptonite !== false) {
+        live("kryptonite: email", kryptoniteModule("email", q));
+        live("kryptonite: footprint", kryptoniteModule("footprint", q));
       }
       live("breach corpus", breachMod(q));
       live("emailrep", emailrepMod(q));

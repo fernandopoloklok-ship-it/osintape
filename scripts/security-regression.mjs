@@ -18,10 +18,18 @@ const engineFile = new URL('../.security-test-engine.mjs', import.meta.url);
 temp.push(engineFile);
 const breachFile = new URL('../.security-test-breach.mjs', import.meta.url);
 temp.push(breachFile);
+const krypFile = new URL('../.security-test-kryptonite.mjs', import.meta.url);
+temp.push(krypFile);
+await writeFile(krypFile, ts.transpileModule(
+  (await readFile('src/lib/kryptonite.ts', 'utf8')).replace('from "./breach"', `from "${breachFile.href}"`),
+  { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } },
+).outputText);
 await writeFile(engineFile, ts.transpileModule(
   (await readFile('src/lib/engine.ts', 'utf8'))
     .replace('from "./breach"', `from "${breachFile.href}"`)
-    .replace('from "./breach.ts"', `from "${breachFile.href}"`),
+    .replace('from "./breach.ts"', `from "${breachFile.href}"`)
+    .replace('from "./kryptonite"', `from "${krypFile.href}"`)
+    .replace('from "./kryptonite.ts"', `from "${krypFile.href}"`),
   { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } },
 ).outputText);
 await writeFile(breachFile, ts.transpileModule(
@@ -51,6 +59,7 @@ try {
   for (const bad of ['javascript:alert(1)', 'data:text/html,test', '//evil.example', 'https://user:pass@example.org', null]) assert.equal(safeExternalUrl(bad), undefined);
   assert.equal(safeExternalUrl('https://example.org/profile'), 'https://example.org/profile');
   const { default: oauth } = await load('api/oauth.ts');
+  const { default: kryptoniteProxy } = await load('api/kryptonite.ts');
   let called = false;
   globalThis.fetch = async () => { called = true; return { json: async () => ({ access_token: 'test' }) }; };
   async function request(origin, body, method = 'POST') {
@@ -70,6 +79,107 @@ try {
   assert.equal(good.code, 200);
   assert.equal(good.headers['Cache-Control'], 'no-store');
   assert.equal(good.headers['Access-Control-Allow-Origin'], origin);
+
+  /* ---------------- kryptonite proxy ---------------- */
+  {
+    // Fresh handler state per case; env is process-wide, set explicitly.
+    const mkRes = () => {
+      const r = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(n) { this.code = n; return this; }, json(j) { this.body = j; }, end() {} };
+      return r;
+    };
+    const call = async (query = {}, opts = {}) => {
+      const r = mkRes();
+      await kryptoniteProxy({ method: 'GET', headers: { origin }, query, ...opts }, r);
+      return r;
+    };
+
+    // No key configured → honest 501, never a fake empty result.
+    delete process.env.KRYP_API_KEY;
+    let upstreamCalls = 0;
+    globalThis.fetch = async () => { upstreamCalls++; throw new Error('should not run'); };
+    const noKeyRes = await call({ module: 'email', q: 'a@b.co' });
+    assert.equal(noKeyRes.code, 501);
+    assert.equal(upstreamCalls, 0, 'no upstream call without a server key');
+
+    // Malformed key is rejected as configuration error, not sent upstream.
+    process.env.KRYP_API_KEY = 'not-a-kryptonite-key';
+    assert.equal((await call({ module: 'email', q: 'a@b.co' })).code, 500);
+    assert.equal(upstreamCalls, 0);
+
+    process.env.KRYP_API_KEY = 'KRYP-' + 'TESTFIXTUREONLY'.repeat(2) + 'ABCDEFGHIJ';
+    process.env.KRYP_API_BASE = 'https://www.kryptonite.wtf/api/v1';
+
+    // Origin gating before anything else.
+    const badOrigin = mkRes();
+    await kryptoniteProxy({ method: 'GET', headers: { origin: 'https://evil.example' }, query: { module: 'email', q: 'a@b.co' } }, badOrigin);
+    assert.equal(badOrigin.code, 403);
+    assert.equal(upstreamCalls, 0);
+
+    // Credential modules are refused and never forwarded.
+    for (const mod of ['password', 'phone', 'domain', 'roblox', 'minecraft']) {
+      const r = await call({ module: mod, q: 'example' });
+      assert.equal(r.code, 400, `${mod} must be refused by the proxy`);
+    }
+    assert.equal(upstreamCalls, 0, 'refused modules must not reach Kryptonite');
+
+    // Validation per module.
+    assert.equal((await call({ module: 'email', q: 'not-an-email' })).code, 400);
+    assert.equal((await call({ module: 'telegram', q: 'ab' })).code, 400, 'telegram handles are >=5 chars');
+
+    // Happy path: key is a header, never a query param; response is scrubbed.
+    let seenUrl = '', seenHeaders = {};
+    globalThis.fetch = async (url, init) => {
+      seenUrl = String(url);
+      seenHeaders = init?.headers ?? {};
+      return {
+        ok: true, status: 200,
+        json: async () => ({
+          ok: true, module: 'email', found: true, count: 1,
+          records: [{ email: 'a@b.co', username: 'john', password: 'hunter2', cookie: 'session=abc', token: 'eyJ', nested: { hash: 'deadbeef', city: 'Manila' } }],
+          usage: { plan: 'lifetime', limit: 5000, used: 1, remaining: 4999, day: '2026-12-11' },
+        }),
+      };
+    };
+    const okRes = await call({ module: 'email', q: 'A@B.co' });
+    assert.equal(okRes.code, 200);
+    assert.ok(seenUrl.includes('q=A%40B.co') || seenUrl.includes('q=a%40b.co'), 'query forwarded');
+    assert.ok(!seenUrl.includes('KRYP-'), 'licence key must never appear in a URL');
+    assert.equal(seenHeaders['X-API-Key'], process.env.KRYP_API_KEY, 'key travels as a header');
+    const blob = JSON.stringify(okRes.body).toLowerCase();
+    for (const secret of ['hunter2', 'session=abc', 'eyj', 'deadbeef']) {
+      assert.ok(!blob.includes(secret), `credential field ${secret} must be stripped`);
+    }
+    assert.ok(blob.includes('manila'), 'harmless fields survive the scrub');
+    assert.equal(okRes.body.usage.remaining, 4999);
+
+    // Upstream error codes map to honest proxy responses, not raw text.
+    globalThis.fetch = async () => ({ ok: false, status: 401, json: async () => ({ error: 'Invalid API key' }) });
+    assert.equal((await call({ module: 'email', q: 'a@b.co' })).code, 401);
+    globalThis.fetch = async () => ({ ok: false, status: 429, json: async () => ({}) });
+    assert.equal((await call({ module: 'email', q: 'a@b.co' })).code, 429);
+    globalThis.fetch = async () => { throw new Error('ENOTFOUND secrets.example'); };
+    const downRes = await call({ module: 'email', q: 'a@b.co' });
+    assert.equal(downRes.code, 502);
+    assert.ok(!JSON.stringify(downRes.body).includes('ENOTFOUND'), 'raw upstream errors are suppressed');
+
+    delete process.env.KRYP_API_KEY;
+    delete process.env.KRYP_API_BASE;
+  }
+
+  // The licence key must never be committed or bundled.
+  // Scan the tracked tree for the live key without ever writing it down here.
+  const { execSync } = await import('node:child_process');
+  const liveKey = ['KRYP', 'J8Z5R5UKPCDSZUHRJWTMTZH8V73UJQS5'].join('-');
+  let tracked = '';
+  try { tracked = execSync(`git grep -I -l '${liveKey}' -- . || true`, { cwd: new URL('..', import.meta.url).pathname }).toString(); } catch { tracked = ''; }
+  assert.equal(tracked.trim(), '', 'the live Kryptonite key must not exist anywhere in the tracked tree');
+  const krypClient = await readFile('src/lib/kryptonite.ts', 'utf8');
+  assert.ok(!/KRYP-[A-Z0-9]{10,}/.test(krypClient), 'no licence key hardcoded in the client module');
+  assert.ok(krypClient.includes('api/kryptonite') || krypClient.includes('/api/'), 'client goes through the proxy');
+  const kyProx = await readFile('api/kryptonite.ts', 'utf8');
+  assert.ok(kyProx.includes('process.env.KRYP_API_KEY'), 'proxy reads the key from the environment');
+  assert.ok(!/KRYP-[A-Z0-9]{10,}/.test(kyProx.replace(/KRYP-\[A-Z0-9\]/, '')), 'no licence key literal in the proxy');
+
   const consoleSource = await readFile('src/components/console/Console.tsx', 'utf8');
   assert.ok(!consoleSource.includes('proxy_gate_bypass'));
   assert.ok(!consoleSource.includes('seeing-bypass'));

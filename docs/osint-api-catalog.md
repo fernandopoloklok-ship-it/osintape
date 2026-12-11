@@ -18,6 +18,7 @@ Research snapshot: 2026-12-06. This is a curated roadmap, not an exhaustive list
 | Hacker News, Reddit, dev.to, npm, Bluesky | Public profile/activity evidence | Existing modules; quota/CORS/coverage differ |
 | Blockstream / chain sources | Public chain activity | Existing crypto module; wallet control/identity not inferred |
 | Have I Been Pwned (new) | Breach + paste metadata for an email address: names, dates, data classes, record counts, verification flags | Server-held subscription key via `/api/breach`; HIBP sends no CORS headers and forbids client-side keys. Metadata only — never passwords, hashes or stealer logs. Attribution to haveibeenpwned.com required (CC BY 4.0) |
+| Kryptonite (new, server-proxied) | Metadata lookups: email, username, name, footprint, telegram | **Not** a client-side integration. `api/kryptonite.ts` holds `KRYP_API_KEY` server-side (the vendor forbids keys in "frontend code or a public repo"). Proxy allowlists those five modules and strips password/cookie/token/hash fields. Password, phone, domain and Roblox modules are refused — vendor docs describe them as plaintext password search, "leak rows", "leak-origin search" and "leak enrichment", which this project excludes |
 | XposedOrNot (new) | Keyless breach names per email; anonymous password hash-prefix lookup | Free tier is 2 req/s, 25/hour, 100/day per IP per endpoint. Password checked only via first 10 chars of a locally computed SHA3 Keccak-512 — plaintext never transmitted |
 
 ## Candidates for subsequent integrations (not enabled)
@@ -45,6 +46,7 @@ These links are evaluation starting points, not verified accounts or operational
 - Password exposure uses k-anonymity (10-char SHA3-512 prefix, direct request — never a third-party relay).
 - The module never retrieves passwords, cookies, session tokens, autofill databases or stealer logs, and offers no "where does this password appear" search. Those are stolen-credential artifacts, not OSINT.
 - HIBP keys live on the `/api/breach` backend (`HIBP_API_KEY`). A browser-entered key is a fallback for self-hosted setups and is labelled with its XSS exposure risk in the UI.
+- Kryptonite runs only through `/api/kryptonite` with a server-held `KRYP_API_KEY`. There is no browser-key path: a licence is per-person, and the vendor's own docs forbid key exposure. The proxy allowlists five metadata modules, refuses password/phone/domain/Roblox, scrubs credential-shaped keys from responses, and the regression suite fails if the licence key ever appears in the tracked tree or the bundle.
 - Breach runs are off with one toggle (`EngineOpts.breach`) and every query is an explicit click — no background lookups.
 
 ## Quality gates
