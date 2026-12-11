@@ -6,6 +6,13 @@
 - OAuth exchange endpoint rejects missing/unapproved origins, binds callback origin and Pages path, validates input types/lengths, disables response caching, times out upstream requests and suppresses raw exception details.
 - Pending OAuth requests expire after ten minutes; invalid/future timestamps are rejected. Random state matching remains required.
 
+## Breach module (2026-12-11)
+- Email lookups can run HIBP (breach + paste metadata) and XposedOrNot (keyless breach names) as separate modules; one toggle (`EngineOpts.breach`) removes them entirely.
+- HIBP requests are proxied through `api/breach.ts`. The endpoint validates the requesting origin, accepts only GET with a valid email, times out upstream at 10s, returns `501` when no key is configured and never echoes upstream exception text. `HIBP_API_KEY` stays in the deployment environment; a browser-entered key is sent only as an `X-HIBP-Key` header to the proxy the operator configured (https-only, rejected otherwise).
+- The password check hashes locally with SHA3 Keccak-512 and sends only the 10-character prefix to `passwords.xposedornot.com` directly — no CORS relay sees even the truncated hash, and no plaintext password appears in any request.
+- Stolen-credential retrieval (cookies, tokens, autofill, stealer logs) and "where does this password appear" search are excluded by design and asserted absent in `scripts/security-regression.mjs` (code-only scan, so explanatory comments do not mask a regression).
+- External "breach panel" services (e.g. kryptonite.wtf) were evaluated and rejected: their published feature set includes password, cookie, token and stealer-log returns, which this project's quality gates forbid.
+
 ## Validation
 - `node scripts/security-regression.mjs`: URL-scheme filtering, OAuth rejected/accepted requests, no production bypass hooks, new source selection, candidate handling, rate-limit failure and live-disabled mode. Provider responses are mocked.
 - `npx tsc --noEmit` and `npm run build`.

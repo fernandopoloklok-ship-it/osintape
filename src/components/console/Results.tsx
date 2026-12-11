@@ -1,10 +1,45 @@
 import { safeExternalUrl } from "../../lib/safe-url";
-import { ExternalLink, Download, RefreshCw, Plus, X } from "lucide-react";
+import { ExternalLink, Download, RefreshCw, Plus, X, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { LookupRecord, ModuleResult } from "../../lib/engine";
 import { TYPE_LABEL, download } from "../../lib/engine";
 import { useStore } from "../../lib/store";
 import { Btn, CopyBtn, KV, Panel, Tag, seeingEyeLogoUrl } from "../ui";
 import { cn } from "../../utils/cn";
+
+/* ---------- breach exposure card ---------- */
+function BreachCard({ r }: { r: ModuleResult }) {
+  const tone = r.status === "ok" ? "text-signal" : r.status === "warn" ? "text-amberish" : "text-danger";
+  const exposed = r.status === "warn";
+  return <Panel pad={false} className="anim-card overflow-hidden self-start">
+    <div className="flex items-center gap-2 px-3 py-2 border-b border-ink-750">
+      {exposed ? <ShieldAlert size={13} className={tone} /> : <ShieldCheck size={13} className={tone} />}
+      <h3 className="font-disp font-semibold text-[13px] text-ink-100 flex-1 min-w-0 truncate">{r.title}</h3>
+      <span className={cn("font-mono text-[10px] uppercase", tone)}>{exposed ? "exposed" : r.status === "ok" ? "clean" : "failed"}</span>
+    </div>
+    <div className="p-3">
+      {r.rows.map((row, i) => <KV key={i} k={row.k} v={row.v} mono={row.mono} />)}
+      {!!r.list?.length && <div className="mt-2.5 space-y-1">
+        {r.list.slice(0, 6).map((item, i) => (
+          <p key={i} className="text-[11.5px] text-ink-200 break-words">
+            <span className="text-ink-500 font-mono mr-2">{String(i + 1).padStart(2, "0")}</span>
+            {item.a}{item.b && <span className="text-ink-400"> — {item.b}</span>}
+          </p>
+        ))}
+        {r.list.length > 6 && <p className="text-[10.5px] text-ink-500">… +{r.list.length - 6} more</p>}
+      </div>}
+      {r.note && <p className="mt-2.5 text-[11px] leading-relaxed text-ink-400">{r.note}</p>}
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
+        {r.links?.slice(0, 4).filter(l => safeExternalUrl(l.url)).map((l, i) => (
+          <a key={i} href={safeExternalUrl(l.url)} target="_blank" rel="noreferrer"
+            className="focusable text-[11px] text-ink-300 hover:text-ink-100 inline-flex items-center gap-1">
+            {l.label}<ExternalLink size={10} />
+          </a>
+        ))}
+        <span className="ml-auto text-[10px] text-ink-500">Source: {r.source}</span>
+      </div>
+    </div>
+  </Panel>;
+}
 
 /* ---------- terminal status stamp ---------- */
 function Stamp({ status }: { status: ModuleResult["status"] }) {
@@ -80,6 +115,7 @@ function ConnectedAccountsCard({ r }: { r: ModuleResult }) {
 
 /* ---------- dossier card ---------- */
 export function ModuleCard({ r, index = 0 }: { r: ModuleResult; index?: number }) {
+  if (r.title.startsWith("Breach — ")) return <BreachCard r={r} />;
   if (r.title === "Discord profile") return <DiscordProfileCard r={r} />;
   if (r.title === "Connected accounts") return <ConnectedAccountsCard r={r} />;
   const technical = /^(unix ms|worker \/ process|increment|public flags|accent color|banner|avatar hash|guild id)$/i;

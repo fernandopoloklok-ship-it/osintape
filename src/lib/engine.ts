@@ -1,4 +1,6 @@
 import { md5 } from "js-md5";
+import { hibpBreachCheck, xonEmailCheck, loadHIBPConfig } from "./breach";
+import type { BreachResult } from "./breach";
 
 /* ============================= types ============================= */
 
@@ -31,11 +33,12 @@ export interface LookupRecord {
   results: ModuleResult[];
 }
 export interface EngineOpts {
-  live: boolean;   // hit public APIs
-  index: boolean;  // heuristic presence sweep
-  pivots: boolean; // dork / pivot cards
+  live: boolean;      // hit public APIs
+  index: boolean;     // heuristic presence sweep
+  pivots: boolean;    // dork / pivot cards
+  breach?: boolean;   // breach-exposure module (default on; opt out per device)
 }
-export const DEFAULT_OPTS: EngineOpts = { live: true, index: true, pivots: true };
+export const DEFAULT_OPTS: EngineOpts = { live: true, index: true, pivots: true, breach: true };
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -765,6 +768,29 @@ function breachMod(email: string): Mod {
       clearTimeout(timer);
     }
   };
+}
+
+/** Breach card → engine ModuleResult (title prefix drives the dedicated card). */
+function fromBreach(r: BreachResult): ModuleResult {
+  return {
+    id: uid(),
+    title: `Breach — ${r.source}`,
+    source: r.source,
+    status: r.status,
+    rows: r.rows,
+    links: r.links,
+    list: r.list,
+    note: r.note,
+    tags: r.tags,
+  };
+}
+
+function breachHibpModule(email: string): Mod {
+  return async () => fromBreach(await hibpBreachCheck(email, loadHIBPConfig()));
+}
+
+function breachXonModule(email: string): Mod {
+  return async () => fromBreach(await xonEmailCheck(email));
 }
 
 export async function tiktokRelay(handle: string): Promise<ModuleResult | null> {
@@ -2070,6 +2096,10 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       break;
     case "email":
       live("anatomy + mx", emailCoreMod(q));
+      if (opts.breach !== false) {
+        live("breach: hibp", breachHibpModule(q));
+        live("breach: xposedornot", breachXonModule(q));
+      }
       live("breach corpus", breachMod(q));
       live("emailrep", emailrepMod(q));
       live("gravatar", gravatarMod(q));

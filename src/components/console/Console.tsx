@@ -12,6 +12,7 @@ import { GeolocationView, PersonView, DoubleCounterView, CryptoView, NetworkView
 import { GrabifyView } from "./Grabify";
 import { MetadataView, ConverterView, YouTubeView } from "./MediaViews";
 import { HistoryView } from "./HistorySettings";
+import { BreachView } from "./BreachView";
 
 function ViewRouter() {
   const { view } = useStore();
@@ -21,6 +22,7 @@ function ViewRouter() {
   if (view === "monitor") return <MonitorView />;
   if (view === "deepsearch") return <DeepSearchView />;
   if (view === "email") return <EmailView />;
+  if (view === "breach") return <BreachView />;
   if (view === "domain") return <DomainView />;
   if (view === "discord") return <DiscordView />;
   if (view === "roblox") return <RobloxView />;
