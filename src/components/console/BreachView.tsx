@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Database, ExternalLink, KeyRound, Radar, RefreshCw, Search, ShieldAlert, ShieldCheck, Skull } from "lucide-react";
+import { Database, ExternalLink, KeyRound, Lock, Radar, RefreshCw, Search, ShieldAlert, ShieldCheck, Skull } from "lucide-react";
 import type { BreachResult, HIBPConfig } from "../../lib/breach";
 import type { KryptoniteModule, KryptoniteLookupResult, KryptoniteUsage } from "../../lib/kryptonite";
 import {
@@ -86,13 +86,24 @@ function CorporaCards({ data }: { data: KryptoniteLookupResult }) {
     if (!rec || typeof rec !== "object") {
       return <div key={i} className="font-mono text-[11px] text-ink-200 break-words">{String(rec)}</div>;
     }
-    const entries = Object.entries(rec as Record<string, unknown>)
-      .filter(([k]) => k !== "source" && k !== "source_name")
+    const obj = rec as Record<string, unknown>;
+    const entries = Object.entries(obj)
+      .filter(([k]) => k !== "source" && k !== "source_name" && k !== "redacted")
       .filter(([, v]) => v !== null && v !== undefined && v !== "")
       .slice(0, 14);
+    // The proxy withholds credential fields but records that they were there.
+    // A row that carried a password is a credential hit, and must not read
+    // like an ordinary contact record — so say so, without the value.
+    const redacted = Array.isArray(obj.redacted) ? (obj.redacted as unknown[]).map(String) : [];
     return (
       <div key={i} className="border-t border-ink-800 pt-2 first:border-0 first:pt-0">
         <div className="font-mono text-[9.5px] text-ink-600 mb-1">#{i + 1}</div>
+        {redacted.length > 0 && (
+          <div className="mb-1 inline-flex items-center gap-1.5 rounded border border-danger/30 bg-danger/10 px-1.5 py-0.5 font-mono text-[9.5px] text-danger">
+            <Lock size={9} />
+            credential present · {redacted.join(", ")} not transmitted
+          </div>
+        )}
         {entries.map(([k, v]) => (
           <div key={k} className="flex gap-2 text-[11.5px] leading-snug">
             <span className="text-ink-500 font-mono shrink-0 min-w-[7rem]">{k}</span>
@@ -112,6 +123,9 @@ function CorporaCards({ data }: { data: KryptoniteLookupResult }) {
           <div className="flex flex-wrap gap-x-6 gap-y-2 font-mono text-[11px]">
             <span className="text-ink-400">records <span className="text-ink-100">{stats.breaches}</span></span>
             <span className="text-ink-400">stealer <span className={stats.stealer ? "text-amberish" : "text-ink-100"}>{stats.stealer}</span></span>
+            {!!stats.credentialRows && (
+              <span className="text-ink-400">credentials seen <span className="text-danger">{stats.credentialRows}</span> <span className="text-ink-600">withheld</span></span>
+            )}
             <span className="text-ink-400">social <span className={stats.social ? "text-signal" : "text-ink-100"}>{stats.social}</span></span>
             <span className="text-ink-400">object groups <span className="text-ink-100">{stats.platforms}</span></span>
             <span className="text-ink-400">corpora <span className="text-ink-100">{groups.length}</span></span>

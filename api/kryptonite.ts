@@ -215,15 +215,26 @@ export default async function handler(req: any, res: any) {
 
     // Defence in depth: strip credential-shaped fields even though the
     // allowlist above already avoids the modules that return them.
-    const BLOCKED = /^(password|pass|passwd|hash|hashed_password|cookie|cookies|token|session|auth|secret|autofill)$/i;
+    const BLOCKED = /^(password|pass|passwd|pwd|hash|hashed_password|cookie|cookies|token|session|auth|secret|autofill)$/i;
+    /**
+     * Strip credential fields — but never silently. A stealer-log row is
+     * mostly a password plus an email; dropping the password left a row that
+     * looked like an ordinary contact record, so an operator could not tell a
+     * credential hit from a plain marketing entry. Each object that lost a
+     * field now carries `redacted: ["password"]`, which the UI renders as
+     * "credential present · not transmitted". The secret still never leaves
+     * the server; the *fact* that it exists does.
+     */
     const scrub = (v: unknown): unknown => {
       if (Array.isArray(v)) return v.map(scrub);
       if (v && typeof v === "object") {
         const out: Record<string, unknown> = {};
+        const stripped: string[] = [];
         for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-          if (BLOCKED.test(k)) continue;
+          if (BLOCKED.test(k)) { stripped.push(k.toLowerCase()); continue; }
           out[k] = scrub(val);
         }
+        if (stripped.length) out.redacted = [...new Set(stripped)];
         return out;
       }
       return v;
