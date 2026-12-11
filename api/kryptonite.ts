@@ -257,6 +257,39 @@ export default async function handler(req: any, res: any) {
     // Pass through module-specific objects verbatim (scrubbed). Dropping these
     // is what made a response with hits in `profile`/`platforms` render as
     // "none returned" — the operator saw an empty result that wasn't empty.
+    // Some modules put their hits *inside* a module-specific object instead of
+    // in `records`. The ip module is the clearest case: it answers
+    // `{ found: true, count: 0, records: [], ip: { geo, leaks: [...] } }`, so a
+    // proxy that only reads `records` reports zero findings when hundreds
+    // exist. Lift record-shaped arrays into `sources` so the envelope stops
+    // lying about what it found.
+    const RECORD_ARRAY = /^(leaks?|records?|results?|hits?|breaches?|entries|rows|accounts|combolist)$/i;
+    const nestedCorpora: Array<{ name: string; count: number; records: any[] }> = [];
+    const liftRecordArrays = (value: unknown, fallback: string) => {
+      if (!value || typeof value !== "object") return;
+      if (Array.isArray(value)) return;
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        if (Array.isArray(v) && RECORD_ARRAY.test(k)) {
+          const rows = v.filter((x) => x && typeof x === "object") as any[];
+          if (!rows.length) continue;
+          // Group by the row's own corpus name so each leak list keeps its
+          // provenance ("NULLED CR ...", "BIGBASKET ...") as a separate bucket.
+          const byCorpus = new Map<string, any[]>();
+          for (const row of rows) {
+            const c = row?.source_name ?? row?.source;
+            const key = typeof c === "string" && c ? c : fallback;
+            const bucket = byCorpus.get(key);
+            if (bucket) bucket.push(row);
+            else byCorpus.set(key, [row]);
+          }
+          for (const [name, recs] of byCorpus) nestedCorpora.push({ name, count: recs.length, records: recs });
+        } else if (v && typeof v === "object") {
+          // `by_module` nests whole branch envelopes; recurse but stop there.
+          if (k !== "by_module") liftRecordArrays(v, k);
+        }
+      }
+    };
+
     // Cap the passthrough. A single ip query can nest hundreds of leak rows in
     // `ip.leaks`; forwarding that verbatim produced a multi-megabyte response
     // that the browser then had to parse. Truncate arrays and note the cut.
@@ -288,15 +321,29 @@ export default async function handler(req: any, res: any) {
         if (v === null || v === undefined || v === "") continue;
         if (Array.isArray(v) && v.length === 0) continue;
         if (typeof v === "object" && !Array.isArray(v) && Object.keys(v as object).length === 0) continue;
-        extra[k] = capDeep(scrub(v));
+        // Lift from the full list first: the corpus count must report the true
+        // size, not whatever survived truncation. Then cap for transport.
+        const clean = scrub(v);
+        liftRecordArrays(clean, k);
+        extra[k] = capDeep(clean);
       }
     }
+
+    // `sources` now reflects everything the response actually contains, not
+    // just what arrived in the top-level `records` array.
+    for (const n of nestedCorpora) {
+      const existing = sources.find((x) => x.name === n.name);
+      if (existing) continue; // already counted from top-level records
+      sources.push({ name: n.name, count: n.count, records: n.records.slice(0, 50) });
+    }
+    sources.sort((a, b) => b.count - a.count);
+    const totalFound = records.length + nestedCorpora.reduce((sum, n) => sum + n.count, 0);
 
     res.status(200).json({
       ok: true,
       module,
-      found: !!raw?.found,
-      count: Number.isFinite(raw?.count) ? raw.count : (Array.isArray(records) ? records.length : 0),
+      found: !!raw?.found || totalFound > 0,
+      count: Number.isFinite(raw?.count) && raw.count > 0 ? raw.count : totalFound,
       records,
       sources,
       extra,

@@ -241,6 +241,44 @@ try {
     assert.equal(fan.code, 200);
     assert.equal(new Set(fanoutUrls).size, fanoutUrls.length, 'fan-out must dedupe identical upstream paths');
 
+    // The ip module answers { found: true, count: 0, records: [] } and puts its
+    // hits inside `ip.leaks`. Reporting that verbatim as count 0 is the
+    // "shows no leaks" bug at one level deeper, so the proxy must lift those
+    // rows into `sources` and correct the count.
+    globalThis.fetch = async () => ({
+      ok: true, status: 200,
+      json: async () => ({
+        ok: true, module: 'ip', found: true, count: 0, records: [],
+        ip: {
+          geo: { city: 'Brisbane', isp: 'Cloudflare' },
+          leaks: [
+            { source: 'NULLED CH 44K HACKING 052020', email: 'a@x.com', password: 'hunter2' },
+            { source: 'NULLED CH 44K HACKING 052020', email: 'b@x.com' },
+            { source: 'CUTOUT PRO 20M TECH 022024', full_name: 'Taebeom Yeo' },
+          ],
+        },
+      }),
+    });
+    const ipRes = await call({ module: 'ip', q: '1.1.1.1' });
+    assert.equal(ipRes.code, 200);
+    assert.ok(ipRes.body.count > 0, 'nested leak rows must not be reported as count 0');
+    assert.ok(ipRes.body.sources.some((g) => g.name === 'NULLED CH 44K HACKING 052020' && g.count === 2),
+      'nested leaks are grouped by their own corpus name');
+    assert.ok(!JSON.stringify(ipRes.body).toLowerCase().includes('hunter2'),
+      'nested rows are scrubbed like top-level ones');
+
+    // An oversized nested list is truncated so one query cannot ship megabytes.
+    const many = Array.from({ length: 500 }, (_, i) => ({ source: 'HUGE CORPUS', email: `u${i}@x.com` }));
+    globalThis.fetch = async () => ({
+      ok: true, status: 200,
+      json: async () => ({ ok: true, module: 'ip', found: true, count: 0, records: [], ip: { leaks: many } }),
+    });
+    const bigRes = await call({ module: 'ip', q: '1.1.1.1' });
+    assert.ok(JSON.stringify(bigRes.body).length < 200_000,
+      'a huge nested list is capped instead of forwarded whole');
+    assert.equal(bigRes.body.sources[0].count, 500,
+      'the corpus count still reports the true size even when rows are capped');
+
     // Upstream error codes map to honest proxy responses, not raw text.
     globalThis.fetch = async () => ({ ok: false, status: 401, json: async () => ({ error: 'Invalid API key' }) });
     assert.equal((await call({ module: 'email', q: 'a@b.co' })).code, 401);
@@ -280,6 +318,14 @@ try {
   globalThis.fetch = async () => ({ ok: false, status: 429 });
   await assert.rejects(mods[1].run(), /429/);
   assert.equal(planModules('sample', 'username', { ...DEFAULT_OPTS, live: false }, ['codeberg', 'stackoverflow']).length, 0);
+  // Every scan type the app offers must actually consult Kryptonite. A type
+  // that silently skips it is how a corpus goes unqueried for a whole module.
+  const krypMods = planModules('8.8.8.8', 'ip', DEFAULT_OPTS).map((m) => m.name);
+  assert.ok(krypMods.some((n) => /kryptonite/i.test(n)), 'the ip scan reaches Kryptonite');
+  assert.ok(planModules('durov', 'username', DEFAULT_OPTS).map((m) => m.name).some((n) => /kryptonite/i.test(n)),
+    'the username scan reaches Kryptonite');
+  assert.ok(planModules('1493732069170479196', 'discord', DEFAULT_OPTS).map((m) => m.name).some((n) => /kryptonite/i.test(n)),
+    'the discord scan reaches Kryptonite');
   assert.deepEqual(discordBadgeLabels({ badges: [{ id: 'premium', description: 'Nitro' }, { name: 'Server Booster' }] }), ['Nitro', 'Server Booster']);
   assert.deepEqual(discordBadgeLabels({ public_flags: (1 << 22) | (1 << 9) }), ['Early Supporter', 'Active Developer']);
   assert.deepEqual(discordBadgeLabels({ badges: ['Active Developer'], public_flags: 1 << 22 }), ['Active Developer']);

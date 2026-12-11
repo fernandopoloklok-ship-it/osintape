@@ -100,10 +100,13 @@ const STEALER_HINTS = /stealer|infostealer|redline|raccoon|lumma|vidar|meta\s?st
 function sourceOf(rec: unknown): string {
   if (!rec || typeof rec !== "object") return "";
   const r = rec as Record<string, unknown>;
+  // `source_name` wins when present: it is the label the proxy already
+  // normalised, including for rows lifted out of a module object where
+  // `source` may be an unrelated object.
+  if (typeof r.source_name === "string" && r.source_name) return r.source_name;
   const s = r.source;
   if (typeof s === "string") return s;
   if (s && typeof s === "object" && typeof (s as any).name === "string") return (s as any).name;
-  if (typeof r.source_name === "string") return r.source_name;
   if (typeof r.breach === "string") return r.breach;
   return "";
 }
@@ -148,8 +151,9 @@ function safe(v: unknown): unknown {
 export interface KryptoniteLookupResult {
   result: BreachResult;
   usage?: KryptoniteUsage;
-  /** Records grouped by corpus, for the UI to render as separate cards. */
-  groups?: Array<{ name: string; records: unknown[] }>;
+  /** Records grouped by corpus. `count` is the true corpus size, which can be
+   *  larger than `records` because the proxy caps rows for transport. */
+  groups?: Array<{ name: string; records: unknown[]; count?: number }>;
   /** Module-specific objects worth their own card (profile, geo, platforms). */
   extras?: Array<{ name: string; value: unknown }>;
   /** Convenience counts shown in the header strip. */
@@ -326,6 +330,9 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
   // Records: prefer the proxy's per-source breakdown when present, else the
   // flat array. Fan-out branches contribute their own records too.
   const allRecords: unknown[] = [];
+  // True corpus sizes as reported by the proxy. Rows are capped for transport,
+  // so counting rows alone would understate a corpus of hundreds as "2".
+  const reportedCounts = new Map<string, number>();
   for (const b of bodies) {
     // `sources` is a breakdown OF `records`, so reading both would duplicate
     // every row. Prefer the breakdown (it carries provenance); fall back to
@@ -335,6 +342,10 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
         if (!Array.isArray(s.records)) continue;
         for (const r of s.records) {
           allRecords.push(safe({ ...(r as object), source_name: (r as any)?.source_name ?? s.name }));
+        }
+        if (typeof s.count === "number" && s.count > 0) {
+          const prev = reportedCounts.get(s.name) ?? 0;
+          reportedCounts.set(s.name, Math.max(prev, s.count));
         }
       }
       continue;
@@ -378,7 +389,14 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
     for (const rec of n.records) allRecords.push(safe({ ...(rec as object), source_name: (rec as any)?.source_name ?? n.name }));
   }
 
-  const groups = groupBySource(allRecords);
+  const groups: Array<{ name: string; records: unknown[]; count?: number }> = groupBySource(allRecords);
+  // Prefer the reported size when it exceeds the rows we actually hold.
+  for (const g of groups) {
+    const reported = reportedCounts.get(g.name);
+    if (reported && reported > g.records.length) g.count = reported;
+    else g.count = g.records.length;
+  }
+  const totalRecords = groups.reduce((n, g) => n + (g.count ?? g.records.length), 0);
   const usage = parts.find((p) => p.usage)?.usage;
 
   // Classify so the header can say what was actually found. A row counts as
@@ -392,7 +410,7 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
   }
   const platforms = extras.filter((e) => /platform|social|account|link/i.test(e.name)).length;
 
-  const stats = { breaches: allRecords.length, stealer, social, platforms };
+  const stats = { breaches: totalRecords, stealer, social, platforms };
 
   if (!allRecords.length && !extras.length) {
     return {
@@ -418,7 +436,7 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
   // One screen of rows: a provenance block, then the largest corpus expanded.
   const rows: BreachRow[] = [
     { k: "module", v: module, mono: true },
-    { k: "records", v: String(allRecords.length), mono: true },
+    { k: "records", v: String(totalRecords), mono: true },
     { k: "corpora", v: String(groups.length), mono: true },
   ];
   if (stealer) rows.push({ k: "stealer rows", v: String(stealer), mono: true });
@@ -431,7 +449,7 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
   }
 
   const tags = [
-    `${allRecords.length} record${allRecords.length === 1 ? "" : "s"}`,
+    `${totalRecords} record${totalRecords === 1 ? "" : "s"}`,
     ...(groups.length > 1 ? [`${groups.length} corpora`] : []),
     ...(stealer ? [`${stealer} stealer`] : []),
     ...(social ? [`${social} social`] : []),

@@ -123,7 +123,9 @@ function CorporaCards({ data }: { data: KryptoniteLookupResult }) {
           g.name,
           /stealer/i.test(g.name) ? "text-danger" : "text-signal",
           g.records.slice(0, 8).map(recordRows),
-          g.records.length,
+          // The true corpus size: rows are capped for transport, so a corpus
+          // of 120 arrives as a handful of rows and must not read as "2".
+          g.count ?? g.records.length,
         )
       ))}
       {extras.map((e) =>
@@ -361,7 +363,7 @@ export function BreachView() {
                     </div>
                     {krypData && krypData.groups && krypData.groups.length > 0 && (
                       <p className="font-mono text-[10px] text-ink-500">
-                        one card per corpus · {krypData.groups.reduce((n, g) => n + g.records.length, 0)} records across {krypData.groups.length} sources
+                        one card per corpus · {krypData.groups.reduce((n, g) => n + (g.count ?? g.records.length), 0)} records across {krypData.groups.length} sources
                       </p>
                     )}
                   </div>
