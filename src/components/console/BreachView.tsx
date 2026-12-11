@@ -4,7 +4,7 @@ import type { BreachResult, HIBPConfig } from "../../lib/breach";
 import type { KryptoniteModule, KryptoniteLookupResult, KryptoniteUsage } from "../../lib/kryptonite";
 import {
   DEFAULT_KRYPTONITE_PROXY, KRYPTONITE_MODULES, kryptoniteLookup,
-  loadKryptoniteProxy, saveKryptoniteProxy,
+  loadKryptoniteProxy, saveKryptoniteProxy, setKryptoniteCredentials,
 } from "../../lib/kryptonite";
 import {
   clearHIBPConfig, hibpBreachCheck, isValidHibpKey, loadHIBPConfig, passwordCheck,
@@ -87,17 +87,26 @@ function CorporaCards({ data }: { data: KryptoniteLookupResult }) {
       return <div key={i} className="font-mono text-[11px] text-ink-200 break-words">{String(rec)}</div>;
     }
     const obj = rec as Record<string, unknown>;
+    // Every field the API returned, not a truncated sample: "not complete" meant
+    // the card showed the first few keys and dropped the rest on the floor.
     const entries = Object.entries(obj)
       .filter(([k]) => k !== "source" && k !== "source_name" && k !== "redacted")
-      .filter(([, v]) => v !== null && v !== undefined && v !== "")
-      .slice(0, 14);
+      .filter(([, v]) => v !== null && v !== undefined && v !== "");
     // The proxy withholds credential fields but records that they were there.
     // A row that carried a password is a credential hit, and must not read
     // like an ordinary contact record — so say so, without the value.
     const redacted = Array.isArray(obj.redacted) ? (obj.redacted as unknown[]).map(String) : [];
+    const full = JSON.stringify(obj);
     return (
       <div key={i} className="border-t border-ink-800 pt-2 first:border-0 first:pt-0">
-        <div className="font-mono text-[9.5px] text-ink-600 mb-1">#{i + 1}</div>
+        <div className="flex items-center gap-2 mb-1">
+          <span className="font-mono text-[9.5px] text-ink-600">#{i + 1}</span>
+          <button
+            onClick={() => { void navigator.clipboard?.writeText(full); }}
+            title="Copy the complete row as JSON"
+            className="focusable ml-auto font-mono text-[9px] text-ink-500 hover:text-ink-200 cursor-pointer"
+          >copy full row</button>
+        </div>
         {redacted.length > 0 && (
           <div className="mb-1 inline-flex items-center gap-1.5 rounded border border-danger/30 bg-danger/10 px-1.5 py-0.5 font-mono text-[9.5px] text-danger">
             <Lock size={9} />
@@ -234,7 +243,7 @@ function SettingsPanel({ cfg, onSave }: { cfg: HIBPConfig; onSave: (c: HIBPConfi
 
 /* ------------------------------ views ------------------------------ */
 
-type Tab = "email" | "password" | "kryptonite";
+type Tab = "email" | "password" | "csint";
 
 export function BreachView() {
   const { pushEvent, pushNotif, bumpSession, opts, toast, setOpts } = useStore();
@@ -254,6 +263,7 @@ export function BreachView() {
   const [krypResult, setKrypResult] = useState<BreachResult | null>(null);
   const [krypData, setKrypData] = useState<KryptoniteLookupResult | null>(null);
   const [krypUsage, setKrypUsage] = useState<KryptoniteUsage | undefined>();
+  const [krypCreds, setKrypCreds] = useState(false);
   const krypMeta = KRYPTONITE_MODULES.find((m) => m.id === krypModule) ?? KRYPTONITE_MODULES[0];
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
@@ -289,6 +299,7 @@ export function BreachView() {
     setKrypBusy(true);
     bumpSession();
     pushEvent("cmd", `kryptonite ${krypModule} → ${q}`);
+    setKryptoniteCredentials(krypCreds);
     const data = await kryptoniteLookup(krypProxy, krypModule, q);
     setKrypData(data);
     setKrypResult(data.result);
@@ -327,7 +338,7 @@ export function BreachView() {
 
       {/* tabs */}
       <div className="inline-flex items-center rounded-lg border border-ink-600 bg-ink-900 p-0.5 gap-0.5 mb-5">
-        {([["email", "Email exposure", <Database key="d" size={11} />], ["password", "Password check", <KeyRound key="k" size={11} />], ["kryptonite", "Kryptonite", <Radar key="r" size={11} />]] as const).map(([v, label, icon]) => (
+        {([["email", "Email exposure", <Database key="d" size={11} />], ["password", "Password check", <KeyRound key="k" size={11} />], ["csint", "CSINT", <Radar key="r" size={11} />]] as const).map(([v, label, icon]) => (
           <button key={v} onClick={() => { setTab(v as Tab); setResults([]); }}
             className={cn(
               "focusable rounded-md font-medium px-3 h-7 text-[12px] inline-flex items-center gap-1.5 transition-colors cursor-pointer",
@@ -340,7 +351,7 @@ export function BreachView() {
 
       <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4 items-start">
         <div>
-          {tab === "kryptonite" ? (
+          {tab === "csint" ? (
             <>
               <div className="flex flex-wrap gap-1.5 mb-2">
                 {KRYPTONITE_MODULES.map((m) => (
@@ -362,9 +373,24 @@ export function BreachView() {
                   {krypBusy ? <><RefreshCw size={13} className="animate-spin" /> Querying</> : <><Radar size={13} /> Query proxy</>}
                 </Btn>
               </div>
-              <p className="mt-3 font-mono text-[10px] text-ink-500">
-                key lives on the server · credential modules refused · {KRYPTONITE_MODULES.length} metadata modules reachable
-              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+                <label className="inline-flex items-center gap-2 cursor-pointer" title="Return the full rows, passwords included">
+                  <input type="checkbox" checked={krypCreds} onChange={(e) => setKrypCreds(e.target.checked)}
+                    className="accent-[#cfc9b6] cursor-pointer" />
+                  <span className="font-mono text-[10px] text-ink-400">
+                    include credentials <span className="text-ink-600">(passwords in returned rows)</span>
+                  </span>
+                </label>
+                <span className="font-mono text-[10px] text-ink-600">·</span>
+                <span className="font-mono text-[10px] text-ink-500">
+                  key lives on the server · {KRYPTONITE_MODULES.length} modules
+                </span>
+              </div>
+              {krypCreds && (
+                <p className="mt-2 rounded border border-danger/30 bg-danger/10 px-2 py-1.5 font-mono text-[10px] text-danger">
+                  Full rows will include plaintext passwords where the corpus has them. Handle as sensitive; nothing is written to history while this is on.
+                </p>
+              )}
               <div className="mt-6">
                 {!krypResult ? (
                   <Empty icon={<Radar size={26} />} title={krypBusy ? "Querying Kryptonite…" : "No Kryptonite query yet"}

@@ -260,6 +260,36 @@ try {
     assert.equal(row.email, 'a@b.co', 'the rest of the row survives');
     assert.equal(row.collected, '2024-05-26', 'including the collection date');
 
+    // Default is withheld; `creds=1` is an explicit, licence-holder-only opt-in
+    // that returns the full rows. Both halves are asserted: the default must
+    // never leak, and the opt-in must not silently strip what it promised.
+    globalThis.fetch = async () => ({
+      ok: true, status: 200,
+      json: async () => ({
+        ok: true, module: 'email', found: true, count: 1,
+        records: [{ source: 'Stealer Logs', password: 'hunter2', email: 'a@b.co' }],
+      }),
+    });
+    assert.ok(!JSON.stringify((await call({ module: 'email', q: 'a@b.co' })).body).includes('hunter2'),
+      'credentials are withheld by default');
+    const withCreds = await call({ module: 'email', q: 'a@b.co', creds: '1' });
+    assert.equal(withCreds.body.records[0].password, 'hunter2',
+      'creds=1 returns the full row, including the password');
+    assert.equal(withCreds.body.records[0].redacted, undefined,
+      'a full row carries no redacted marker');
+
+    // A 503 from upstream is transient per their docs; the proxy must retry
+    // rather than hand the operator a timeout on the first attempt.
+    let attempts = 0;
+    globalThis.fetch = async () => {
+      attempts++;
+      if (attempts < 3) return { ok: false, status: 503, json: async () => ({ ok: false, error: 'Search timed out' }) };
+      return { ok: true, status: 200, json: async () => ({ ok: true, module: 'email', found: true, count: 1, records: [{ email: 'a@b.co', source_name: 'Adobe 2013', source: 'Adobe 2013' }] }) };
+    };
+    const retried = await call({ module: 'email', q: 'a@b.co' });
+    assert.equal(retried.code, 200, '503 is retried, not surfaced');
+    assert.equal(attempts, 3, 'two retries then success');
+
     // The ip module answers { found: true, count: 0, records: [] } and puts its
     // hits inside `ip.leaks`. Reporting that verbatim as count 0 is the
     // "shows no leaks" bug at one level deeper, so the proxy must lift those
