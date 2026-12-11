@@ -132,7 +132,9 @@ function groupBySource(records: unknown[]): Array<{ name: string; records: unkno
 
 /** Anything that looks like a credential is already stripped server-side; this
  *  is a second pass so a browser-side render can never reintroduce one. */
-const BLOCKED_FIELD = /^(password|pass|passwd|hash|hashed_password|cookie|cookies|token|access_token|refresh_token|session|auth|secret|autofill)$/i;
+const BLOCKED_FIELD = /^(password|pass|passwd|pwd|hash|hashed_password|cookie|cookies|token|access_token|refresh_token|session|auth|secret|autofill)$/i;
+/** `redacted` is the proxy's marker that a credential field existed and was
+ *  withheld. It is a fact about the record, not a credential, so it survives. */
 function safe(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(safe);
   if (v && typeof v === "object") {
@@ -157,7 +159,7 @@ export interface KryptoniteLookupResult {
   /** Module-specific objects worth their own card (profile, geo, platforms). */
   extras?: Array<{ name: string; value: unknown }>;
   /** Convenience counts shown in the header strip. */
-  stats?: { breaches: number; stealer: number; social: number; platforms: number };
+  stats?: { breaches: number; stealer: number; social: number; platforms: number; credentialRows?: number };
 }
 
 /** Which upstream modules a UI selection fans out to. */
@@ -404,13 +406,23 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
   // when it names a social/gaming platform.
   let stealer = 0;
   let social = 0;
+  let credentialRows = 0;
   for (const g of groups) {
-    if (STEALER_HINTS.test(g.name)) { stealer += g.records.length; continue; }
-    if (/telegram|discord|twitter|x\.com|instagram|tiktok|steam|roblox|twitch|github/i.test(g.name)) social += g.records.length;
+    // Count the corpus's true size, not the sample we hold: a 500-row stealer
+    // corpus that shipped 8 rows still means 500 stolen credentials.
+    const size = g.count ?? g.records.length;
+    // A row the proxy marked as having carried a password IS a stealer hit,
+    // whatever the corpus is called. "Stealer Logs" also has to match by name
+    // even when every row in the sample had its credential stripped — that is
+    // why this read "stealer 0" on a corpus literally named Stealer Logs.
+    const hasCredential = g.records.some((r) => Array.isArray((r as any)?.redacted) && (r as any).redacted.length);
+    if (hasCredential) credentialRows += g.records.filter((r) => Array.isArray((r as any)?.redacted) && (r as any).redacted.length).length;
+    if (STEALER_HINTS.test(g.name) || hasCredential) { stealer += size; continue; }
+    if (/telegram|discord|twitter|x\.com|instagram|tiktok|steam|roblox|twitch|github/i.test(g.name)) social += size;
   }
   const platforms = extras.filter((e) => /platform|social|account|link/i.test(e.name)).length;
 
-  const stats = { breaches: totalRecords, stealer, social, platforms };
+  const stats = { breaches: totalRecords, stealer, social, platforms, credentialRows };
 
   if (!allRecords.length && !extras.length) {
     return {
@@ -440,6 +452,7 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
     { k: "corpora", v: String(groups.length), mono: true },
   ];
   if (stealer) rows.push({ k: "stealer rows", v: String(stealer), mono: true });
+  if (credentialRows) rows.push({ k: "credentials seen", v: `${credentialRows} (values withheld)`, mono: true });
   if (social) rows.push({ k: "social rows", v: String(social), mono: true });
 
   const lead = groups[0];

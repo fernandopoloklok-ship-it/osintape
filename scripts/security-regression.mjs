@@ -241,6 +241,25 @@ try {
     assert.equal(fan.code, 200);
     assert.equal(new Set(fanoutUrls).size, fanoutUrls.length, 'fan-out must dedupe identical upstream paths');
 
+    // A stealer-log row is mostly a password plus an identity. Stripping the
+    // password silently left it looking like an ordinary contact record, so an
+    // operator could not tell a credential hit from a marketing entry. The
+    // value must never leave the server, but the fact that it was there must.
+    globalThis.fetch = async () => ({
+      ok: true, status: 200,
+      json: async () => ({
+        ok: true, module: 'email', found: true, count: 1,
+        records: [{ source: 'Stealer Logs', password: 'hunter2', email: 'a@b.co', collected: '2024-05-26' }],
+      }),
+    });
+    const stealRes = await call({ module: 'email', q: 'a@b.co' });
+    assert.equal(stealRes.code, 200);
+    const row = stealRes.body.records[0];
+    assert.ok(!JSON.stringify(row).includes('hunter2'), 'the password value must not be transmitted');
+    assert.deepEqual(row.redacted, ['password'], 'the record must admit a credential was withheld');
+    assert.equal(row.email, 'a@b.co', 'the rest of the row survives');
+    assert.equal(row.collected, '2024-05-26', 'including the collection date');
+
     // The ip module answers { found: true, count: 0, records: [] } and puts its
     // hits inside `ip.leaks`. Reporting that verbatim as count 0 is the
     // "shows no leaks" bug at one level deeper, so the proxy must lift those
