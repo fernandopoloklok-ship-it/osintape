@@ -16,7 +16,7 @@ import initSqlJs from "sql.js/dist/sql-wasm-inline.js";
 import type { SqlJsDatabase, SqlJsStatic } from "sql.js/dist/sql-wasm-inline.js";
 import type { EngineOpts, LookupRecord } from "./engine";
 import type { Notif, WatchItem } from "./store";
-import { GOOGLE_CLIENT_ID, OAUTH_EXCHANGE_URL } from "./auth.config";
+import { GOOGLE_CLIENT_ID, OAUTH_EXCHANGE_URLS } from "./auth.config";
 
 const TOKEN_KEY = "proxy_gh_token_v1";
 const GIST_KEY = "proxy_gh_gist_v1";
@@ -741,7 +741,7 @@ export async function finishGitHubOAuthIfPending(): Promise<void> {
       }
       throw new Error("GitHub setup incomplete — click Connect GitHub to try again.");
     }
-    const token = await exchangeGitHubCode(OAUTH_EXCHANGE_URL, {
+    const token = await exchangeGitHubCode(OAUTH_EXCHANGE_URLS, {
       code, redirect_uri: oauthCallbackUrl(),
       client_id: app.client_id, client_secret: app.client_secret,
     });
