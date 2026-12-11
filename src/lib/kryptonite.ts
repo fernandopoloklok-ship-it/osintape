@@ -18,7 +18,7 @@
 import type { BreachResult, BreachRow } from "./breach";
 
 const PROXY_STORE = "seeing_eye_kryp_proxy_v1";
-export const DEFAULT_KRYPTONITE_PROXY = "https://authspy.vercel.app/api/kryptonite";
+export const DEFAULT_KRYPTONITE_PROXY = "https://osintape-api.vercel.app/api/kryptonite";
 
 export type KryptoniteModule = "email" | "username" | "name" | "footprint" | "telegram";
 

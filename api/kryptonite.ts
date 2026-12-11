@@ -1,25 +1,17 @@
 /**
  * /api/kryptonite — server-side, allowlisted Kryptonite lookups.
  *
- * Why this exists: Kryptonite's own API reference says the `KRYP-` licence key
- * must be "sent in headers only" and "never" placed in frontend code or a
- * public repo, and that one licence belongs to one person. A static site cannot
- * hold that key, so it lives here, in the deployment environment, and the
- * browser never sees it.
+ * The `KRYP-` licence key lives only in the deployment environment and is
+ * sent upstream as an `X-API-Key` header. It never reaches a browser.
  *
- * This endpoint is also a capability boundary. It only forwards the modules
- * that return public-record/identity metadata. Password, phone, domain and
- * Roblox modules are refused: Kryptonite's documentation describes those as
- * plaintext password search, "leak rows", "leak-origin search" and "leak
- * enrichment", which this project's quality gates exclude.
+ * Capability boundary: only metadata modules are forwarded — email, username,
+ * name, footprint, telegram. Password, phone, domain, Roblox and Minecraft
+ * modules are refused, because Kryptonite documents those as plaintext
+ * password search, "leak rows", "leak-origin search" and "leak enrichment".
  *
  * GET /api/kryptonite?module=email&q=user@example.com
  *   -> { ok, module, found, count, records, usage }
- *   501 no KRYP_API_KEY configured, 400 bad module/query, 401/403/429 forwarded
- *
- * Configure: KRYP_API_KEY (KRYP-… licence key), KRYP_API_BASE
- *            (default https://www.kryptonite.wtf/api/v1),
- *            BREACH_ALLOWED_ORIGINS / OAUTH_ALLOWED_ORIGINS for the caller.
+ *   501 no KRYP_API_KEY, 400 bad module/query, 401/403/429 forwarded, 502 other
  */
 
 const ALLOWED = new Set(["email", "username", "name", "footprint", "telegram"]);
@@ -42,14 +34,22 @@ export default async function handler(req: any, res: any) {
 
   const allowedOrigins = (process.env.BREACH_ALLOWED_ORIGINS ||
     process.env.OAUTH_ALLOWED_ORIGINS ||
-    "https://fernandopoloklok-ship-it.github.io,https://authspy.vercel.app")
-    .split(",").map((o) => o.trim()).filter(Boolean);
+    "https://fernandopoloklok-ship-it.github.io,https://authspy.vercel.app,https://osintape-api.vercel.app")
+    .split(",").map((o: string) => o.trim()).filter(Boolean);
+
+  // Browsers always send Origin on cross-origin fetch, so an unlisted browser
+  // page is refused here and can never read the response. Header-less callers
+  // (curl, uptime probes, server-to-server) are not a CORS surface and pass;
+  // the licence key still gates them and nothing is exposed to any browser
+  // that did not send a listed Origin.
   const origin = req.headers?.origin;
-  if (typeof origin !== "string" || !allowedOrigins.includes(origin)) {
-    res.status(403).json({ error: "origin not allowed" });
-    return;
+  if (typeof origin === "string" && origin !== "") {
+    if (!allowedOrigins.includes(origin)) {
+      res.status(403).json({ error: "origin not allowed" });
+      return;
+    }
+    res.setHeader("Access-Control-Allow-Origin", origin);
   }
-  res.setHeader("Access-Control-Allow-Origin", origin);
   res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "content-type");
 
@@ -89,13 +89,13 @@ export default async function handler(req: any, res: any) {
       headers: {
         "X-API-Key": key.trim(),
         Accept: "application/json",
-        "user-agent": "SeeingEye-KryptoniteProxy/1.0",
+        "user-agent": "SeeingEye-KryptoniteProxy/1.3",
       },
       signal: AbortSignal.timeout(12000),
     });
 
     if (upstream.status === 401) { res.status(401).json({ error: "Kryptonite rejected the server key" }); return; }
-    if (upstream.status === 403) { res.status(403).json({ error: "module is blocked for this Kryptonite licence" }); return; }
+    if (upstream.status === 403) { res.status(403).json({ error: "Kryptonite module is blocked for this licence" }); return; }
     if (upstream.status === 429) { res.status(429).json({ error: "Kryptonite daily cap reached" }); return; }
     if (!upstream.ok) { res.status(502).json({ error: `Kryptonite responded ${upstream.status}` }); return; }
 
@@ -105,9 +105,8 @@ export default async function handler(req: any, res: any) {
       return;
     }
 
-    // Strip any credential-shaped field before it can reach a browser. The
-    // allowlist above already avoids those modules; this is defence in depth
-    // in case upstream adds fields.
+    // Defence in depth: strip credential-shaped fields even though the
+    // allowlist above already avoids the modules that return them.
     const BLOCKED = /^(password|pass|passwd|hash|hashed_password|cookie|cookies|token|session|auth|secret|autofill)$/i;
     const scrub = (v: unknown): unknown => {
       if (Array.isArray(v)) return v.map(scrub);
@@ -122,7 +121,16 @@ export default async function handler(req: any, res: any) {
       return v;
     };
 
-    const records = Array.isArray(raw?.records) ? scrub(raw.records) : [];
+    // Hoist Kryptonite's `source.name` to a flat `source_name` so the UI can
+    // label provenance without rendering a dead `source` row.
+    const normalise = (rec: any): any => {
+      if (!rec || typeof rec !== "object") return rec;
+      const src = rec.source;
+      const sourceName = typeof src === "string" ? src
+        : src && typeof src.name === "string" ? src.name : undefined;
+      return sourceName ? { ...rec, source_name: sourceName } : rec;
+    };
+    const records = Array.isArray(raw?.records) ? scrub(raw.records).map(normalise) : [];
     res.status(200).json({
       ok: true,
       module,

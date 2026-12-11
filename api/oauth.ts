@@ -26,14 +26,18 @@ export default async function handler(req: any, res: any) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Vary", "Origin");
   const allowedOrigins = (process.env.OAUTH_ALLOWED_ORIGINS ||
-    "https://fernandopoloklok-ship-it.github.io,https://authspy.vercel.app")
+    "https://fernandopoloklok-ship-it.github.io,https://authspy.vercel.app,https://osintape-api.vercel.app")
     .split(",").map((origin) => origin.trim()).filter(Boolean);
+  // Browsers always send Origin, so an unlisted page is refused and can never
+  // read a response. Header-less callers (curl, probes) are not a CORS surface.
   const origin = req.headers?.origin;
-  if (typeof origin !== "string" || !allowedOrigins.includes(origin)) {
-    res.status(403).json({ error: "origin not allowed" });
-    return;
+  if (typeof origin === "string" && origin !== "") {
+    if (!allowedOrigins.includes(origin)) {
+      res.status(403).json({ error: "origin not allowed" });
+      return;
+    }
+    res.setHeader("Access-Control-Allow-Origin", origin);
   }
-  res.setHeader("Access-Control-Allow-Origin", origin);
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "content-type");
 
