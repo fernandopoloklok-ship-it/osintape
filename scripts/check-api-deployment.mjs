@@ -1,0 +1,69 @@
+#!/usr/bin/env node
+/**
+ * check-api-deployment.mjs — verifies the live API deployment is complete.
+ *
+ * Why this exists: a Vercel deployment replaces the previous one wholesale. A
+ * deploy that ships only some of the api/*.ts files silently removes the
+ * others, and the frontend then reports a generic network/CORS failure because
+ * a 404 HTML page carries no CORS headers. That exact mistake was made twice
+ * during development, so it is now a checked invariant rather than a habit.
+ *
+ * Checks, per endpoint: the route exists, answers with JSON, and carries the
+ * CORS header the browser needs.
+ *
+ *   node scripts/check-api-deployment.mjs [base]
+ *
+ * Exit code 0 = every endpoint present and healthy; 1 = something is missing.
+ * No network access is required from the caller's perspective (it is a plain
+ * fetch); this script never sends credentials.
+ */
+
+const BASE = process.argv[2] || "https://osintape-api.vercel.app";
+const ORIGIN = "https://fernandopoloklok-ship-it.github.io";
+
+/** Each probe must return JSON and the CORS header for the browser origin. */
+const PROBES = [
+  { name: "oauth readiness", path: "/api/oauth", method: "GET", expect: [200] },
+  { name: "oauth preflight", path: "/api/oauth", method: "OPTIONS", expect: [200, 204] },
+  { name: "kryptonite gate", path: "/api/kryptonite?module=password&q=x", method: "GET", expect: [400] },
+  { name: "breach gate", path: "/api/breach?email=not-an-email", method: "GET", expect: [400, 501] },
+  { name: "diagnostics", path: "/api/diag", method: "GET", expect: [200] },
+];
+
+let failed = 0;
+
+for (const probe of PROBES) {
+  const url = `${BASE}${probe.path}`;
+  try {
+    const res = await fetch(url, {
+      method: probe.method,
+      headers: { Origin: ORIGIN },
+      signal: AbortSignal.timeout(20000),
+    });
+    const ctype = res.headers.get("content-type") || "";
+    const acao = res.headers.get("access-control-allow-origin");
+    const statusOk = probe.expect.includes(res.status);
+
+    const problems = [];
+    if (!statusOk) problems.push(`status ${res.status} (expected ${probe.expect.join(" or ")})`);
+    if (!ctype.includes("json") && res.status !== 204) problems.push(`content-type "${ctype}" is not JSON — route may be missing`);
+    if (!acao && res.status !== 500) problems.push("no Access-Control-Allow-Origin — the browser will block this call");
+
+    if (problems.length) {
+      failed++;
+      console.error(`FAIL  ${probe.name.padEnd(20)} ${problems.join("; ")}`);
+    } else {
+      console.log(`ok    ${probe.name.padEnd(20)} ${res.status} ${acao || ""}`.trimEnd());
+    }
+  } catch (e) {
+    failed++;
+    console.error(`FAIL  ${probe.name.padEnd(20)} unreachable: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
+if (failed) {
+  console.error(`\n${failed} endpoint check(s) failed on ${BASE}.`);
+  console.error("A deployment replaces all previous functions: ship every api/*.ts file together.");
+  process.exit(1);
+}
+console.log(`\nAll ${PROBES.length} endpoint checks passed on ${BASE}.`);
