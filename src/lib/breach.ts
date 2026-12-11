@@ -37,14 +37,14 @@ export interface BreachResult {
 }
 
 export interface HIBPConfig {
-  /** Proxy endpoint that fronts HIBP, e.g. https://authspy.vercel.app/api/breach */
+  /** Proxy endpoint that fronts HIBP, e.g. https://osintape-api.vercel.app/api/breach */
   proxyUrl: string;
   /** Optional subscription key attached as X-HIBP-Key by the proxy. */
   key: string;
 }
 
 const CONFIG_STORE = "seeing_eye_hibp_v1";
-const DEFAULT_PROXY = "https://authspy.vercel.app/api/breach";
+const DEFAULT_PROXY = "https://osintape-api.vercel.app/api/breach";
 
 /* ----------------------------- config storage ----------------------------- */
 

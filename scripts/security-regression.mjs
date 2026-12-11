@@ -109,11 +109,23 @@ try {
     process.env.KRYP_API_KEY = 'KRYP-' + 'TESTFIXTUREONLY'.repeat(2) + 'ABCDEFGHIJ';
     process.env.KRYP_API_BASE = 'https://www.kryptonite.wtf/api/v1';
 
-    // Origin gating before anything else.
+    // Origin gating before anything else: a *browser* origin that is not on
+    // the allowlist is refused.
     const badOrigin = mkRes();
     await kryptoniteProxy({ method: 'GET', headers: { origin: 'https://evil.example' }, query: { module: 'email', q: 'a@b.co' } }, badOrigin);
     assert.equal(badOrigin.code, 403);
     assert.equal(upstreamCalls, 0);
+
+    // Header-less callers (curl, uptime probes, server-to-server) are not a
+    // CORS surface: they pass the origin gate, and the key still gates them.
+    let headerlessUpstream = 0;
+    globalThis.fetch = async () => { headerlessUpstream++; throw new Error('stop'); };
+    const headerless = mkRes();
+    await kryptoniteProxy({ method: 'GET', headers: {}, query: { module: 'email', q: 'a@b.co' } }, headerless);
+    assert.equal(headerless.code, 502, 'header-less call reaches upstream, not 403');
+    assert.equal(headerless.headers['Access-Control-Allow-Origin'], undefined,
+      'no CORS grant is emitted for a header-less call');
+    assert.equal(headerlessUpstream, 1);
 
     // Credential modules are refused and never forwarded.
     for (const mod of ['password', 'phone', 'domain', 'roblox', 'minecraft']) {
