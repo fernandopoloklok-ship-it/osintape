@@ -51,8 +51,36 @@ try {
   };
   await assert.rejects(exchangeGitHubCode('https://example.org/api/oauth', payload), /origin/);
   assert.equal(exchanges, 1);
+
+  // Every host unreachable -> a failure that names the network, not the code.
   globalThis.fetch = async () => { throw new Error('network'); };
-  await assert.rejects(exchangeGitHubCode('https://example.org/api/oauth', payload), /CORS/);
+  await assert.rejects(exchangeGitHubCode(['https://a.example/api/oauth', 'https://b.example/api/oauth'], payload), /Could not reach any/);
+
+  // Failover: an unreachable first host moves to the next one and succeeds.
+  let tried = [];
+  globalThis.fetch = async (url) => {
+    tried.push(String(url));
+    if (tried.length === 1) throw new Error('network');
+    return { ok: true, status: 200, headers: { get: () => 'application/json' }, json: async () => ({ access_token: 'mirror-token' }) };
+  };
+  assert.equal(await exchangeGitHubCode(['https://a.example/api/oauth', 'https://b.example/api/oauth'], payload), 'mirror-token');
+  assert.deepEqual(tried.map((u) => new URL(u).host), ['a.example', 'b.example']);
+
+  // A host that ANSWERS with an error must not be retried elsewhere: the
+  // authorization code is single-use, so a second attempt would burn it and
+  // mask the real diagnosis.
+  let retriedAfterAnswer = 0;
+  globalThis.fetch = async () => {
+    retriedAfterAnswer++;
+    return { ok: false, status: 502, headers: { get: () => 'application/json' }, json: async () => ({ error: 'bad_verification_code' }) };
+  };
+  await assert.rejects(exchangeGitHubCode(['https://a.example/api/oauth', 'https://b.example/api/oauth'], payload), /expired or was already used/);
+  assert.equal(retriedAfterAnswer, 1, 'a real answer from GitHub must not be retried on a mirror');
+
+  // A non-JSON (HTML) response means a missing route, and is reported as such.
+  globalThis.fetch = async () => ({ ok: false, status: 404, headers: { get: () => 'text/html' }, json: async () => ({}) });
+  await assert.rejects(exchangeGitHubCode(['https://a.example/api/oauth'], payload), /non-API response|Could not reach/);
+
   globalThis.fetch = async () => ({ ok: true, headers: { get: () => 'application/json' }, json: async () => ({ access_token: 'test-token' }) });
   assert.equal(await exchangeGitHubCode('https://example.org/api/oauth', payload), 'test-token');
   const { safeExternalUrl } = await load('src/lib/safe-url.ts');
