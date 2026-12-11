@@ -40,17 +40,69 @@ const FREE_PROBE = "me";
 
 const MAX_Q = 254;
 
-function validQuery(module: string, q: string): boolean {
-  if (!q || q.length > MAX_Q) return false;
-  if (module === "email") return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(q);
-  if (module === "username") return /^@?[\w.\-]{2,64}$/.test(q);
-  if (module === "name") return q.trim().length >= 2 && q.trim().length <= 100;
-  if (module === "footprint") return /^(@?[\w.\-]{2,64}|[^\s@]+@[^\s@]+\.[^\s@]{2,})$/.test(q);
-  if (module === "telegram") return /^@?[a-z0-9_]{5,32}$/i.test(q);
-  if (module === "discord") return /^\d{15,25}$/.test(q) || /^@?[\w.\-]{2,64}$/.test(q);
-  if (module === "social") return /^@?[\w.\-]{2,64}$/.test(q);
-  if (module === "ip") return /^(\d{1,3}\.){3}\d{1,3}$/.test(q);
-  return false;
+/**
+ * Returns null when the query is usable, or a sentence explaining exactly what
+ * is wrong with it. The old version returned a bare boolean, so a rejected
+ * handle came back as "invalid username query" with no clue what to change —
+ * which reads like the module is broken when the input shape was the problem.
+ *
+ * Handles are also more permissive than before: Unicode letters, underscores,
+ * hyphens and dots are all things real handles contain, and a leading @ is
+ * accepted everywhere rather than rejected.
+ */
+const HANDLE = /^@?[\p{L}\p{N}_.\-]{2,64}$/u;
+
+function queryProblem(module: string, raw: string): string | null {
+  const q = raw.trim();
+  if (!q) return "enter a target first";
+  if (q.length > MAX_Q) return `that is ${q.length} characters; the limit is ${MAX_Q}`;
+  if (module === "email") {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(q)) {
+      return /[\u0400-\u04FF]/.test(q)
+        ? "that looks like a Cyrillic address; Kryptonite indexes Latin-script emails"
+        : "that is not a complete email address — it needs a name, an @ and a dotted domain";
+    }
+    return null;
+  }
+  if (module === "username") {
+    if (!HANDLE.test(q)) return "a handle is 2-64 characters: letters, numbers, dot, underscore or hyphen (a leading @ is fine)";
+    return null;
+  }
+  if (module === "name") {
+    if (q.length < 2 || q.length > 100) return "a full name is 2-100 characters";
+    return null;
+  }
+  if (module === "footprint") {
+    const looksEmail = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(q);
+    if (!looksEmail && !HANDLE.test(q)) return "footprint takes an email address or a handle (2-64 characters)";
+    return null;
+  }
+  if (module === "telegram") {
+    if (!/^@?[a-z0-9_]{5,32}$/i.test(q)) return "a Telegram username is 5-32 characters: letters, numbers or underscore";
+    return null;
+  }
+  if (module === "discord") {
+    if (/^\d{15,25}$/.test(q)) return null;
+    // All-digits but the wrong length is almost always a mistyped or truncated
+    // snowflake — say that, rather than quietly treating it as a username and
+    // returning an unrelated account's data.
+    if (/^\d+$/.test(q)) {
+      return `a Discord snowflake is 15-25 digits; ${q.length} digit${q.length === 1 ? "" : "s"} cannot be an ID — paste the full ID, or use the Username module for a handle`;
+    }
+    if (HANDLE.test(q)) return null;
+    return "give an 18-digit Discord ID or the username with its discriminator";
+  }
+  if (module === "social") {
+    if (!HANDLE.test(q)) return "a handle is 2-64 characters: letters, numbers, dot, underscore or hyphen";
+    return null;
+  }
+  if (module === "ip") {
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(q);
+    if (!m) return "an IPv4 address looks like 8.8.8.8 — four numbers separated by dots";
+    if (m.slice(1).some((n) => Number(n) > 255)) return "each part of an IPv4 address must be 0-255";
+    return null;
+  }
+  return `unknown module "${module}"`;
 }
 
 /**
@@ -142,11 +194,15 @@ export default async function handler(req: any, res: any) {
   }
 
   if (!ALLOWED.has(module)) {
-    res.status(400).json({ error: "module is not enabled on this deployment" });
+    res.status(400).json({
+      error: `module "${module || "(none)"}" is not enabled on this deployment — enabled: ${[...ALLOWED].join(", ")}`,
+      error_description: `enabled modules: ${[...ALLOWED].join(", ")}`,
+    });
     return;
   }
-  if (!validQuery(module, q)) {
-    res.status(400).json({ error: `invalid ${module} query` });
+  const problem = queryProblem(module, q);
+  if (problem) {
+    res.status(400).json({ error: problem, error_description: problem, field: module });
     return;
   }
 

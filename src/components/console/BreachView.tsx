@@ -65,6 +65,32 @@ function BreachCard({ r }: { r: BreachResult }) {
  * hits look like "no results" — the summary only had room for one record. Each
  * corpus gets its own card so the operator sees what was actually found.
  */
+/**
+ * Kinds of corpus, in the order an investigator wants to read them: stolen
+ * credentials first, then breach membership, then social/telegram hits.
+ */
+const SECTION_ORDER = [
+  { id: "stealer", title: "Stealer logs", dot: "bg-danger",
+    note: "Malware logs — these are the rows that carry a credential. Values are withheld unless the toggle above is on." },
+  { id: "breach", title: "Breach corpora", dot: "bg-amberish",
+    note: "Site breaches and marketing/combo leaks this selector appears in." },
+  { id: "social", title: "Social & platform hits", dot: "bg-signal",
+    note: "Telegram, Discord and social-profile records." },
+] as const;
+
+const STEALER_NAME = /stealer|infostealer|redline|raccoon|lumma|vidar|meta\s?stealer/i;
+const SOCIAL_NAME = /telegram|discord|twitter|x\.com|instagram|tiktok|steam|roblox|twitch|github|facebook|linkedin/i;
+
+/** Which section a corpus belongs to. A withheld credential wins over the name. */
+function sectionOf(name: string, records?: unknown[]): "stealer" | "breach" | "social" | "other" {
+  const hasCred = Array.isArray(records)
+    && records.some((r) => Array.isArray((r as { redacted?: unknown[] })?.redacted) && (r as { redacted?: unknown[] }).redacted!.length);
+  if (STEALER_NAME.test(name) || hasCred) return "stealer";
+  if (SOCIAL_NAME.test(name)) return "social";
+  if (/\d{4,}|breach|leak|dump|combo|marketing|hacking|shopping|gaming|tech/i.test(name)) return "breach";
+  return "other";
+}
+
 function CorporaCards({ data }: { data: KryptoniteLookupResult }) {
   const groups = data.groups ?? [];
   const extras = data.extras ?? [];
@@ -141,16 +167,52 @@ function CorporaCards({ data }: { data: KryptoniteLookupResult }) {
           </div>
         </Panel>
       )}
-      {groups.map((g) => (
-        card(
-          g.name,
-          /stealer/i.test(g.name) ? "text-danger" : "text-signal",
-          g.records.slice(0, 8).map(recordRows),
-          // The true corpus size: rows are capped for transport, so a corpus
-          // of 120 arrives as a handful of rows and must not read as "2".
-          g.count ?? g.records.length,
-        )
-      ))}
+      {/*
+        Sections, not one flat grid. A single email lookup can return a dozen
+        corpora across stealer logs, breaches and social hits; listing them
+        interleaved made the panel unreadable and buried the credential hits.
+        Each kind gets a heading, and the corpora under it are ordered by size.
+      */}
+      {SECTION_ORDER.map((section) => {
+        const inSection = groups.filter((g) => sectionOf(g.name, g.records) === section.id);
+        if (!inSection.length) return null;
+        const records = inSection.reduce((n, g) => n + (g.count ?? g.records.length), 0);
+        return (
+          <div key={section.id} className="space-y-2">
+            <div className="flex items-center gap-2 pt-1">
+              <span className={cn("h-1.5 w-1.5 rounded-full", section.dot)} />
+              <h4 className="font-disp font-semibold text-[12px] text-ink-100">{section.title}</h4>
+              <span className="font-mono text-[10px] text-ink-500">
+                {inSection.length} {inSection.length === 1 ? "corpus" : "corpora"} · {records} {records === 1 ? "row" : "rows"}
+              </span>
+              <span className="flex-1 h-px bg-ink-800" />
+            </div>
+            {section.note && <p className="font-mono text-[9.5px] text-ink-600">{section.note}</p>}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              {inSection.map((g) => card(
+                g.name,
+                section.id === "stealer" ? "text-danger" : section.id === "breach" ? "text-amberish" : "text-signal",
+                g.records.slice(0, 8).map(recordRows),
+                g.count ?? g.records.length,
+              ))}
+            </div>
+          </div>
+        );
+      })}
+      {groups.some((g) => sectionOf(g.name, g.records) === "other") && (
+        <div className="space-y-2">
+          <div className="flex items-center gap-2 pt-1">
+            <span className="h-1.5 w-1.5 rounded-full bg-ink-500" />
+            <h4 className="font-disp font-semibold text-[12px] text-ink-100">Other corpora</h4>
+            <span className="flex-1 h-px bg-ink-800" />
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {groups.filter((g) => sectionOf(g.name, g.records) === "other").map((g) => card(
+              g.name, "text-ink-300", g.records.slice(0, 8).map(recordRows), g.count ?? g.records.length,
+            ))}
+          </div>
+        </div>
+      )}
       {extras.map((e) =>
         card(
           e.name,
@@ -276,7 +338,19 @@ export function BreachView() {
     bumpSession();
     setResults([]);
     pushEvent("cmd", `breach check ${q}`);
-    const [xon, hibp] = await Promise.all([xonEmailCheck(q), hibpBreachCheck(q, cfg)]);
+    let xon: BreachResult;
+    let hibp: BreachResult;
+    try {
+      [xon, hibp] = await Promise.all([xonEmailCheck(q), hibpBreachCheck(q, cfg)]);
+    } catch (e) {
+      // A thrown failure used to leave the panel empty with no explanation.
+      const msg = e instanceof Error ? e.message : "breach lookup failed";
+      setResults([{ source: "Have I Been Pwned", status: "err", rows: [{ k: "status", v: msg }], note: "Retry — HIBP rate-limits and fails transiently." }]);
+      pushEvent("err", `breach ${q} → ${msg}`);
+      toast(msg, "err");
+      setBusy(false);
+      return;
+    }
     setResults([hibp, xon]);
     for (const r of [hibp, xon]) {
       pushEvent(r.status === "ok" ? "ok" : r.status === "warn" ? "warn" : "err", `${r.source} → ${r.status.toUpperCase()}`);
@@ -397,6 +471,16 @@ export function BreachView() {
                     sub="email · username · social · discord · telegram · name · footprint · ip" />
                 ) : (
                   <div className="space-y-3">
+                    {krypResult.status === "err" && (
+                      <div className="flex items-center gap-2">
+                        <Btn kind="ghost" className="h-8 px-3" onClick={runKryptonite} disabled={krypBusy}>
+                          <><RefreshCw size={12} /> Retry this lookup</>
+                        </Btn>
+                        <span className="font-mono text-[10px] text-ink-500">
+                          slow modules walk a graph and can take over a minute
+                        </span>
+                      </div>
+                    )}
                     {krypData && <CorporaCards data={krypData} />}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       <BreachCard r={krypResult} />
