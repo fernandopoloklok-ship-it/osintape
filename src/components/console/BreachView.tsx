@@ -326,7 +326,20 @@ export function BreachView() {
   const [krypData, setKrypData] = useState<KryptoniteLookupResult | null>(null);
   const [krypUsage, setKrypUsage] = useState<KryptoniteUsage | undefined>();
   const [krypCreds, setKrypCreds] = useState(false);
+  const [krypElapsed, setKrypElapsed] = useState(0);
   const krypMeta = KRYPTONITE_MODULES.find((m) => m.id === krypModule) ?? KRYPTONITE_MODULES[0];
+
+  // A slow module legitimately takes over a minute. A frozen "Querying" badge
+  // is indistinguishable from a hung tab, so count the seconds out loud and
+  // say what the wait means — the operator should never have to guess whether
+  // the browser gave up again.
+  useEffect(() => {
+    if (!krypBusy) return;
+    const started = Date.now();
+    setKrypElapsed(0);
+    const t = setInterval(() => setKrypElapsed(Math.round((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(t);
+  }, [krypBusy]);
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
   const prefix = useMemo(() => (password.length >= 2 ? passwordPrefix(password) : ""), [password]);
@@ -460,6 +473,18 @@ export function BreachView() {
                   key lives on the server · {KRYPTONITE_MODULES.length} modules
                 </span>
               </div>
+              {krypBusy && (
+                <p className="mt-2 font-mono text-[10.5px] text-ink-400">
+                  working · {krypElapsed}s elapsed
+                  <span className="text-ink-600">
+                    {krypElapsed < 30
+                      ? " — email, username and social walk a graph of related corpora"
+                      : krypElapsed < 165
+                        ? " — still going. The proxy retries upstream on its own before answering, so this tab waits for the real result instead of giving up early."
+                        : " — the first attempt timed out on this side; a retry is in flight. The upstream lookup may already have completed."}
+                  </span>
+                </p>
+              )}
               {krypCreds && (
                 <p className="mt-2 rounded border border-danger/30 bg-danger/10 px-2 py-1.5 font-mono text-[10px] text-danger">
                   Full rows will include plaintext passwords where the corpus has them. Handle as sensitive; nothing is written to history while this is on.
@@ -467,7 +492,7 @@ export function BreachView() {
               )}
               <div className="mt-6">
                 {!krypResult ? (
-                  <Empty icon={<Radar size={26} />} title={krypBusy ? "Querying Kryptonite…" : "No Kryptonite query yet"}
+                  <Empty icon={<Radar size={26} />} title={krypBusy ? `Querying Kryptonite… ${krypElapsed}s` : "No Kryptonite query yet"}
                     sub="email · username · social · discord · telegram · name · footprint · ip" />
                 ) : (
                   <div className="space-y-3">
