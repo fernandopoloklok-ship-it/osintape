@@ -199,9 +199,47 @@ export default async function handler(req: any, res: any) {
         signal: AbortSignal.timeout(10000),
       });
       const body: any = await r.json().catch(() => null);
-      if (r.status === 401) { res.status(401).json({ error: "Kryptonite rejected the server key" }); return; }
-      if (!r.ok) { res.status(502).json({ error: `Kryptonite /me responded ${r.status}` }); return; }
-      res.status(200).json({ ok: true, module: FREE_PROBE, key_valid: true, plan: body });
+      // Only ever the prefix and suffix: authspy runs on someone else's
+      // deployment, and a full key in a response would hand over the licence.
+      const masked = `${key.trim().slice(0, 9)}…${key.trim().slice(-4)}`;
+      if (r.status === 401) {
+        res.status(401).json({
+          error: "Kryptonite rejected the server key",
+          error_description:
+            `The licence key on this deployment (${masked}) was refused by Kryptonite. ` +
+            "That is their answer, not a network or proxy fault: the key is most likely " +
+            "expired, rotated, revoked, or past its lifetime cap. Compare the prefix above " +
+            "with the key shown in the Kryptonite panel, then update KRYP_API_KEY on the deployment.",
+          key_prefix: masked,
+          upstream_status: 401,
+        });
+        return;
+      }
+      if (r.status === 403) {
+        res.status(403).json({
+          error: "Kryptonite blocked this key for the plan",
+          error_description: `The key (${masked}) is valid but the plan does not allow this module. Their 403 covers inactive, music-only and blocked modules.`,
+          key_prefix: masked,
+        });
+        return;
+      }
+      if (r.status === 429) {
+        res.status(429).json({
+          error: "Kryptonite daily cap reached",
+          error_description: `The key (${masked}) has used its daily allowance. It resets at 00:00 UTC.`,
+          key_prefix: masked,
+        });
+        return;
+      }
+      if (!r.ok) {
+        res.status(502).json({
+          error: `Kryptonite /me responded ${r.status}`,
+          error_description: "This is Kryptonite's own status, not the proxy's.",
+          key_prefix: masked,
+        });
+        return;
+      }
+      res.status(200).json({ ok: true, module: FREE_PROBE, key_valid: true, key_prefix: masked, plan: body });
       return;
     } catch {
       res.status(502).json({ error: "Could not reach Kryptonite /me" });
@@ -300,7 +338,16 @@ export default async function handler(req: any, res: any) {
     const upstream = answers[0];
     if (!good.length) {
       const first = answers.find((a) => a.status >= 400) ?? upstream;
-      if (first.status === 401) { res.status(401).json({ error: "Kryptonite rejected the server key" }); return; }
+      if (first.status === 401) {
+        res.status(401).json({
+          error: "Kryptonite rejected the server key",
+          error_description:
+            "Kryptonite refused the licence key this deployment holds. That is their answer, " +
+            "not a proxy or network fault — the key is most likely expired, rotated or revoked. " +
+            "Open the Kryptonite panel, compare the key, and update KRYP_API_KEY.",
+        });
+        return;
+      }
       if (first.status === 403) { res.status(403).json({ error: "Kryptonite module is blocked for this licence" }); return; }
       if (first.status === 429) { res.status(429).json({ error: "Kryptonite daily cap reached" }); return; }
       if (first.status === 503) {
