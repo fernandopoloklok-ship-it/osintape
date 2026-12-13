@@ -4,7 +4,7 @@ import type { BreachResult, HIBPConfig } from "../../lib/breach";
 import type { KryptoniteModule, KryptoniteLookupResult, KryptoniteUsage } from "../../lib/kryptonite";
 import {
   DEFAULT_KRYPTONITE_PROXY, KRYPTONITE_MODULES, kryptoniteLookup,
-  loadKryptoniteProxy, saveKryptoniteProxy, setKryptoniteCredentials,
+  kryptoniteCredentialsEnabled, loadKryptoniteProxy, saveKryptoniteProxy, setKryptoniteCredentials,
 } from "../../lib/kryptonite";
 import {
   clearHIBPConfig, hibpBreachCheck, isValidHibpKey, loadHIBPConfig, passwordCheck,
@@ -91,12 +91,36 @@ function sectionOf(name: string, records?: unknown[]): "stealer" | "breach" | "s
   return "other";
 }
 
-function CorporaCards({ data }: { data: KryptoniteLookupResult }) {
+/**
+ * Tell the operator, per corpus, whether the rows on screen actually carry a
+ * credential and — if the proxy withheld it — how to get it. "Doesn't show all
+ * the credentials" was often this: rows were present but had `redacted`, and
+ * nothing on the card said the toggle would change that.
+ */
+function updateCredsHint(rows: unknown[], open: boolean): string {
+  const redacted = rows.filter(
+    (r) => Array.isArray((r as { redacted?: unknown[] })?.redacted) && (r as { redacted?: unknown[] }).redacted!.length,
+  ).length;
+  if (!redacted) return kryptoniteCredentialsEnabled() ? (open ? "" : "credentials included") : "";
+  return kryptoniteCredentialsEnabled()
+    ? `${redacted} row${redacted === 1 ? "" : "s"} carry a credential`
+    : `${redacted} credential${redacted === 1 ? "" : "s"} withheld — enable “include credentials”`;
+}
+
+function CorporaCards({ data, onPivot }: { data: KryptoniteLookupResult; onPivot?: (email: string) => void }) {
   const groups = data.groups ?? [];
   const extras = data.extras ?? [];
   const stats = data.stats;
+  // Which corpora the operator has opened all the way up.
+  const [openCorpora, setOpenCorpora] = useState<Record<string, boolean>>({});
 
-  const card = (title: string, tone: string, body: React.ReactNode, count?: number) => (
+  const card = (
+    title: string,
+    tone: string,
+    body: React.ReactNode,
+    count?: number,
+    footer?: React.ReactNode,
+  ) => (
     <Panel pad={false} className="anim-card overflow-hidden self-start">
       <div className="flex items-center gap-2 px-4 py-2.5 border-b border-ink-750">
         <Database size={13} className={tone} />
@@ -104,8 +128,19 @@ function CorporaCards({ data }: { data: KryptoniteLookupResult }) {
         {count !== undefined && <span className="font-mono text-[10px] text-ink-500">{count}</span>}
       </div>
       <div className="p-4 space-y-2">{body}</div>
+      {footer && <div className="border-t border-ink-750 px-4 py-2">{footer}</div>}
     </Panel>
   );
+
+  /**
+   * A corpus card shows the first ROWS_PER_CARD rows and then offers the rest.
+   *
+   * It used to hard-cap at 8 and silently drop the remainder, which is exactly
+   * "doesn't show all the credentials": a 250-row stealer corpus rendered 8
+   * rows and the other 242 existed only in the JSON. Expanding keeps every row
+   * reachable while a wall of thousands still opens compact.
+   */
+  const ROWS_PER_CARD = 25;
 
   /** Render a record as key/value lines, capped so one huge row cannot flood. */
   const recordRows = (rec: unknown, i: number) => {
@@ -123,15 +158,30 @@ function CorporaCards({ data }: { data: KryptoniteLookupResult }) {
     // like an ordinary contact record — so say so, without the value.
     const redacted = Array.isArray(obj.redacted) ? (obj.redacted as unknown[]).map(String) : [];
     const full = JSON.stringify(obj);
+    // A stealer row almost always carries an email. Being able to jump that
+    // address straight into the breach checker is the difference between
+    // "here is a credential" and "here is what else that account touched".
+    const rawEmail = obj.email ?? obj.mail ?? obj.username;
+    const pivotEmail = typeof rawEmail === "string" && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(rawEmail)
+      ? rawEmail.toLowerCase() : "";
     return (
       <div key={i} className="border-t border-ink-800 pt-2 first:border-0 first:pt-0">
         <div className="flex items-center gap-2 mb-1">
           <span className="font-mono text-[9.5px] text-ink-600">#{i + 1}</span>
-          <button
-            onClick={() => { void navigator.clipboard?.writeText(full); }}
-            title="Copy the complete row as JSON"
-            className="focusable ml-auto font-mono text-[9px] text-ink-500 hover:text-ink-200 cursor-pointer"
-          >copy full row</button>
+          <div className="ml-auto flex items-center gap-2">
+            {pivotEmail && (
+              <button
+                onClick={() => onPivot?.(pivotEmail)}
+                title={`Run a full email exposure check on ${pivotEmail}`}
+                className="focusable font-mono text-[9px] text-ink-500 hover:text-ink-200 cursor-pointer"
+              >pivot → email</button>
+            )}
+            <button
+              onClick={() => { void navigator.clipboard?.writeText(full); }}
+              title="Copy the complete row as JSON"
+              className="focusable font-mono text-[9px] text-ink-500 hover:text-ink-200 cursor-pointer"
+            >copy full row</button>
+          </div>
         </div>
         {redacted.length > 0 && (
           <div className="mb-1 inline-flex items-center gap-1.5 rounded border border-danger/30 bg-danger/10 px-1.5 py-0.5 font-mono text-[9.5px] text-danger">
@@ -189,12 +239,42 @@ function CorporaCards({ data }: { data: KryptoniteLookupResult }) {
             </div>
             {section.note && <p className="font-mono text-[9.5px] text-ink-600">{section.note}</p>}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              {inSection.map((g) => card(
-                g.name,
-                section.id === "stealer" ? "text-danger" : section.id === "breach" ? "text-amberish" : "text-signal",
-                g.records.slice(0, 8).map(recordRows),
-                g.count ?? g.records.length,
-              ))}
+              {inSection.map((g) => {
+                const key = `${section.id}:${g.name}`;
+                const open = !!openCorpora[key];
+                const shown = open ? g.records : g.records.slice(0, ROWS_PER_CARD);
+                const hidden = g.records.length - shown.length;
+                return card(
+                  g.name,
+                  section.id === "stealer" ? "text-danger" : section.id === "breach" ? "text-amberish" : "text-signal",
+                  shown.map(recordRows),
+                  g.count ?? g.records.length,
+                  // A footer is needed whenever rows were held back OR the
+                  // corpus is larger than what the proxy could send at all.
+                  hidden > 0 || open || !!g.truncated ? (
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {hidden > 0 || open ? (
+                        <button
+                          onClick={() => setOpenCorpora((o) => ({ ...o, [key]: !open }))}
+                          className="focusable font-mono text-[10px] text-ink-400 hover:text-ink-100 cursor-pointer"
+                        >
+                          {open
+                            ? "show fewer rows"
+                            : `show all ${g.records.length} rows${hidden > 0 ? ` (+${hidden} more)` : ""}`}
+                        </button>
+                      ) : null}
+                      <span className="font-mono text-[9.5px] text-ink-600 ml-auto">
+                        {updateCredsHint(shown, open)}
+                      </span>
+                      {!!g.truncated && (
+                        <span className="font-mono text-[9.5px] text-amberish">
+                          {`${g.truncated} row${g.truncated === 1 ? "" : "s"} held by the index, not sent`}
+                        </span>
+                      )}
+                    </div>
+                  ) : undefined,
+                );
+              })}
             </div>
           </div>
         );
@@ -207,21 +287,45 @@ function CorporaCards({ data }: { data: KryptoniteLookupResult }) {
             <span className="flex-1 h-px bg-ink-800" />
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-            {groups.filter((g) => sectionOf(g.name, g.records) === "other").map((g) => card(
-              g.name, "text-ink-300", g.records.slice(0, 8).map(recordRows), g.count ?? g.records.length,
-            ))}
+            {groups.filter((g) => sectionOf(g.name, g.records) === "other").map((g) => {
+              const key = `other:${g.name}`;
+              const open = !!openCorpora[key];
+              const shown = open ? g.records : g.records.slice(0, ROWS_PER_CARD);
+              const hidden = g.records.length - shown.length;
+              return card(
+                g.name, "text-ink-300", shown.map(recordRows), g.count ?? g.records.length,
+                hidden > 0 || open ? (
+                  <button
+                    onClick={() => setOpenCorpora((o) => ({ ...o, [key]: !open }))}
+                    className="focusable font-mono text-[10px] text-ink-400 hover:text-ink-100 cursor-pointer"
+                  >
+                    {open ? "show fewer rows" : `show all ${g.records.length} rows (+${hidden} more)`}
+                  </button>
+                ) : undefined,
+              );
+            })}
           </div>
         </div>
       )}
-      {extras.map((e) =>
-        card(
+      {extras.map((e) => {
+        const key = `extra:${e.name}`;
+        const open = !!openCorpora[key];
+        const expandable = Array.isArray(e.value) || (e.value && typeof e.value === "object");
+        const list = Array.isArray(e.value) ? (e.value as unknown[]) : null;
+        const entries = !list && e.value && typeof e.value === "object"
+          ? Object.entries(e.value as Record<string, unknown>)
+          : null;
+        const shownList = list ? (open ? list : list.slice(0, ROWS_PER_CARD)) : null;
+        const shownEntries = entries ? (open ? entries : entries.slice(0, ROWS_PER_CARD)) : null;
+        const total = list ? list.length : entries ? entries.length : 0;
+        return card(
           e.name,
           "text-ink-300",
           <div className="space-y-1">
-            {Array.isArray(e.value)
-              ? (e.value as unknown[]).slice(0, 10).map(recordRows)
-              : typeof e.value === "object" && e.value
-                ? Object.entries(e.value as Record<string, unknown>).slice(0, 14).map(([k, v]) => (
+            {shownList
+              ? shownList.map(recordRows)
+              : shownEntries
+                ? shownEntries.map(([k, v]) => (
                     <div key={k} className="flex gap-2 text-[11.5px] leading-snug">
                       <span className="text-ink-500 font-mono shrink-0 min-w-[7rem]">{k}</span>
                       <span className="text-ink-200 min-w-0 break-words" title={String(v)}>
@@ -232,8 +336,16 @@ function CorporaCards({ data }: { data: KryptoniteLookupResult }) {
                 : <div className="text-[11.5px] text-ink-200 break-words">{String(e.value)}</div>}
           </div>,
           Array.isArray(e.value) ? e.value.length : undefined,
-        ),
-      )}
+          expandable && total > ROWS_PER_CARD ? (
+            <button
+              onClick={() => setOpenCorpora((o) => ({ ...o, [key]: !open }))}
+              className="focusable font-mono text-[10px] text-ink-400 hover:text-ink-100 cursor-pointer"
+            >
+              {open ? "show fewer" : `show all ${total} fields (+${total - ROWS_PER_CARD} more)`}
+            </button>
+          ) : undefined,
+        );
+      })}
     </div>
   );
 }
@@ -344,9 +456,10 @@ export function BreachView() {
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
   const prefix = useMemo(() => (password.length >= 2 ? passwordPrefix(password) : ""), [password]);
 
-  const runEmail = async () => {
-    const q = email.trim().toLowerCase();
-    if (!emailValid || busy) return;
+  const runEmail = async (target?: string) => {
+    const q = (target ?? email).trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(q) || busy) return;
+    if (target) setEmail(target);
     setBusy(true);
     bumpSession();
     setResults([]);
@@ -372,10 +485,13 @@ export function BreachView() {
     if (exposed) {
       pushNotif("Breach exposure found", `${q} appears in at least one indexed breach corpus.`);
       toast("Exposure found — review the source cards", "warn");
-    } else if (hibp.status === "err" && xon.status === "ok") {
-      toast("HIBP unavailable — keyless source returned clean", "info");
+    } else if (hibp.status === "warn" && xon.status === "err") {
+      toast("Keyless source unreachable — HIBP answered", "info");
+    } else if (hibp.status === "warn") {
+      // status "warn" without exposure means the provider is not configured.
+      toast("Checked the keyless corpus — HIBP is not configured", "info");
     } else {
-      toast("No exposure returned by the enabled sources", "ok");
+      toast(`Clean across ${[hibp, xon].filter((r) => r.status === "ok").length} source(s)`, "ok");
     }
     setBusy(false);
   };
@@ -506,7 +622,7 @@ export function BreachView() {
                         </span>
                       </div>
                     )}
-                    {krypData && <CorporaCards data={krypData} />}
+                    {krypData && <CorporaCards data={krypData} onPivot={(addr) => { setTab("email"); void runEmail(addr); }} />}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       <BreachCard r={krypResult} />
                     </div>

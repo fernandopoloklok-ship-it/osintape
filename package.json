@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "check:api": "node scripts/check-api-deployment.mjs",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.api.json",
     "security:regression": "node scripts/security-regression.mjs"
   },
   "dependencies": {
