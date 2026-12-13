@@ -205,6 +205,31 @@ try {
     assert.equal(badMod.code, 400);
     assert.ok(badMod.body.error.includes('email'), 'the unknown-module error lists the enabled modules');
 
+    // A rejected licence key must name the cause and never echo the secret.
+    // authspy runs on a deployment someone else controls, so a full key in a
+    // response body would hand over the licence.
+    {
+      const savedKey = process.env.KRYP_API_KEY;
+      const savedBase = process.env.KRYP_API_BASE;
+      // Must satisfy the proxy's own shape check (>=28 body chars) or it is
+      // rejected as malformed before it ever reaches upstream.
+      const KEY = 'KRYP-' + 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+      process.env.KRYP_API_KEY = KEY;
+      const savedFetch2 = globalThis.fetch;
+      globalThis.fetch = async () => ({ ok: false, status: 401, json: async () => ({ error: 'Invalid API key' }) });
+      const rejected = await call({ module: 'me' });
+      assert.equal(rejected.code, 401);
+      assert.ok(!JSON.stringify(rejected.body).includes(KEY), 'a rejected key must never be echoed in full');
+      assert.ok(rejected.body.key_prefix && rejected.body.key_prefix.includes('…'), 'only a masked prefix is reported');
+      assert.ok(/expired|rotated|revoked/i.test(rejected.body.error_description ?? ''),
+        'a rejected key explains the likely causes');
+      assert.ok(/their answer|not a proxy/i.test(rejected.body.error_description ?? ''),
+        'a rejected key is not blamed on the proxy');
+      globalThis.fetch = savedFetch2;
+      process.env.KRYP_API_KEY = savedKey;
+      process.env.KRYP_API_BASE = savedBase;
+    }
+
     // An upstream 400 relayed with no help is the "invalid username query"
     // the operator saw. The relay must quote Kryptonite and say what the
     // module accepts, so the message names the fix.
