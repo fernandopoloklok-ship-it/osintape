@@ -55,7 +55,7 @@ async function probe(url: string, init: RequestInit): Promise<ProbeResult> {
   }
 }
 
-function jsonPost(url: string, payload: unknown): RequestInit {
+function jsonPost(_url: string, payload: unknown): RequestInit {
   return {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: BROWSER_ORIGIN },

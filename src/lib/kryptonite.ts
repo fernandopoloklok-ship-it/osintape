@@ -164,7 +164,13 @@ export interface KryptoniteLookupResult {
   usage?: KryptoniteUsage;
   /** Records grouped by corpus. `count` is the true corpus size, which can be
    *  larger than `records` because the proxy caps rows for transport. */
-  groups?: Array<{ name: string; records: unknown[]; count?: number }>;
+  groups?: Array<{
+    name: string;
+    records: unknown[];
+    count?: number;
+    /** How many rows the proxy actually held vs. reported, when it capped. */
+    truncated?: number;
+  }>;
   /** Module-specific objects worth their own card (profile, geo, platforms). */
   extras?: Array<{ name: string; value: unknown }>;
   /** Convenience counts shown in the header strip. */
@@ -378,6 +384,13 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
           const prev = reportedCounts.get(s.name) ?? 0;
           reportedCounts.set(s.name, Math.max(prev, s.count));
         }
+        // The proxy states how many rows it trimmed; trust the larger of the
+        // two so a corpus never looks complete when it is not.
+        if (typeof (s as { truncated?: number }).truncated === "number") {
+          const held = s.records.length + ((s as { truncated?: number }).truncated ?? 0);
+          const prev = reportedCounts.get(s.name) ?? 0;
+          reportedCounts.set(s.name, Math.max(prev, held));
+        }
       }
       continue;
     }
@@ -420,12 +433,18 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
     for (const rec of n.records) allRecords.push(safe({ ...(rec as object), source_name: (rec as any)?.source_name ?? n.name }));
   }
 
-  const groups: Array<{ name: string; records: unknown[]; count?: number }> = groupBySource(allRecords);
-  // Prefer the reported size when it exceeds the rows we actually hold.
+  const groups: Array<{ name: string; records: unknown[]; count?: number; truncated?: number }> = groupBySource(allRecords);
+  // Prefer the reported size when it exceeds the rows we actually hold, and
+  // record the shortfall so the card can say "242 rows not transmitted"
+  // instead of implying the corpus only ever contained the sample.
   for (const g of groups) {
     const reported = reportedCounts.get(g.name);
-    if (reported && reported > g.records.length) g.count = reported;
-    else g.count = g.records.length;
+    if (reported && reported > g.records.length) {
+      g.count = reported;
+      g.truncated = reported - g.records.length;
+    } else {
+      g.count = g.records.length;
+    }
   }
   const totalRecords = groups.reduce((n, g) => n + (g.count ?? g.records.length), 0);
   const usage = parts.find((p) => p.usage)?.usage;

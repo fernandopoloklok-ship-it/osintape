@@ -124,7 +124,7 @@ export async function xonEmailCheck(emailRaw: string): Promise<BreachResult> {
       status: "warn",
       rows: [
         { k: "breach count", v: String(names.length), mono: true },
-        { k: "corpora", v: names.slice(0, 8).join(" · ") + (names.length > 8 ? ` … +${names.length - 8}` : "") },
+        { k: "corpora", v: names.slice(0, 20).join(" · ") + (names.length > 20 ? ` … +${names.length - 20} more (all listed below)` : "") },
       ],
       list: names.map((n) => ({ a: n })),
       links: [
@@ -173,7 +173,18 @@ function asPastes(value: unknown): HibpPaste[] {
  * if the operator changes the proxy, they change who sees the key, so the
  * settings panel warns about it.
  */
-async function fetchHibp(emailRaw: string, cfg: HIBPConfig): Promise<{ breaches: HibpBreach[]; pastes: HibpPaste[] }> {
+/** One provider's answer inside the proxy's `sources` envelope. */
+export interface BreachSourceAnswer {
+  id: string;
+  label: string;
+  status: "ok" | "unavailable" | "error";
+  breaches?: unknown[];
+  pastes?: unknown[];
+  reason?: string;
+  how?: string;
+}
+
+async function fetchHibp(emailRaw: string, cfg: HIBPConfig): Promise<{ breaches: HibpBreach[]; pastes: HibpPaste[]; sources?: BreachSourceAnswer[] }> {
   const email = emailRaw.trim().toLowerCase();
   let base: URL;
   try { base = new URL(cfg.proxyUrl); } catch { throw new Error("invalid proxy URL in Breach settings"); }
@@ -192,17 +203,52 @@ async function fetchHibp(emailRaw: string, cfg: HIBPConfig): Promise<{ breaches:
   let body: any = null;
   try { body = await res.json(); } catch { /* non-JSON */ }
   if (res.status === 501) throw new Error("proxy is up but has no HIBP key configured on its server");
+  // The proxy now answers 200 with a degraded source list instead of 501, but
+  // an older deployment can still send these — keep them legible.
+
   if (res.status === 401) throw new Error("HIBP rejected the API key");
   if (res.status === 403) throw new Error("proxy refused this site origin");
   if (res.status === 429) throw new Error("HIBP rate limit reached — wait and retry");
   if (!res.ok) throw new Error(typeof body?.error === "string" ? body.error : `breach proxy HTTP ${res.status}`);
   if (body && typeof body.error === "string") throw new Error(body.error);
-  return { breaches: asBreaches(body?.breaches), pastes: asPastes(body?.pastes) };
+  return {
+    breaches: asBreaches(body?.breaches),
+    pastes: asPastes(body?.pastes),
+    sources: Array.isArray(body?.sources) ? (body.sources as BreachSourceAnswer[]) : undefined,
+  };
 }
 
 export async function hibpBreachCheck(email: string, cfg: HIBPConfig): Promise<BreachResult> {
   try {
-    const { breaches, pastes } = await fetchHibp(email, cfg);
+    const { breaches, pastes, sources } = await fetchHibp(email, cfg);
+
+    // The proxy can now answer with one degraded provider instead of failing
+    // outright. A missing HIBP key is a *configuration* state, not a broken
+    // lookup — say exactly that, and hand over the keyless counts so the
+    // operator still gets a result.
+    const hibp = sources?.find((x) => x.id === "hibp");
+    const xon = sources?.find((x) => x.id === "xon");
+    const xonNames = Array.isArray(xon?.breaches) ? xon!.breaches.filter((n): n is string => typeof n === "string") : [];
+
+    if (hibp && hibp.status !== "ok") {
+      return {
+        source: "Have I Been Pwned",
+        status: "warn",
+        rows: [
+          { k: "status", v: hibp.status === "unavailable"
+              ? `not enabled — ${hibp.reason ?? "no subscription key"}`
+              : `failed — ${hibp.reason ?? "unknown error"}` },
+          ...(xonNames.length
+            ? [{ k: "keyless corpus", v: `${xonNames.length} breaches via XposedOrNot`, mono: false }]
+            : []),
+        ],
+        list: xonNames.slice(0, 200).map((n) => ({ a: n, b: "XposedOrNot" })),
+        links: [{ label: "HIBP", url: `https://haveibeenpwned.com/account/${encodeURIComponent(email)}` }],
+        note: hibp.how
+          ?? "HIBP needs a 32-character subscription key held by the breach proxy. The keyless corpus below is still complete for what it covers.",
+        tags: [hibp.status === "unavailable" ? "not configured" : "error"],
+      };
+    }
     if (!breaches.length && !pastes.length) {
       return {
         source: "Have I Been Pwned",
@@ -242,7 +288,7 @@ export async function hibpBreachCheck(email: string, cfg: HIBPConfig): Promise<B
       list: breaches
         .slice()
         .sort((a, b) => String(b.BreachDate ?? "").localeCompare(String(a.BreachDate ?? "")))
-        .slice(0, 12)
+        .slice(0, 200)
         .map((b) => ({
           a: `${b.Title || b.Name}${b.BreachDate ? ` (${b.BreachDate.slice(0, 4)})` : ""}`,
           b: [b.Domain, (b.DataClasses ?? []).slice(0, 3).join(", "), b.PwnCount ? `${pwnCount(b.PwnCount)} records` : null]

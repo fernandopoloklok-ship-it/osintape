@@ -383,10 +383,16 @@ export default async function handler(req: any, res: any) {
       if (!rec || typeof rec !== "object") return rec;
       const src = rec.source;
       const sourceName = typeof src === "string" ? src
-        : src && typeof src.name === "string" ? src.name : undefined;
+        : src && typeof src === "object" && typeof (src as { name?: unknown }).name === "string"
+          ? (src as { name: string }).name
+          : undefined;
       return sourceName ? { ...rec, source_name: sourceName } : rec;
     };
-    const records = Array.isArray(raw?.records) ? scrub(raw.records).map(normalise) : [];
+    // `scrub` returns `unknown` by design (it mirrors its input shape), so the
+    // array is narrowed here before mapping — otherwise `normalise` is called
+    // on an `unknown` element.
+    const scrubbedRecords = Array.isArray(raw?.records) ? scrub(raw.records) : [];
+    const records: any[] = Array.isArray(scrubbedRecords) ? scrubbedRecords.map(normalise) : [];
 
     // Group by corpus so the UI can render breaches, stealer logs and social
     // hits as separate cards instead of one undifferentiated list.
@@ -398,8 +404,20 @@ export default async function handler(req: any, res: any) {
       if (bucket) bucket.push(rec);
       else bySource.set(name, [rec]);
     }
+    // One explicit transport budget, stated in the payload instead of implied
+    // by silent slicing. The top-level `records` array used to be uncapped:
+    // a 1,000-row corpus shipped 339 KB of duplicated rows that the client
+    // discards anyway (it prefers `sources`), so the browser paid parse time
+    // for rows it never rendered.
+    const ROWS_PER_SOURCE = 250;
+    const MAX_TOTAL_ROWS = 1000;
     const sources = [...bySource.entries()]
-      .map(([name, recs]) => ({ name, count: recs.length, records: recs.slice(0, 250) }))
+      .map(([name, recs]) => ({
+        name,
+        count: recs.length,
+        records: recs.slice(0, ROWS_PER_SOURCE),
+        ...(recs.length > ROWS_PER_SOURCE ? { held: ROWS_PER_SOURCE, truncated: recs.length - ROWS_PER_SOURCE } : {}),
+      }))
       .sort((a, b) => b.count - a.count);
 
     // Pass through module-specific objects verbatim (scrubbed). Dropping these
@@ -482,17 +500,19 @@ export default async function handler(req: any, res: any) {
     for (const n of nestedCorpora) {
       const existing = sources.find((x) => x.name === n.name);
       if (existing) continue; // already counted from top-level records
-      sources.push({ name: n.name, count: n.count, records: n.records.slice(0, 250) });
+      sources.push({ name: n.name, count: n.count, records: n.records.slice(0, ROWS_PER_SOURCE) });
     }
     sources.sort((a, b) => b.count - a.count);
     const totalFound = records.length + nestedCorpora.reduce((sum, n) => sum + n.count, 0);
 
+    const recordsCapped = records.length > MAX_TOTAL_ROWS;
     res.status(200).json({
       ok: true,
       module,
       found: !!raw?.found || totalFound > 0,
       count: Number.isFinite(raw?.count) && raw.count > 0 ? raw.count : totalFound,
-      records,
+      records: recordsCapped ? records.slice(0, MAX_TOTAL_ROWS) : records,
+      ...(recordsCapped ? { records_truncated: records.length - MAX_TOTAL_ROWS } : {}),
       sources,
       extra,
       usage: raw?.usage && typeof raw.usage === "object"

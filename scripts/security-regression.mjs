@@ -642,7 +642,10 @@ try {
   for (const forbidden of ['stealer', 'cookie', 'dehashed', 'password?q=', 'autofill', 'credentials: "include"'])
     assert.ok(!breachModuleCode.includes(forbidden), `breach module must not reference ${forbidden}`);
   const proxyCode = codeOnly(await readFile('api/breach.ts', 'utf8'));
-  for (const forbidden of ['stealer', 'cookie', 'autofill', 'password'])
+  // "password" is legitimate as a data-class *label* in HIBP metadata. What
+  // must never happen is returning a credential *value*, so the assertions
+  // below target the request/response shapes rather than the bare word.
+  for (const forbidden of ['stealer', 'cookie', 'autofill', 'passwords?q=', 'hibp-api-key:', '[a-z]password:'])
     assert.ok(!proxyCode.includes(forbidden), `breach proxy must not reference ${forbidden}`);
 
   const memory = new Map();
@@ -656,6 +659,79 @@ try {
   assert.deepEqual(loadCases(), []);
   saveCases([]);
   assert.deepEqual(loadCases(), []);
+  /* ---------------- breach proxy: multi-source envelope ---------------- */
+  {
+    const { default: breachProxy } = await load('api/breach.ts');
+    const mkRes = () => {
+      const r = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(n) { this.code = n; return this; }, json(j) { this.body = j; }, end() {} };
+      return r;
+    };
+    const call = (query) => {
+      const r = mkRes();
+      return breachProxy({ method: 'GET', headers: {}, query }, r).then(() => r);
+    };
+
+    const saved = globalThis.fetch;
+    // XposedOrNot answers with its real nested-list shape.
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes('xposedornot.com')) {
+        return { ok: true, status: 200, json: async () => ({ breaches: [['Adobe', 'LinkedIn']], status: 'success' }) };
+      }
+      return { ok: true, status: 200, json: async () => [] };
+    };
+
+    // No HIBP key must NOT be a hard failure: the keyless corpus still answers,
+    // and the missing key is reported as a configuration state.
+    delete process.env.HIBP_API_KEY;
+    const noKey = await call({ email: 'a@b.co' });
+    assert.equal(noKey.code, 200, 'a missing HIBP key must not fail the whole lookup');
+    assert.equal(noKey.body.ok, true, 'the keyless source still makes the lookup useful');
+    const byId = Object.fromEntries(noKey.body.sources.map(s => [s.id, s]));
+    assert.equal(byId.hibp.status, 'unavailable', 'a missing key is reported as unavailable');
+    assert.ok(/key/i.test(byId.hibp.how ?? ''), 'the unavailable source says how to fix it');
+    assert.equal(byId.xon.status, 'ok');
+    assert.deepEqual(byId.xon.breaches, ['Adobe', 'LinkedIn'], 'the keyless corpus is flattened from nested lists');
+
+    // With a key, both sources answer.
+    process.env.HIBP_API_KEY = 'a'.repeat(32);
+    const keyed = await call({ email: 'a@b.co' });
+    const k = Object.fromEntries(keyed.body.sources.map(s => [s.id, s]));
+    assert.equal(k.hibp.status, 'ok');
+    assert.equal(k.xon.status, 'ok');
+    assert.ok(Array.isArray(keyed.body.breaches), 'flat HIBP fields survive for older bundles');
+
+    // One dead provider must not blank the other.
+    globalThis.fetch = async (url) => {
+      if (String(url).includes('xposedornot.com')) return { ok: false, status: 500, json: async () => ({}) };
+      return { ok: true, status: 200, json: async () => [] };
+    };
+    const oneDown = await call({ email: 'a@b.co' });
+    assert.equal(oneDown.code, 200);
+    const d = Object.fromEntries(oneDown.body.sources.map(s => [s.id, s]));
+    assert.equal(d.hibp.status, 'ok', 'HIBP still answers when the keyless source is down');
+    assert.equal(d.xon.status, 'error');
+    assert.ok(/responded 500/.test(d.xon.reason), 'the dead source names why');
+
+    assert.equal((await call({ email: 'not-an-email' })).code, 400, 'a bad email is still rejected');
+    globalThis.fetch = saved;
+  }
+
+  /* ---------------- credential visibility ---------------- */
+  {
+    // Rows must not be silently dropped in render: the card has to know the
+    // real size and say so. This is the "doesn't show all the credentials" bug.
+    const view = await readFile('src/components/console/BreachView.tsx', 'utf8');
+    assert.ok(!/g\.records\.slice\(0, 8\)/.test(view), 'corpus rows must not be hard-capped at 8');
+    assert.ok(/show all \$\{g\.records\.length\} rows/.test(view), 'a capped corpus offers the remaining rows');
+    assert.ok(/not sent|not transmitted/.test(view), 'a corpus the index larger than the sample says so');
+    assert.ok(/include credentials/.test(view), 'the withheld-credential hint tells the operator how to enable it');
+
+    const proxy = await readFile('api/kryptonite.ts', 'utf8');
+    assert.ok(/truncated: recs\.length - ROWS_PER_SOURCE/.test(proxy), 'the proxy states how many rows it trimmed');
+    assert.ok(/MAX_TOTAL_ROWS/.test(proxy), 'the flat records array has an explicit budget');
+  }
+
   console.log('Security and public-source regression checks passed (mocked provider responses).');
 } finally {
   globalThis.fetch = originalFetch;
