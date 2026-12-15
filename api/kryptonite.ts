@@ -291,8 +291,14 @@ export default async function handler(req: any, res: any) {
   // timed out, and the documented remedy is to retry. Surfacing it on the
   // first attempt made a transient upstream hiccup look like a broken module,
   // so retry within a deadline the caller can still wait for.
+  //
+  // The per-attempt cap must be large enough for a slow-but-valid search to
+  // finish. Email/username lookups routinely take 40-90s on a common target;
+  // a 42s cap aborted every attempt before Kryptonite could answer, so the
+  // retries were useless. Let one attempt use nearly the whole budget — if it
+  // 503s fast, the retry still has time; if it hangs, it was a genuine timeout.
   const deadline = Date.now() + budget;
-  const attemptCap = SLOW.has(module) ? 42000 : 12000;
+  const attemptCap = budget - 5000;
 
   const oneAttempt = async (u: string, cap: number) => {
     const r = await fetch(u, {
