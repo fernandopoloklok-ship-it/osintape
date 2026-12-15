@@ -348,6 +348,22 @@ try {
     assert.equal(withCreds.body.records[0].redacted, undefined,
       'a full row carries no redacted marker');
 
+    // A corpus can return many credential rows under one source. The proxy
+    // contract must retain every row, rather than presenting only the first
+    // while the count claims more were found.
+    const credentialRows = Array.from({ length: 19 }, (_, i) => ({
+      source: 'Stealer Logs', email: `person${i}@example.test`, password: `password-${i}`,
+    }));
+    globalThis.fetch = async () => ({
+      ok: true, status: 200,
+      json: async () => ({ ok: true, module: 'email', found: true, count: 19, records: credentialRows }),
+    });
+    const manyCreds = await call({ module: 'email', q: 'a@b.co', creds: '1' });
+    assert.equal(manyCreds.body.sources.length, 1, 'the rows remain grouped under their source corpus');
+    assert.equal(manyCreds.body.sources[0].count, 19, 'the reported corpus count is accurate');
+    assert.equal(manyCreds.body.sources[0].records.length, 19, 'all credential rows are transmitted');
+    assert.equal(manyCreds.body.records[18].password, 'password-18', 'the last credential is not silently dropped');
+
     // A 503 from upstream is transient per their docs; the proxy must retry
     // rather than hand the operator a timeout on the first attempt.
     let attempts = 0;

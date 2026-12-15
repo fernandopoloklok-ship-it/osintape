@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Database, ExternalLink, KeyRound, Lock, Radar, RefreshCw, Search, ShieldAlert, ShieldCheck, Skull } from "lucide-react";
 import type { BreachResult, HIBPConfig } from "../../lib/breach";
 import type { KryptoniteModule, KryptoniteLookupResult, KryptoniteUsage } from "../../lib/kryptonite";
@@ -244,34 +244,78 @@ function CorporaCards({ data, onPivot }: { data: KryptoniteLookupResult; onPivot
                 const open = !!openCorpora[key];
                 const shown = open ? g.records : g.records.slice(0, ROWS_PER_CARD);
                 const hidden = g.records.length - shown.length;
+                const tone = section.id === "stealer" ? "text-danger" : section.id === "breach" ? "text-amberish" : "text-signal";
+                const discrepancy = (g.count ?? g.records.length) - g.records.length;
+                const footer = hidden > 0 || open || !!g.truncated ? (
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {hidden > 0 || open ? (
+                      <button
+                        onClick={() => setOpenCorpora((o) => ({ ...o, [key]: !open }))}
+                        className="focusable font-mono text-[10px] text-ink-400 hover:text-ink-100 cursor-pointer"
+                      >
+                        {open
+                          ? "show fewer rows"
+                          : `show all ${g.records.length} rows${hidden > 0 ? ` (+${hidden} more)` : ""}`}
+                      </button>
+                    ) : null}
+                    <span className="font-mono text-[9.5px] text-ink-600 ml-auto">
+                      {updateCredsHint(shown, open)}
+                    </span>
+                    {!!g.truncated && (
+                      <span className="font-mono text-[9.5px] text-amberish">
+                        {`${g.truncated} row${g.truncated === 1 ? "" : "s"} reported but not returned by the API`}
+                      </span>
+                    )}
+                  </div>
+                ) : undefined;
+
+                // Stealer findings are credentials, not just rows in a corpus.
+                // Give each returned row its own card so multiple passwords and
+                // their matching emails/origins cannot look like one merged hit.
+                if (section.id === "stealer" && shown.length > 1) {
+                  return (
+                    <div key={key} className="md:col-span-2 space-y-2">
+                      <div className="flex items-center gap-2 px-1">
+                        <span className="font-mono text-[10px] text-ink-400">{g.name}</span>
+                        <span className="font-mono text-[9px] text-ink-600">{g.records.length} returned · {g.count ?? g.records.length} reported</span>
+                        <span className="flex-1 h-px bg-ink-800" />
+                      </div>
+                      {discrepancy > 0 && (
+                        <p className="font-mono text-[10px] text-amberish">
+                          {discrepancy} additional row{discrepancy === 1 ? " was" : "s were"} reported but not returned by the API; no credential details are available for those rows.
+                        </p>
+                      )}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                        {shown.map((record, index) => (
+                          <Fragment key={`${key}:${index}`}>
+                            {card(
+                              `${g.name} · Credential ${index + 1}`,
+                              tone,
+                              recordRows(record, index),
+                              1,
+                            )}
+                          </Fragment>
+                        ))}
+                      </div>
+                      {footer && <div className="px-1">{footer}</div>}
+                    </div>
+                  );
+                }
+
                 return card(
                   g.name,
-                  section.id === "stealer" ? "text-danger" : section.id === "breach" ? "text-amberish" : "text-signal",
+                  tone,
                   shown.map(recordRows),
                   g.count ?? g.records.length,
-                  // A footer is needed whenever rows were held back OR the
-                  // corpus is larger than what the proxy could send at all.
-                  hidden > 0 || open || !!g.truncated ? (
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {hidden > 0 || open ? (
-                        <button
-                          onClick={() => setOpenCorpora((o) => ({ ...o, [key]: !open }))}
-                          className="focusable font-mono text-[10px] text-ink-400 hover:text-ink-100 cursor-pointer"
-                        >
-                          {open
-                            ? "show fewer rows"
-                            : `show all ${g.records.length} rows${hidden > 0 ? ` (+${hidden} more)` : ""}`}
-                        </button>
-                      ) : null}
-                      <span className="font-mono text-[9.5px] text-ink-600 ml-auto">
-                        {updateCredsHint(shown, open)}
-                      </span>
-                      {!!g.truncated && (
-                        <span className="font-mono text-[9.5px] text-amberish">
-                          {`${g.truncated} row${g.truncated === 1 ? "" : "s"} held by the index, not sent`}
-                        </span>
+                  discrepancy > 0 || footer ? (
+                    <>
+                      {discrepancy > 0 && (
+                        <p className="mb-2 font-mono text-[9.5px] text-amberish">
+                          {discrepancy} additional row{discrepancy === 1 ? " was" : "s were"} reported but not returned by the API; no credential details are available for those rows.
+                        </p>
                       )}
-                    </div>
+                      {footer}
+                    </>
                   ) : undefined,
                 );
               })}
