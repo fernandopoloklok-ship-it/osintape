@@ -126,7 +126,7 @@ function ConnectedAccountsCard({ r }: { r: ModuleResult }) {
 
 /* ---------- dossier card ---------- */
 export function ModuleCard({ r, index = 0 }: { r: ModuleResult; index?: number }) {
-  if (r.title.startsWith("Breach — ")) return <BreachCard r={r} />;
+  if (r.title.startsWith("Breach — ") || r.title === "Discord profile lens") return <BreachCard r={r} />;
   if (r.title === "Discord profile") return <DiscordProfileCard r={r} />;
   if (r.title === "Connected accounts") return <ConnectedAccountsCard r={r} />;
   const technical = /^(unix ms|worker \/ process|increment|public flags|accent color|banner|avatar hash|guild id)$/i;

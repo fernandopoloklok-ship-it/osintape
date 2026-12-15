@@ -498,6 +498,33 @@ try {
     'the dedicated email route is called once for email exposure');
   assert.equal(emailKrypResult.list.length, 2, 'all returned Kryptonite records reach the exposure card');
   assert.ok(emailKrypResult.list[1].b.includes('second-secret'), 'the final record and its credential field are visible');
+
+  const discordLensJob = planModules('123456789012345678', 'discord', DEFAULT_OPTS).find((m) => m.name === 'kryptonite: discord');
+  assert.ok(discordLensJob, 'Discord ID scans include the Kryptonite profile lens');
+  globalThis.fetch = async (url) => {
+    assert.equal(new URL(String(url)).searchParams.get('module'), 'discord');
+    return {
+      ok: true, status: 200,
+      json: async () => ({
+        ok: true, module: 'discord', found: true, count: 0, records: [],
+        profile: { id: '123456789012345678', username: 'lens-user' },
+        messages: [{ channel: 'sample-room', content: 'sample hit' }],
+        servers: [{ name: 'sample server', member_count: 42 }],
+        media: [{ type: 'avatar', url: 'https://cdn.example/avatar.png' }],
+        identity: { display_name: 'Lens User' },
+      }),
+    };
+  };
+  const discordLensResult = await discordLensJob.run();
+  assert.equal(discordLensResult.title, 'Discord profile lens');
+  assert.ok(discordLensResult.list.some((item) => item.a.startsWith('messages') && item.b.includes('sample hit')),
+    'Discord lens preserves message hits');
+  assert.ok(discordLensResult.list.some((item) => item.a.startsWith('servers') && item.b.includes('sample server')),
+    'Discord lens preserves server data');
+  assert.ok(discordLensResult.list.some((item) => item.a.startsWith('media') && item.b.includes('avatar')),
+    'Discord lens preserves media data');
+  assert.ok(discordLensResult.list.some((item) => item.a.includes('identity') && item.b.includes('Lens User')),
+    'Discord lens preserves identity data');
   globalThis.fetch = originalFetch;
   delete globalThis.localStorage;
   const mods = planModules('sample', 'username', DEFAULT_OPTS, ['codeberg', 'stackoverflow']);

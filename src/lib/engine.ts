@@ -802,12 +802,8 @@ function kryptoniteModule(module: "email" | "footprint" | "username" | "social" 
   return async () => {
     const data = await kryptoniteLookup(loadKryptoniteProxy(), module, q);
     const result = fromBreach(data.result);
-    if (!data.groups?.length) return result;
-
-    // Keep every returned corpus row in the email-exposure result card. The
-    // old adapter kept only BreachResult.rows, which flattened record #1 and
-    // silently discarded the rest of the Kryptonite records.
-    result.list = data.groups.flatMap((group) => group.records.map((record, index) => {
+    const groups = data.groups ?? [];
+    const groupRows = groups.flatMap((group) => group.records.map((record, index) => {
       if (!record || typeof record !== "object") {
         return { a: `${group.name} · record ${index + 1}`, b: String(record) };
       }
@@ -820,9 +816,28 @@ function kryptoniteModule(module: "email" | "footprint" | "username" | "social" 
       }
       return { a: `${group.name} · record ${index + 1}`, b: details.join(" · ") };
     }));
+    // The Discord Profile lens can return profile, messages, servers and media
+    // as module-specific objects instead of corpus rows. Preserve every one of
+    // those payloads in the dossier rather than discarding them in the generic
+    // breach adapter.
+    const extraRows = (data.extras ?? []).flatMap((extra) => {
+      if (Array.isArray(extra.value)) {
+        return extra.value.map((item, index) => ({
+          a: `${extra.name} · ${index + 1}`,
+          b: item && typeof item === "object" ? JSON.stringify(item) : String(item),
+        }));
+      }
+      return [{
+        a: `Discord lens · ${extra.name}`,
+        b: extra.value && typeof extra.value === "object" ? JSON.stringify(extra.value) : String(extra.value),
+      }];
+    });
+    result.list = [...groupRows, ...extraRows];
+    if (module === "discord") result.title = "Discord profile lens";
+    if (!result.list.length) return result;
 
-    const returned = data.groups.reduce((sum, group) => sum + group.records.length, 0);
-    const reported = data.groups.reduce((sum, group) => sum + (group.count ?? group.records.length), 0);
+    const returned = groups.reduce((sum, group) => sum + group.records.length, 0);
+    const reported = groups.reduce((sum, group) => sum + (group.count ?? group.records.length), 0);
     if (reported > returned) {
       result.note = `${result.note ? `${result.note} ` : ""}${reported - returned} additional row${reported - returned === 1 ? " was" : "s were"} reported but not returned by the source.`;
     }
