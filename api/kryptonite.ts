@@ -325,7 +325,9 @@ export default async function handler(req: any, res: any) {
         if (!(e instanceof Error) || (e.name !== "TimeoutError" && e.name !== "AbortError")) throw e;
       }
       if (last.status !== 503 && last.status !== 504) break;
-      const delay = 1000 * (2 ** i);
+      // Give a rate-limited/overloaded provider time to recover instead of
+      // immediately sending the next expensive graph search.
+      const delay = 5000 * (2 ** i);
       if (i + 1 < maxAttempts && deadline - Date.now() > delay + 3000) {
         await new Promise((res) => setTimeout(res, delay));
       }
