@@ -361,9 +361,8 @@ export default async function handler(req: any, res: any) {
         res.status(504).json({
           error: "Kryptonite search timed out upstream",
           error_description:
-            `Kryptonite /${module} returned 503 after ${attempts} attempt${attempts === 1 ? "" : "s"}; ` +
-            "its search timed out or is temporarily unavailable. The server key was not rejected. " +
-            "Try again later or use a narrower selector.",
+            `Kryptonite /${module} is temporarily unavailable (HTTP 503) after ${attempts} attempts. ` +
+            "The server key was not rejected. Retry later or use a narrower selector.",
           upstream_status: 503,
           upstream_module: module,
           attempts,

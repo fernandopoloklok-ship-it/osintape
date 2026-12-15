@@ -798,41 +798,121 @@ function breachXonModule(email: string): Mod {
   return async () => fromBreach(await xonEmailCheck(email));
 }
 
+function discordSectionLabel(raw: string): string {
+  const key = raw.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_.-]+/g, " ").trim().toLowerCase();
+  const labels: Record<string, string> = {
+    sections: "Profile",
+    discord: "Profile",
+    profile: "Profile",
+    identity: "Identity",
+    messages: "Messages",
+    message: "Messages",
+    servers: "Servers",
+    guilds: "Servers",
+    media: "Attachments sent",
+    attachments: "Attachments sent",
+    "attachments sent": "Attachments sent",
+    "sent attachments": "Attachments sent",
+    "attachment sent": "Attachments sent",
+    "past usernames": "Past usernames",
+    usernames: "Past usernames",
+    connections: "Connected accounts",
+    accounts: "Connected accounts",
+  };
+  return labels[key] ?? key.replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function discordFieldLabel(raw: string): string {
+  return raw.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_.-]+/g, " ").trim()
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+/** Turn provider objects into short, readable rows instead of dumping JSON blobs. */
+function discordPayloadRows(name: string, payload: unknown): Array<{ a: string; b: string }> {
+  const rows: Array<{ a: string; b: string }> = [];
+  const rootSection = discordSectionLabel(name);
+  const add = (section: string, label: string, value: unknown) => {
+    if (value === null || value === undefined || value === "") return;
+    if (Array.isArray(value)) {
+      value.forEach((item, index) => {
+        if (item && typeof item === "object") {
+          const record = item as Record<string, unknown>;
+          if (record.data && typeof record.data === "object") add(section, "", record);
+          else {
+            const noun = section === "Messages" ? "Message" : section === "Servers" ? "Server" : section === "Attachments sent" ? "Attachment" : section === "Past usernames" ? "Username" : "Item";
+            Object.entries(record).forEach(([key, child]) => {
+              if (["source", "source_name"].includes(key)) return;
+              add(section, `${label.trim() ? `${label.trim()} · ` : ""}${noun} ${index + 1} · ${discordFieldLabel(key)}`, child);
+            });
+          }
+        } else add(section, `${label.trim() || section} ${index + 1}`, item);
+      });
+      return;
+    }
+    if (value && typeof value === "object") {
+      const object = value as Record<string, unknown>;
+      // The provider sometimes wraps a whole profile as {title, summary, data}.
+      // Use the useful data fields and avoid repeating the wrapper's raw JSON.
+      if (object.data && typeof object.data === "object") {
+        const title = typeof object.title === "string" ? object.title : "";
+        const subsection = /message/i.test(title) ? "Messages" : /server|guild/i.test(title) ? "Servers" : section;
+        if (typeof object.summary === "string" && !/^(?:discord|profile)\s*\(?(?:rest)?\)?$/i.test(object.summary)) {
+          add(subsection, "Summary", object.summary);
+        }
+        add(subsection, "", object.data);
+        return;
+      }
+      Object.entries(object).forEach(([key, child]) => add(section, label ? `${label} · ${discordFieldLabel(key)}` : discordFieldLabel(key), child));
+      return;
+    }
+    const cleanLabel = label || "Value";
+    rows.push({ a: section, b: `${cleanLabel}: ${String(value)}` });
+  };
+  add(rootSection, "", payload);
+  return rows;
+}
+
 function kryptoniteModule(module: "email" | "footprint" | "username" | "social" | "discord" | "ip", q: string): Mod {
   return async () => {
     const data = await kryptoniteLookup(loadKryptoniteProxy(), module, q);
     const result = fromBreach(data.result);
     const groups = data.groups ?? [];
-    const groupRows = groups.flatMap((group) => group.records.map((record, index) => {
-      if (!record || typeof record !== "object") {
-        return { a: `${group.name} · record ${index + 1}`, b: String(record) };
-      }
+    const groupRows = groups.flatMap((group) => group.records.flatMap((record, index) => {
+      const section = module === "discord" ? discordSectionLabel(group.name) : `${group.name} · record ${index + 1}`;
+      if (!record || typeof record !== "object") return [{ a: section, b: String(record) }];
       const value = record as Record<string, unknown>;
+      if (module === "discord") return discordPayloadRows(section, value);
       const details = Object.entries(value)
         .filter(([key]) => key !== "source" && key !== "source_name" && key !== "redacted")
         .map(([key, field]) => `${key}: ${typeof field === "string" ? field : JSON.stringify(field)}`);
       if (Array.isArray(value.redacted) && value.redacted.length) {
         details.push(`credential fields withheld: ${value.redacted.map(String).join(", ")}`);
       }
-      return { a: `${group.name} · record ${index + 1}`, b: details.join(" · ") };
+      return [{ a: section, b: details.join(" · ") }];
     }));
-    // The Discord Profile lens can return profile, messages, servers and media
-    // as module-specific objects instead of corpus rows. Preserve every one of
-    // those payloads in the dossier rather than discarding them in the generic
-    // breach adapter.
-    const extraRows = (data.extras ?? []).flatMap((extra) => {
-      if (Array.isArray(extra.value)) {
-        return extra.value.map((item, index) => ({
-          a: `${extra.name} · ${index + 1}`,
-          b: item && typeof item === "object" ? JSON.stringify(item) : String(item),
-        }));
-      }
-      return [{
-        a: `Discord lens · ${extra.name}`,
-        b: extra.value && typeof extra.value === "object" ? JSON.stringify(extra.value) : String(extra.value),
-      }];
+    // Keep Discord's module-specific fields, but normalize them to readable
+    // category/row pairs instead of printing provider JSON blobs.
+    const extraRows = (data.extras ?? []).flatMap((extra) =>
+      module === "discord"
+        ? discordPayloadRows(extra.name, extra.value)
+        : Array.isArray(extra.value)
+          ? extra.value.map((item, index) => ({
+              a: `${extra.name} · ${index + 1}`,
+              b: item && typeof item === "object" ? JSON.stringify(item) : String(item),
+            }))
+          : [{
+              a: `Discord lens · ${extra.name}`,
+              b: extra.value && typeof extra.value === "object" ? JSON.stringify(extra.value) : String(extra.value),
+            }]
+    );
+    const allRows = [...groupRows, ...extraRows];
+    const seenRows = new Set<string>();
+    result.list = allRows.filter((row) => {
+      const key = `${row.a.toLowerCase()}|${row.b ?? ""}`;
+      if (seenRows.has(key)) return false;
+      seenRows.add(key);
+      return true;
     });
-    result.list = [...groupRows, ...extraRows];
     if (module === "discord") result.title = "Discord profile lens";
     if (!result.list.length) return result;
 

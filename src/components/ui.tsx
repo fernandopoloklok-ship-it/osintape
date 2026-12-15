@@ -3,11 +3,11 @@ import type { ReactNode } from "react";
 import { Check, Copy, X } from "lucide-react";
 import { cn } from "../utils/cn";
 import { seedRand } from "../lib/engine";
-import federalBadgeUrl from "../assets/seeing-eye.svg";
-import seeingEyeLogoUrl from "../assets/seeing-eye.svg";
-import eyeUrl from "../assets/seeing-eye.svg";
+import partyMarkUrl from "../assets/party-leakz.svg";
 
-export { federalBadgeUrl, seeingEyeLogoUrl, eyeUrl };
+export const federalBadgeUrl = partyMarkUrl;
+export const seeingEyeLogoUrl = partyMarkUrl;
+export const eyeUrl = partyMarkUrl;
 
 /* ---------- flat button, cut corners ---------- */
 export function Btn({ children, onClick, kind = "ghost", className, disabled, title, type }: {
@@ -272,16 +272,13 @@ export function GoogleGlyph({ size = 14, className }: { size?: number; className
   );
 }
 
-/* ---------- wordmark: the Seeing Eye logo ---------- */
+/* ---------- party.leakz wordmark ---------- */
 export function Wordmark({ className, compact }: { className?: string; compact?: boolean }) {
   return (
     <div className={cn("flex items-center gap-2.5 select-none", className)}>
-      <img src={seeingEyeLogoUrl} alt="Seeing Eye" className="w-9 h-auto rounded-lg border border-ink-700" draggable={false} />
-      {!compact && (
-        <span className="font-disp font-semibold tracking-tight text-[15px] text-ink-100">
-          Seeing Eye
-        </span>
-      )}
+      <span className="font-disp font-semibold tracking-tight text-[15px] text-ink-100 lowercase">
+        {compact ? "p." : <>party<span className="text-ink-400">.leakz</span></>}
+      </span>
     </div>
   );
 }

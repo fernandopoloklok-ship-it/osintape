@@ -1,7 +1,6 @@
 import { CasesView } from "./CasesView";
 import { useEffect, useState } from "react";
 import { useStore } from "../../lib/store";
-import LiquidBackground from "../LiquidBackground";
 import { Sidebar, Topbar } from "./Shell";
 import { humanError, startGitHubOAuth } from "../../lib/cloud";
 import { GithubGlyph, Wordmark } from "../ui";
@@ -48,10 +47,8 @@ function SignInGate() {
   const { cloud } = useStore();
   const connecting = cloud.state === "connecting";
   return (
-    <div className="relative h-full overflow-hidden grain anim-fade">
-      <LiquidBackground dim={0.55} />
-      <div className="pointer-events-none fixed inset-0 z-[1]" style={{ background: "radial-gradient(130% 105% at 50% 40%, transparent 52%, rgba(0,0,0,0.4) 100%)" }} />
-      <div className="relative z-10 h-full grid place-items-center px-5">
+    <div className="relative h-full overflow-hidden bg-black">
+      <div className="relative h-full grid place-items-center px-5">
         <div className="w-full max-w-[420px]">
           <Wordmark className="justify-center mb-6" />
           <div className="rounded-2xl border border-ink-700 bg-ink-900/85 backdrop-blur-sm p-5 shadow-[0_18px_50px_-20px_rgba(0,0,0,0.9)]">
@@ -81,7 +78,7 @@ function SignInGate() {
 }
 
 export default function Console({ onExit }: { onExit: () => void }) {
-  const { view, go, motion, toasts, dismissToast, cloud } = useStore();
+  const { view, go, toasts, dismissToast, cloud } = useStore();
   const [drawer, setDrawer] = useState(false);
 
   /* global shortcut: jump to search from anywhere */
@@ -105,11 +102,7 @@ export default function Console({ onExit }: { onExit: () => void }) {
   if (cloud.state !== "on" || !cloud.user) return <SignInGate />;
 
   return (
-    <div className="relative h-full overflow-hidden grain anim-fade">
-      <LiquidBackground dim={0.55} motion={motion} />
-      {/* the void closes in */}
-      <div className="pointer-events-none fixed inset-0 z-[1]" style={{ background: "radial-gradient(130% 105% at 50% 40%, transparent 52%, rgba(0,0,0,0.4) 100%)" }} />
-
+    <div className="relative h-full overflow-hidden bg-black">
       <div className="relative z-10 h-full flex">
         {/* desktop sidebar */}
         <div className="hidden lg:block h-full">
