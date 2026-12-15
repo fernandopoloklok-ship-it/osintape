@@ -19,13 +19,24 @@ function BreachCard({ r }: { r: ModuleResult }) {
     <div className="p-3">
       {r.rows.map((row, i) => <KV key={i} k={row.k} v={row.v} mono={row.mono} />)}
       {!!r.list?.length && <div className="mt-2.5 space-y-1">
-        {r.list.slice(0, 6).map((item, i) => (
-          <p key={i} className="text-[11.5px] text-ink-200 break-words">
-            <span className="text-ink-500 font-mono mr-2">{String(i + 1).padStart(2, "0")}</span>
-            {item.a}{item.b && <span className="text-ink-400"> — {item.b}</span>}
-          </p>
-        ))}
-        {r.list.length > 6 && <p className="text-[10.5px] text-ink-500">… +{r.list.length - 6} more</p>}
+        {r.source === "Kryptonite" ? r.list.map((item, i) => (
+          <div key={i} className="border-t border-ink-800 pt-2 first:border-0 first:pt-0">
+            <p className="text-[10px] text-ink-400 font-mono break-words">
+              <span className="text-ink-600 mr-2">{String(i + 1).padStart(2, "0")}</span>{item.a}
+            </p>
+            {item.b && <p className="mt-1 text-[11.5px] leading-relaxed text-ink-200 break-words">{item.b}</p>}
+          </div>
+        )) : (
+          <>
+            {r.list.slice(0, 6).map((item, i) => (
+              <p key={i} className="text-[11.5px] text-ink-200 break-words">
+                <span className="text-ink-500 font-mono mr-2">{String(i + 1).padStart(2, "0")}</span>
+                {item.a}{item.b && <span className="text-ink-400"> — {item.b}</span>}
+              </p>
+            ))}
+            {r.list.length > 6 && <p className="text-[10.5px] text-ink-500">… +{r.list.length - 6} more</p>}
+          </>
+        )}
       </div>}
       {r.note && <p className="mt-2.5 text-[11px] leading-relaxed text-ink-400">{r.note}</p>}
       <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
