@@ -7,5 +7,5 @@ export default function AllSeeingEye({ size = 300, className, style }: {
   className?: string;
   style?: CSSProperties;
 }) {
-  return <img src={emblemUrl} alt="Seeing Eye emblem" draggable={false} className={className} style={{ width: size, height: size, ...style }} />;
+  return <img src={emblemUrl} alt="party.leakz emblem" draggable={false} className={className} style={{ width: size, height: size, ...style }} />;
 }

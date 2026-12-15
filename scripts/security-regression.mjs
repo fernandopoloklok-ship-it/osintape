@@ -396,8 +396,10 @@ try {
     assert.equal(exhausted.code, 504, 'exhausted upstream 503s are reported as an upstream timeout');
     assert.equal(attempts, 4, 'all four bounded attempts are used before surfacing failure');
     assert.equal(exhausted.body.attempts, 4, 'response reports actual attempts');
-    assert.match(exhausted.body.error_description, /after 4 attempts/i,
-      'the operator sees that the retries actually ran');
+    assert.match(exhausted.body.error_description, /temporarily unavailable.*HTTP 503.*after 4 attempts/i,
+      'the operator sees a concise upstream-availability error after retries');
+    assert.match(exhausted.body.error_description, /key was not rejected/i,
+      'an upstream timeout is not misreported as a rejected key');
     globalThis.setTimeout = savedRetryTimer;
 
     // The ip module answers { found: true, count: 0, records: [] } and puts its
@@ -517,14 +519,16 @@ try {
   };
   const discordLensResult = await discordLensJob.run();
   assert.equal(discordLensResult.title, 'Discord profile lens');
-  assert.ok(discordLensResult.list.some((item) => item.a.startsWith('messages') && item.b.includes('sample hit')),
-    'Discord lens preserves message hits');
-  assert.ok(discordLensResult.list.some((item) => item.a.startsWith('servers') && item.b.includes('sample server')),
-    'Discord lens preserves server data');
-  assert.ok(discordLensResult.list.some((item) => item.a.startsWith('media') && item.b.includes('avatar')),
-    'Discord lens preserves media data');
-  assert.ok(discordLensResult.list.some((item) => item.a.includes('identity') && item.b.includes('Lens User')),
-    'Discord lens preserves identity data');
+  assert.ok(discordLensResult.list.some((item) => item.a.toLowerCase().startsWith('messages') && item.b.includes('sample hit')),
+    'Discord lens preserves message rows under a readable section');
+  assert.ok(discordLensResult.list.some((item) => item.a.toLowerCase().startsWith('servers') && item.b.includes('sample server')),
+    'Discord lens preserves server rows under a readable section');
+  assert.ok(discordLensResult.list.some((item) => item.a.toLowerCase().startsWith('attachments sent') && item.b.includes('avatar')),
+    'Discord lens preserves media rows under an attachments section');
+  assert.ok(discordLensResult.list.some((item) => item.a.toLowerCase().includes('identity') && item.b.includes('Lens User')),
+    'Discord lens preserves identity data under its own section');
+  assert.ok(!discordLensResult.list.some((item) => item.b.includes('{"')),
+    'Discord lens does not dump raw JSON blobs into result rows');
   globalThis.fetch = originalFetch;
   delete globalThis.localStorage;
   const mods = planModules('sample', 'username', DEFAULT_OPTS, ['codeberg', 'stackoverflow']);

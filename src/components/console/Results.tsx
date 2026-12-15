@@ -52,6 +52,50 @@ function BreachCard({ r }: { r: ModuleResult }) {
   </Panel>;
 }
 
+/* ---------- Discord lens: simple category cards with readable field rows ---------- */
+function DiscordLensCards({ r }: { r: ModuleResult }) {
+  const groups = new Map<string, Array<{ label: string; value: string }>>();
+  for (const item of r.list ?? []) {
+    const section = item.a || "Other";
+    const separator = item.b?.indexOf(":") ?? -1;
+    const label = separator > 0 ? item.b!.slice(0, separator).trim() : "Details";
+    const value = separator > 0 ? item.b!.slice(separator + 1).trim() : item.b ?? "";
+    const rows = groups.get(section) ?? [];
+    rows.push({ label, value });
+    groups.set(section, rows);
+  }
+  const sectionOrder = ["Profile", "Identity", "Messages", "Past usernames", "Servers", "Attachments sent", "Connected accounts"];
+  const orderedGroups = [...groups.entries()].sort(([a], [b]) => {
+    const aIndex = sectionOrder.indexOf(a), bIndex = sectionOrder.indexOf(b);
+    return (aIndex < 0 ? sectionOrder.length : aIndex) - (bIndex < 0 ? sectionOrder.length : bIndex);
+  });
+  const count = r.rows.find((row) => row.k === "records")?.v;
+  const status = r.status === "err" ? "failed" : r.status === "warn" ? "results" : "ready";
+  return <>
+    <Panel pad={false} className="md:col-span-2 overflow-hidden anim-card">
+      <div className="flex items-center gap-3 px-4 py-3 border-b border-ink-750">
+        <h3 className="font-disp font-semibold text-sm flex-1">Discord lookup</h3>
+        <span className={cn("text-[10px] font-mono uppercase", r.status === "err" ? "text-danger" : r.status === "warn" ? "text-amberish" : "text-signal")}>{status}</span>
+      </div>
+      <div className="px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-ink-400">
+        <span>{count ?? String(groups.size)} {count === "1" ? "record" : "records"}</span>
+        <span>Source: {r.source}</span>
+      </div>
+      {r.note && <p className="px-4 pb-3 text-xs leading-relaxed text-ink-400">{r.note}</p>}
+    </Panel>
+    {orderedGroups.map(([section, rows]) => <Panel key={section} pad={false} className="anim-card overflow-hidden self-start">
+      <h3 className="px-4 py-3 border-b border-ink-750 font-disp font-semibold text-[13px] text-ink-100">{section}</h3>
+      <div className="px-4 divide-y divide-ink-800">
+        {rows.map((row, index) => <div key={`${row.label}-${index}`} className="grid grid-cols-[minmax(96px,0.38fr)_1fr] gap-3 py-2.5 items-start">
+          <span className="text-xs text-ink-400 break-words">{row.label}</span>
+          <span className="text-xs text-ink-100 break-words">{row.value}</span>
+        </div>)}
+      </div>
+    </Panel>)}
+    {!groups.size && <Panel className="md:col-span-2 text-sm text-ink-400">No Discord profile details were returned.</Panel>}
+  </>;
+}
+
 /* ---------- terminal status stamp ---------- */
 function Stamp({ status }: { status: ModuleResult["status"] }) {
   return (
@@ -126,7 +170,8 @@ function ConnectedAccountsCard({ r }: { r: ModuleResult }) {
 
 /* ---------- dossier card ---------- */
 export function ModuleCard({ r, index = 0 }: { r: ModuleResult; index?: number }) {
-  if (r.title.startsWith("Breach — ") || r.title === "Discord profile lens") return <BreachCard r={r} />;
+  if (r.title === "Discord profile lens") return <DiscordLensCards r={r} />;
+  if (r.title.startsWith("Breach — ")) return <BreachCard r={r} />;
   if (r.title === "Discord profile") return <DiscordProfileCard r={r} />;
   if (r.title === "Connected accounts") return <ConnectedAccountsCard r={r} />;
   const technical = /^(unix ms|worker \/ process|increment|public flags|accent color|banner|avatar hash|guild id)$/i;
