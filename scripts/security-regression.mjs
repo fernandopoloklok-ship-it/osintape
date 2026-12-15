@@ -853,6 +853,12 @@ try {
     assert.ok(/not sent|not transmitted/.test(view), 'a corpus the index larger than the sample says so');
     assert.ok(/include credentials/.test(view), 'the withheld-credential hint tells the operator how to enable it');
 
+    const results = await readFile('src/components/console/Results.tsx', 'utf8');
+    assert.ok(/renderRows\(r\.rows\)/.test(results), 'every returned module field is rendered without a collapsed details panel');
+    assert.ok(/r\.list\.map\(/.test(results), 'every returned record is rendered in its section');
+    assert.ok(!/r\.list\.slice\(0,\s*[36]\)/.test(results), 'result record lists are not capped to a preview');
+    assert.ok(!/More details/.test(results), 'credential records do not require opening a details disclosure');
+
     const proxy = await readFile('api/kryptonite.ts', 'utf8');
     assert.ok(/truncated: recs\.length - ROWS_PER_SOURCE/.test(proxy), 'the proxy states how many rows it trimmed');
     assert.ok(/MAX_TOTAL_ROWS/.test(proxy), 'the flat records array has an explicit budget');
