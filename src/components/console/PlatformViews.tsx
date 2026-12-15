@@ -24,7 +24,7 @@ export function DiscordView() {
   const [mode, setMode] = useState<"discord" | "invite">("discord");
   return (
     <div>
-      <Head icon={<DiscordGlyph size={20} />} title="Discord" sub="Account profile, creation date and available public links"
+      <Head icon={<DiscordGlyph size={20} />} title="Discord" sub="Profile, connected accounts, and Kryptonite footprint data when available"
         right={
           <Seg value={mode} onChange={setMode} options={[{ v: "discord" as const, label: "User / Snowflake" }, { v: "invite" as const, label: "Invite" }]} />
         } />
