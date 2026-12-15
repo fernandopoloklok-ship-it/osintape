@@ -43,8 +43,8 @@ const originalFetch = globalThis.fetch;
 try {
   const { exchangeGitHubCode } = await load('src/lib/oauth-exchange.ts');
   const { modulesFor } = await import(krypFile.href);
-  assert.deepEqual(modulesFor('email'), ['footprint'],
-    'email exposure uses one footprint graph request, not duplicate email routes');
+  assert.deepEqual(modulesFor('email'), ['email'],
+    'email exposure uses the dedicated email endpoint once');
   assert.deepEqual(modulesFor('footprint'), ['footprint'],
     'footprint remains a single upstream request');
   const payload = { code: 'code', redirect_uri: 'https://example.org/', client_id: 'id', client_secret: 'secret' };
@@ -273,9 +273,9 @@ try {
     };
     const okRes = await call({ module: 'email', q: 'A@B.co' });
     assert.equal(okRes.code, 200);
-    assert.equal(seenUrl, 'https://www.kryptonite.wtf/api/v1/search', 'email uses the documented unified-search endpoint');
-    assert.equal(seenInit.method, 'POST');
-    assert.deepEqual(JSON.parse(seenInit.body), { module: 'email', q: 'A@B.co' }, 'module and query are sent in the JSON body');
+    assert.equal(seenUrl, 'https://www.kryptonite.wtf/api/v1/email?q=A%40B.co', 'email uses the dedicated GET endpoint');
+    assert.equal(seenInit.method, undefined, 'lookups use GET');
+    assert.equal(seenInit.body, undefined);
     assert.ok(!seenUrl.includes('KRYP-'), 'licence key must never appear in a URL');
     assert.equal(seenHeaders['X-API-Key'], process.env.KRYP_API_KEY, 'key travels as a header');
     const blob = JSON.stringify(okRes.body).toLowerCase();
@@ -481,7 +481,7 @@ try {
     return {
       ok: true, status: 200,
       json: async () => ({
-        ok: true, module: 'footprint', found: true, count: 2,
+        ok: true, module: 'email', found: true, count: 2,
         records: [
           { source_name: 'Stealer Logs', email: 'a@b.co', password: 'first-secret' },
           { source_name: 'Stealer Logs', email: 'a@b.co', password: 'second-secret' },
@@ -494,8 +494,8 @@ try {
     };
   };
   const emailKrypResult = await emailKrypJobs[0].run();
-  assert.deepEqual(requestedKryptoniteModules, ['footprint'],
-    'only the previously successful footprint route is called for email exposure');
+  assert.deepEqual(requestedKryptoniteModules, ['email'],
+    'the dedicated email route is called once for email exposure');
   assert.equal(emailKrypResult.list.length, 2, 'all returned Kryptonite records reach the exposure card');
   assert.ok(emailKrypResult.list[1].b.includes('second-secret'), 'the final record and its credential field are visible');
   globalThis.fetch = originalFetch;

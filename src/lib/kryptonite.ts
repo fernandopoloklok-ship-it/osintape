@@ -160,11 +160,11 @@ export function modulesFor(module: KryptoniteModule): KryptoniteModule[] {
   // `social` is not an upstream path — it is a fan-out over the handle-shaped
   // modules so one query returns Discord, Telegram, gaming and platform hits.
   if (module === "social") return ["username", "discord", "telegram"];
-  // Kryptonite's dedicated /email path and footprint fan-out together caused
-  // duplicate upstream searches and rapid 503 retries. The footprint endpoint
-  // previously returned the stealer rows for email exposure, so make it the
-  // single route for email and footprint queries.
-  if (module === "email" || module === "footprint") return ["footprint"];
+  // Keep email and footprint as separate, single upstream lookups. The email
+  // endpoint has returned credential rows for email exposure; fanning it out
+  // to footprint as well caused duplicate graph searches and extra 503s.
+  if (module === "email") return ["email"];
+  if (module === "footprint") return ["footprint"];
   return [module];
 }
 
