@@ -524,8 +524,9 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
       status: "warn",
       rows,
       note:
-        "Records returned through the server-side Kryptonite proxy. Credential, cookie, token and password fields are stripped; " +
-        "password/phone/domain modules are not reachable from this app. Each corpus below is shown separately — a record is a " +
+        "Records returned through the server-side Kryptonite proxy. Credential fields are included when the source returns them and " +
+        (kryptoniteCredentialsEnabled() ? "the credentials option is on. " : "the credentials option is off. ") +
+        "Password/phone/domain search modules are not reachable from this app. Each corpus below is shown separately — a record is a " +
         "candidate match, not a confirmed identity.",
       tags,
     },
