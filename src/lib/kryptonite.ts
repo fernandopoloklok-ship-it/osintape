@@ -69,30 +69,6 @@ export function saveKryptoniteProxy(proxyUrl: string): void {
 
 /* ------------------------------ rendering helpers ------------------------------ */
 
-function flatten(value: unknown, prefix = ""): BreachRow[] {
-  const rows: BreachRow[] = [];
-  const walk = (v: unknown, label: string) => {
-    if (v === null || v === undefined || v === "") return;
-    if (Array.isArray(v)) {
-      const scalars = v.filter((x) => typeof x !== "object");
-      if (scalars.length && scalars.length === v.length) {
-        rows.push({ k: label, v: scalars.slice(0, 12).map(String).join(" · ") });
-        return;
-      }
-      v.slice(0, 6).forEach((x, i) => walk(x, `${label} ${i + 1}`));
-      return;
-    }
-    if (typeof v === "object") {
-      for (const [k, val] of Object.entries(v as Record<string, unknown>)) walk(val, prefix ? `${prefix}.${k}` : k);
-      return;
-    }
-    const s = String(v);
-    rows.push({ k: label, v: s.length > 220 ? `${s.slice(0, 217)}…` : s, mono: /^(id|ip|email|phone|url|asn|domain)$/i.test(label) });
-  };
-  walk(value, prefix);
-  return rows.slice(0, 40);
-}
-
 /** Field names that indicate a stealer-log / infostealer corpus row. */
 const STEALER_HINTS = /stealer|infostealer|redline|raccoon|lumma|vidar|meta\s?stealer|cookie|autofill|machine|device|os\b|browser|passwords?\b|login/i;
 
@@ -180,13 +156,18 @@ export interface KryptoniteLookupResult {
 }
 
 /** Which upstream modules a UI selection fans out to. */
-export function modulesFor(module: KryptoniteModule, q: string): KryptoniteModule[] {
+export function modulesFor(module: KryptoniteModule): KryptoniteModule[] {
   // `social` is not an upstream path — it is a fan-out over the handle-shaped
   // modules so one query returns Discord, Telegram, gaming and platform hits.
   if (module === "social") return ["username", "discord", "telegram"];
-  // Footprint already maps platforms for either an email or a handle, so pair
-  // it with the type-specific module instead of guessing.
-  if (module === "footprint") return q.includes("@") && q.includes(".") ? ["footprint", "email"] : ["footprint", "username"];
+  // Kryptonite's dedicated /email search repeatedly 503s for this exposure
+  // query, while /footprint has returned the matching stealer corpus. Route
+  // email searches through that working graph endpoint instead of sending a
+  // second, redundant /email request from footprint.
+  if (module === "email") return ["footprint"];
+  // Footprint covers email addresses and handles itself; it does not need a
+  // parallel email/username call that duplicates work and can fail the scan.
+  if (module === "footprint") return ["footprint"];
   return [module];
 }
 
@@ -210,7 +191,7 @@ export async function kryptoniteLookup(
     return { result: { source: "Kryptonite", status: "err", rows: [{ k: "status", v: "proxy must be https" }] } };
   }
 
-  const targets = modulesFor(module, q.trim());
+  const targets = modulesFor(module);
   if (!q.trim()) {
     return { result: { source: "Kryptonite", status: "err", rows: [{ k: "status", v: "enter a target first" }] } };
   }
@@ -504,10 +485,7 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
   if (social) rows.push({ k: "social rows", v: String(social), mono: true });
 
   const lead = groups[0];
-  if (lead) {
-    rows.push({ k: "largest corpus", v: lead.name, mono: true });
-    rows.push(...flatten(lead.records[0], ""));
-  }
+  if (lead) rows.push({ k: "largest corpus", v: lead.name, mono: true });
 
   const tags = [
     `${totalRecords} record${totalRecords === 1 ? "" : "s"}`,

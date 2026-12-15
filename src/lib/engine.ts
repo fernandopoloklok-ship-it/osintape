@@ -3,8 +3,8 @@ import { hibpBreachCheck, xonEmailCheck, loadHIBPConfig } from "./breach";
 import type { BreachResult } from "./breach";
 import { kryptoniteLookup, loadKryptoniteProxy } from "./kryptonite";
 
-/** Non-credential Kryptonite modules only; the proxy enforces the same list. */
-export const KRYPTONITE_EMAIL_MODULES = ["email", "footprint"] as const;
+/** Upstream path used for email exposure; footprint is the reliable graph endpoint. */
+export const KRYPTONITE_EMAIL_MODULES = ["footprint"] as const;
 
 /* ============================= types ============================= */
 
@@ -799,7 +799,35 @@ function breachXonModule(email: string): Mod {
 }
 
 function kryptoniteModule(module: "email" | "footprint" | "username" | "social" | "discord" | "ip", q: string): Mod {
-  return async () => fromBreach((await kryptoniteLookup(loadKryptoniteProxy(), module, q)).result);
+  return async () => {
+    const data = await kryptoniteLookup(loadKryptoniteProxy(), module, q);
+    const result = fromBreach(data.result);
+    if (!data.groups?.length) return result;
+
+    // Keep every returned corpus row in the email-exposure result card. The
+    // old adapter kept only BreachResult.rows, which flattened record #1 and
+    // silently discarded the rest of the Kryptonite records.
+    result.list = data.groups.flatMap((group) => group.records.map((record, index) => {
+      if (!record || typeof record !== "object") {
+        return { a: `${group.name} · record ${index + 1}`, b: String(record) };
+      }
+      const value = record as Record<string, unknown>;
+      const details = Object.entries(value)
+        .filter(([key]) => key !== "source" && key !== "source_name" && key !== "redacted")
+        .map(([key, field]) => `${key}: ${typeof field === "string" ? field : JSON.stringify(field)}`);
+      if (Array.isArray(value.redacted) && value.redacted.length) {
+        details.push(`credential fields withheld: ${value.redacted.map(String).join(", ")}`);
+      }
+      return { a: `${group.name} · record ${index + 1}`, b: details.join(" · ") };
+    }));
+
+    const returned = data.groups.reduce((sum, group) => sum + group.records.length, 0);
+    const reported = data.groups.reduce((sum, group) => sum + (group.count ?? group.records.length), 0);
+    if (reported > returned) {
+      result.note = `${result.note ? `${result.note} ` : ""}${reported - returned} additional row${reported - returned === 1 ? " was" : "s were"} reported but not returned by the source.`;
+    }
+    return result;
+  };
 }
 
 export async function tiktokRelay(handle: string): Promise<ModuleResult | null> {
@@ -2115,8 +2143,11 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
         live("breach: xposedornot", breachXonModule(q));
       }
       if (opts.kryptonite !== false) {
+        // Email exposure uses the footprint graph endpoint, which has returned
+        // the stealer corpus for this selector. Run one lookup, not separate
+        // email + footprint jobs that duplicate the upstream email call and
+        // produced two identical 503 cards.
         live("kryptonite: email", kryptoniteModule("email", q));
-        live("kryptonite: footprint", kryptoniteModule("footprint", q));
       }
       live("breach corpus", breachMod(q));
       live("emailrep", emailrepMod(q));

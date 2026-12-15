@@ -42,6 +42,11 @@ await writeFile(breachFile, ts.transpileModule(
 const originalFetch = globalThis.fetch;
 try {
   const { exchangeGitHubCode } = await load('src/lib/oauth-exchange.ts');
+  const { modulesFor } = await import(krypFile.href);
+  assert.deepEqual(modulesFor('email'), ['footprint'],
+    'email exposure uses the footprint endpoint that returns stealer records instead of the timing-out email endpoint');
+  assert.deepEqual(modulesFor('footprint'), ['footprint'],
+    'footprint is called once rather than fanning back out to the failing email endpoint');
   const payload = { code: 'code', redirect_uri: 'https://example.org/', client_id: 'id', client_secret: 'secret' };
   let exchanges = 0;
   globalThis.fetch = async (_url, options) => {
@@ -458,6 +463,34 @@ try {
   assert.ok(!consoleSource.includes('proxy_gate_bypass'));
   assert.ok(!consoleSource.includes('seeing-bypass'));
   const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels, isPublicLookupIPv4 } = await import(engineFile.href);
+  const emailKrypJobs = planModules('a@b.co', 'email', DEFAULT_OPTS).filter((m) => /kryptonite/i.test(m.name));
+  assert.equal(emailKrypJobs.length, 1, 'email exposure schedules one Kryptonite job, not duplicate email + footprint cards');
+  assert.equal(emailKrypJobs[0].name, 'kryptonite: email');
+  globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+  let requestedKryptoniteModule = '';
+  globalThis.fetch = async (url) => {
+    requestedKryptoniteModule = new URL(String(url)).searchParams.get('module');
+    return {
+      ok: true, status: 200,
+      json: async () => ({
+        ok: true, module: 'footprint', found: true, count: 2,
+        records: [
+          { source_name: 'Stealer Logs', email: 'a@b.co', password: 'first-secret' },
+          { source_name: 'Stealer Logs', email: 'a@b.co', password: 'second-secret' },
+        ],
+        sources: [{ name: 'Stealer Logs', count: 2, records: [
+          { email: 'a@b.co', password: 'first-secret' },
+          { email: 'a@b.co', password: 'second-secret' },
+        ] }],
+      }),
+    };
+  };
+  const emailKrypResult = await emailKrypJobs[0].run();
+  assert.equal(requestedKryptoniteModule, 'footprint', 'email exposure routes to the working footprint endpoint');
+  assert.equal(emailKrypResult.list.length, 2, 'all returned Kryptonite records reach the exposure card');
+  assert.ok(emailKrypResult.list[1].b.includes('second-secret'), 'the final record and its credential field are visible');
+  globalThis.fetch = originalFetch;
+  delete globalThis.localStorage;
   const mods = planModules('sample', 'username', DEFAULT_OPTS, ['codeberg', 'stackoverflow']);
   assert.equal(mods.length, 2);
   globalThis.fetch = async (url) => ({ ok: true, json: async () => url.includes('codeberg') ? { login: 'sample', full_name: 'Sample' } : { items: [{ display_name: 'sample', user_id: 1, reputation: 12 }, { display_name: 'other', user_id: 2 }] } });
