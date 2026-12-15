@@ -112,7 +112,11 @@ function CorporaCards({ data, onPivot }: { data: KryptoniteLookupResult; onPivot
   const extras = data.extras ?? [];
   const stats = data.stats;
   // Which corpora the operator has opened all the way up.
+  // The operator asked for complete results, so every corpus and extra starts
+  // expanded. Explicit false entries are only written when the operator
+  // chooses "show fewer rows"; newly arriving groups remain expanded too.
   const [openCorpora, setOpenCorpora] = useState<Record<string, boolean>>({});
+  useEffect(() => { setOpenCorpora({}); }, [data]);
 
   const card = (
     title: string,
@@ -241,7 +245,7 @@ function CorporaCards({ data, onPivot }: { data: KryptoniteLookupResult; onPivot
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
               {inSection.map((g) => {
                 const key = `${section.id}:${g.name}`;
-                const open = !!openCorpora[key];
+                const open = openCorpora[key] !== false;
                 const shown = open ? g.records : g.records.slice(0, ROWS_PER_CARD);
                 const hidden = g.records.length - shown.length;
                 const tone = section.id === "stealer" ? "text-danger" : section.id === "breach" ? "text-amberish" : "text-signal";
@@ -333,7 +337,7 @@ function CorporaCards({ data, onPivot }: { data: KryptoniteLookupResult; onPivot
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             {groups.filter((g) => sectionOf(g.name, g.records) === "other").map((g) => {
               const key = `other:${g.name}`;
-              const open = !!openCorpora[key];
+              const open = openCorpora[key] !== false;
               const shown = open ? g.records : g.records.slice(0, ROWS_PER_CARD);
               const hidden = g.records.length - shown.length;
               return card(
@@ -353,7 +357,7 @@ function CorporaCards({ data, onPivot }: { data: KryptoniteLookupResult; onPivot
       )}
       {extras.map((e) => {
         const key = `extra:${e.name}`;
-        const open = !!openCorpora[key];
+        const open = openCorpora[key] !== false;
         const expandable = Array.isArray(e.value) || (e.value && typeof e.value === "object");
         const list = Array.isArray(e.value) ? (e.value as unknown[]) : null;
         const entries = !list && e.value && typeof e.value === "object"
@@ -667,14 +671,22 @@ export function BreachView() {
                       </div>
                     )}
                     {krypData && <CorporaCards data={krypData} onPivot={(addr) => { setTab("email"); void runEmail(addr); }} />}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <BreachCard r={krypResult} />
-                    </div>
-                    {krypData && krypData.groups && krypData.groups.length > 0 && (
-                      <p className="font-mono text-[10px] text-ink-500">
-                        one card per corpus · {krypData.groups.reduce((n, g) => n + (g.count ?? g.records.length), 0)} records across {krypData.groups.length} sources
-                      </p>
+                    {/* The legacy summary flattens only the first row, which
+                        looked like the rest of the reported credentials were
+                        missing. Detailed corpus cards above are authoritative. */}
+                    {(!krypData || !krypData.groups?.length) && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        <BreachCard r={krypResult} />
+                      </div>
                     )}
+                    {krypData?.groups?.length ? (
+                      <p className="font-mono text-[10px] text-ink-500">
+                        showing all {krypData.groups.reduce((n, g) => n + g.records.length, 0)} returned records across {krypData.groups.length} sources
+                        {krypData.groups.some((g) => (g.count ?? g.records.length) > g.records.length)
+                          ? ` · ${krypData.groups.reduce((n, g) => n + Math.max(0, (g.count ?? g.records.length) - g.records.length), 0)} reported rows were not returned by the API`
+                          : ""}
+                      </p>
+                    ) : null}
                   </div>
                 )}
               </div>
