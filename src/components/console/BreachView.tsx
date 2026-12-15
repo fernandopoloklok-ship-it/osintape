@@ -643,9 +643,9 @@ export function BreachView() {
                   <span className="text-ink-600">
                     {krypElapsed < 30
                       ? " — email, username and social walk a graph of related corpora"
-                      : krypElapsed < 165
-                        ? " — still going. The proxy retries upstream on its own before answering, so this tab waits for the real result instead of giving up early."
-                        : " — the first attempt timed out on this side; a retry is in flight. The upstream lookup may already have completed."}
+                      : krypElapsed < 290
+                        ? " — still going. The proxy gives slow searches multiple bounded attempts before returning the provider’s final answer."
+                        : " — reaching the browser’s wait limit; the provider may still be processing the search."}
                   </span>
                 </p>
               )}
