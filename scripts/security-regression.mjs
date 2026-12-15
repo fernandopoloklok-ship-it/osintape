@@ -257,10 +257,11 @@ try {
     globalThis.fetch = savedFetch;
 
     // Happy path: key is a header, never a query param; response is scrubbed.
-    let seenUrl = '', seenHeaders = {};
+    let seenUrl = '', seenHeaders = {}, seenInit = {};
     globalThis.fetch = async (url, init) => {
       seenUrl = String(url);
       seenHeaders = init?.headers ?? {};
+      seenInit = init ?? {};
       return {
         ok: true, status: 200,
         json: async () => ({
@@ -272,7 +273,9 @@ try {
     };
     const okRes = await call({ module: 'email', q: 'A@B.co' });
     assert.equal(okRes.code, 200);
-    assert.ok(seenUrl.includes('q=A%40B.co') || seenUrl.includes('q=a%40b.co'), 'query forwarded');
+    assert.equal(seenUrl, 'https://www.kryptonite.wtf/api/v1/search', 'email uses the documented unified-search endpoint');
+    assert.equal(seenInit.method, 'POST');
+    assert.deepEqual(JSON.parse(seenInit.body), { module: 'email', q: 'A@B.co' }, 'module and query are sent in the JSON body');
     assert.ok(!seenUrl.includes('KRYP-'), 'licence key must never appear in a URL');
     assert.equal(seenHeaders['X-API-Key'], process.env.KRYP_API_KEY, 'key travels as a header');
     const blob = JSON.stringify(okRes.body).toLowerCase();
