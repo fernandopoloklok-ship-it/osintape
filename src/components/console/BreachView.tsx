@@ -437,7 +437,7 @@ export function BreachView() {
   const [krypResult, setKrypResult] = useState<BreachResult | null>(null);
   const [krypData, setKrypData] = useState<KryptoniteLookupResult | null>(null);
   const [krypUsage, setKrypUsage] = useState<KryptoniteUsage | undefined>();
-  const [krypCreds, setKrypCreds] = useState(false);
+  const [krypCreds, setKrypCreds] = useState(true);
   const [krypElapsed, setKrypElapsed] = useState(0);
   const krypMeta = KRYPTONITE_MODULES.find((m) => m.id === krypModule) ?? KRYPTONITE_MODULES[0];
 

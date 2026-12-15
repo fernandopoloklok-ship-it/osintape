@@ -135,11 +135,13 @@ function groupBySource(records: unknown[]): Array<{ name: string; records: unkno
 const BLOCKED_FIELD = /^(password|pass|passwd|pwd|hash|hashed_password|cookie|cookies|token|access_token|refresh_token|session|auth|secret|autofill)$/i;
 /**
  * Second-pass scrub so a browser render can never reintroduce a credential the
- * server withheld. When the operator has explicitly enabled full rows the
- * server already decided to send them, and stripping again here would silently
- * undo that choice — which is the exact bug this module was fixed for.
+ * server withheld. Credentials are shown by default (the operator asked for
+ * stolen/breached rows to be visible); unchecking the toggle re-enables the
+ * scrub. When full rows are on the server already decided to send them, and
+ * stripping again here would silently undo that choice — which is the exact
+ * bug this module was fixed for.
  */
-let allowCredentials = false;
+let allowCredentials = true;
 export function setKryptoniteCredentials(on: boolean): void { allowCredentials = on; }
 export function kryptoniteCredentialsEnabled(): boolean { return allowCredentials; }
 
