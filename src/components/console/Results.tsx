@@ -26,21 +26,16 @@ function BreachCard({ r }: { r: ModuleResult }) {
             </p>
             {item.b && <p className="mt-1 text-[11.5px] leading-relaxed text-ink-200 break-words">{item.b}</p>}
           </div>
-        )) : (
-          <>
-            {r.list.slice(0, 6).map((item, i) => (
-              <p key={i} className="text-[11.5px] text-ink-200 break-words">
-                <span className="text-ink-500 font-mono mr-2">{String(i + 1).padStart(2, "0")}</span>
-                {item.a}{item.b && <span className="text-ink-400"> — {item.b}</span>}
-              </p>
-            ))}
-            {r.list.length > 6 && <p className="text-[10.5px] text-ink-500">… +{r.list.length - 6} more</p>}
-          </>
-        )}
+        )) : r.list.map((item, i) => (
+          <p key={i} className="text-[11.5px] text-ink-200 break-words">
+            <span className="text-ink-500 font-mono mr-2">{String(i + 1).padStart(2, "0")}</span>
+            {item.a}{item.b && <span className="text-ink-400"> — {item.b}</span>}
+          </p>
+        ))}
       </div>}
       {r.note && <p className="mt-2.5 text-[11px] leading-relaxed text-ink-400">{r.note}</p>}
       <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1">
-        {r.links?.slice(0, 4).filter(l => safeExternalUrl(l.url)).map((l, i) => (
+        {r.links?.filter(l => safeExternalUrl(l.url)).map((l, i) => (
           <a key={i} href={safeExternalUrl(l.url)} target="_blank" rel="noreferrer"
             className="focusable text-[11px] text-ink-300 hover:text-ink-100 inline-flex items-center gap-1">
             {l.label}<ExternalLink size={10} />
@@ -169,22 +164,17 @@ function ConnectedAccountsCard({ r }: { r: ModuleResult }) {
 }
 
 /* ---------- dossier card ---------- */
-export function ModuleCard({ r, index = 0 }: { r: ModuleResult; index?: number }) {
+export function ModuleCard({ r }: { r: ModuleResult; index?: number }) {
   if (r.title === "Discord profile lens") return <DiscordLensCards r={r} />;
   if (r.title.startsWith("Breach — ")) return <BreachCard r={r} />;
   if (r.title === "Discord profile") return <DiscordProfileCard r={r} />;
   if (r.title === "Connected accounts") return <ConnectedAccountsCard r={r} />;
-  const technical = /^(unix ms|worker \/ process|increment|public flags|accent color|banner|avatar hash|guild id)$/i;
-  const primary = r.rows.filter(row => !technical.test(row.k));
-  const summary = primary.slice(0, 4);
-  const rest = [...primary.slice(4), ...r.rows.filter(row => technical.test(row.k))];
   const portrait = r.images?.find(img => /avatar|headshot|portrait/i.test(img.label));
   const extras = (r.images ?? []).filter(img => img !== portrait);
   const renderRows = (rows: ModuleResult["rows"]) => rows.map((row, i) => <KV key={i} k={row.k} v={row.v} mono={row.mono} />);
   const renderLinks = (links: NonNullable<ModuleResult["links"]>) => links.filter(l => safeExternalUrl(l.url)).map((l, i) => <a key={i} href={safeExternalUrl(l.url)} target="_blank" rel="noreferrer" className="focusable text-[11px] text-ink-300 hover:text-ink-100 inline-flex items-center gap-1">{l.label}<ExternalLink size={10} /></a>);
-  const extraLinks = (r.links ?? []).slice(3);
-  return <Panel className="anim-card overflow-hidden self-start" pad={false}>
-    <div style={{ animationDelay: `${Math.min(index * 40, 240)}ms` }}>
+  return <Panel className="overflow-hidden self-start" pad={false}>
+    <div>
       <div className="flex items-center gap-2 px-3 py-2 border-b border-ink-750">
         <h3 className="font-disp font-semibold text-[13px] text-ink-100 flex-1 min-w-0">{r.title}</h3>
         {r.title === "Search pivots" ? <span className="text-[10px] text-ink-400">Search links</span> : <Stamp status={r.status} />}
@@ -193,22 +183,18 @@ export function ModuleCard({ r, index = 0 }: { r: ModuleResult; index?: number }
         {r.title === "Search pivots" && <p className="mb-2 text-xs text-ink-400">Ready-made web searches—not confirmed matches. Open a link to search for this identifier.</p>}
         <div className="flex gap-3">
           {portrait && safeExternalUrl(portrait.url) && <a href={safeExternalUrl(portrait.url)} target="_blank" rel="noreferrer" className="focusable shrink-0 self-start"><img src={safeExternalUrl(portrait.url)} alt={portrait.label} loading="lazy" className="size-12 rounded-md object-cover" onError={e => { e.currentTarget.style.display = "none"; }} /></a>}
-          <div className="min-w-0 flex-1">{renderRows(summary)}</div>
+          <div className="min-w-0 flex-1">{renderRows(r.rows)}</div>
         </div>
         {r.note && <p className="mt-2 text-[11px] leading-relaxed text-ink-400">{r.note}</p>}
-        {!!r.list?.length && <div className="mt-2 space-y-1 text-xs">{r.list.slice(0, 3).map((item, i) => <p key={i} className="break-words">{item.a}{item.b && <span className="text-ink-400"> — {item.b}</span>}</p>)}</div>}
-        {(rest.length > 0 || extras.length > 0 || (r.list?.length ?? 0) > 3 || extraLinks.length > 0 || !!r.tags?.length) && <details className="mt-2 border-t border-ink-800 pt-2">
-          <summary className="focusable cursor-pointer text-[11px] text-ink-300">More details{rest.length ? ` · ${rest.length} fields` : ""}</summary>
-          <div className="mt-2 space-y-2">
-            {renderRows(rest)}
-            {r.tags && <p className="text-[10px] text-ink-400">{r.tags.join(" · ")}</p>}
-            {r.list?.slice(3).map((item, i) => <p key={i} className="text-xs break-words">{item.a}{item.b ? ` — ${item.b}` : ""}</p>)}
-            <div className="flex flex-wrap gap-3">{renderLinks(extraLinks)}</div>
-            {extras.filter(img => safeExternalUrl(img.url)).map((img, i) => <a key={i} href={safeExternalUrl(img.url)} target="_blank" rel="noreferrer" className="focusable inline-block mr-2"><img src={safeExternalUrl(img.url)} alt={img.label} loading="lazy" className="h-16 max-w-full rounded object-cover" /></a>)}
-          </div>
-        </details>}
+        {!!r.list?.length && <div className="mt-2 space-y-1 text-xs">
+          {r.list.map((item, i) => <p key={i} className="break-words">{item.a}{item.b && <span className="text-ink-400"> — {item.b}</span>}</p>)}
+        </div>}
+        {!!r.tags?.length && <p className="mt-2 text-[10px] text-ink-400">{r.tags.join(" · ")}</p>}
+        {(!!r.links?.length || !!extras.length) && <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+          {renderLinks(r.links ?? [])}
+          {extras.filter(img => safeExternalUrl(img.url)).map((img, i) => <a key={i} href={safeExternalUrl(img.url)} target="_blank" rel="noreferrer" className="focusable inline-block"><img src={safeExternalUrl(img.url)} alt={img.label} loading="lazy" className="h-16 max-w-full rounded object-cover" /></a>)}
+        </div>}
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-          {renderLinks((r.links ?? []).slice(0, 3))}
           <span className="text-[10px] text-ink-500 break-words">Source: {r.source}</span>
         </div>
       </div>
