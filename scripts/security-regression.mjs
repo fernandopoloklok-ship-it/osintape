@@ -247,7 +247,7 @@ try {
     const gaveUp = await call({ module: 'username', q: 'abcdef' });
     assert.equal(gaveUp.code, 504);
     assert.ok(/did not finish in time/i.test(gaveUp.body.error ?? ''), 'a proxy give-up says so');
-    assert.ok(/145s/.test(gaveUp.body.error_description ?? ''),
+    assert.ok(/280s/.test(gaveUp.body.error_description ?? ''),
       'the timeout names the deadline actually enforced');
     globalThis.fetch = savedFetch;
 
@@ -369,12 +369,24 @@ try {
     let attempts = 0;
     globalThis.fetch = async () => {
       attempts++;
-      if (attempts < 3) return { ok: false, status: 503, json: async () => ({ ok: false, error: 'Search timed out' }) };
+      if (attempts < 4) return { ok: false, status: 503, json: async () => ({ ok: false, error: 'Search timed out' }) };
       return { ok: true, status: 200, json: async () => ({ ok: true, module: 'email', found: true, count: 1, records: [{ email: 'a@b.co', source_name: 'Adobe 2013', source: 'Adobe 2013' }] }) };
     };
     const retried = await call({ module: 'email', q: 'a@b.co' });
     assert.equal(retried.code, 200, '503 is retried, not surfaced');
-    assert.equal(attempts, 3, 'two retries then success');
+    assert.equal(attempts, 4, 'slow lookups get up to four attempts');
+
+    attempts = 0;
+    globalThis.fetch = async () => {
+      attempts++;
+      return { ok: false, status: 503, json: async () => ({ ok: false, error: 'Search timed out' }) };
+    };
+    const exhausted = await call({ module: 'email', q: 'a@b.co' });
+    assert.equal(exhausted.code, 504, 'exhausted upstream 503s are reported as an upstream timeout');
+    assert.equal(attempts, 4, 'all four bounded attempts are used before surfacing failure');
+    assert.equal(exhausted.body.attempts, 4, 'response reports actual attempts');
+    assert.match(exhausted.body.error_description, /after 4 attempts/i,
+      'the operator sees that the retries actually ran');
 
     // The ip module answers { found: true, count: 0, records: [] } and puts its
     // hits inside `ip.leaks`. Reporting that verbatim as count 0 is the

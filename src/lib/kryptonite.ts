@@ -234,14 +234,12 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
   url.searchParams.set("q", q);
   if (allowCredentials) url.searchParams.set("creds", "1");
 
-  // The proxy retries upstream 503s inside a 145s deadline for slow modules.
-  // This cap used to be 65s, so the browser abandoned a lookup the server was
-  // still working on and the operator saw "timed out" for a query that was
-  // about to succeed. The cap must sit *above* the proxy's own deadline, or
-  // the proxy's answer can never win. Vercel allows 300s per invocation.
+  // The proxy retries upstream 503s inside a 280s deadline for slow modules.
+  // Keep this browser cap below Vercel's 300s function ceiling but above the
+  // proxy budget, so the server can deliver its final success/error response.
   const slow = module === "email" || module === "username" || module === "name"
     || module === "footprint" || module === "discord" || module === "social";
-  const capSeconds = slow ? 165 : 45;
+  const capSeconds = slow ? 290 : 45;
 
   /**
    * One attempt. A browser timeout is not a final answer: the request may

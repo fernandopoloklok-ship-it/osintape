@@ -272,15 +272,12 @@ export default async function handler(req: any, res: any) {
   };
   const url = upstreamUrl(module);
 
-  // Recursive modules (email, username, footprint) walk the whole graph and
-  // routinely take 20-40s. A short timeout here is what made "Kryptonite
-  // lookup failed" for every module except telegram. Vercel allows 300s on
-  // this plan; stay well under that but far above the upstream's own pace.
+  // Recursive modules walk the whole graph and can take well over a minute.
+  // Give slow searches a retry window below the deployment's 300s function
+  // limit, while reserving enough time per attempt that one slow response does
+  // not consume the whole window and starve all retries.
   const SLOW = new Set(["email", "username", "name", "footprint", "discord", "social"]);
-  // The number reported to the operator must be the number actually enforced.
-  // These used to disagree (55s quoted, 40s enforced), so a timeout message
-  // named a deadline the code never used.
-  const budget = SLOW.has(module) ? 145000 : 40000;
+  const budget = SLOW.has(module) ? 280000 : 40000;
 
   // Dedupe: `social` maps to username + discord + telegram, but a non-numeric
   // discord handle also resolves to /username. Without this, one query would
@@ -292,13 +289,12 @@ export default async function handler(req: any, res: any) {
   // first attempt made a transient upstream hiccup look like a broken module,
   // so retry within a deadline the caller can still wait for.
   //
-  // The per-attempt cap must be large enough for a slow-but-valid search to
-  // finish. Email/username lookups routinely take 40-90s on a common target;
-  // a 42s cap aborted every attempt before Kryptonite could answer, so the
-  // retries were useless. Let one attempt use nearly the whole budget — if it
-  // 503s fast, the retry still has time; if it hangs, it was a genuine timeout.
+  // Keep individual attempts bounded so transient upstream 503s get multiple
+  // chances instead of a single request consuming the entire invocation.
+  // Four 60s attempts plus backoff fit inside the 280s slow-module budget.
   const deadline = Date.now() + budget;
-  const attemptCap = budget - 5000;
+  const maxAttempts = SLOW.has(module) ? 4 : 2;
+  const attemptCap = SLOW.has(module) ? 60000 : 12000;
 
   const oneAttempt = async (u: string, cap: number) => {
     const r = await fetch(u, {
@@ -314,22 +310,24 @@ export default async function handler(req: any, res: any) {
     return { status: r.status, raw: j };
   };
 
-  /** Retry 503/504 twice; anything else is final. */
+  /** Retry transient 503/504 responses within the per-module budget. */
   const fetchWithRetry = async (u: string) => {
-    let last = { status: 0, raw: null as any };
-    for (let i = 0; i < 3; i++) {
+    let last = { status: 0, raw: null as any, attempts: 0 };
+    for (let i = 0; i < maxAttempts; i++) {
       const left = deadline - Date.now();
       if (left < 3000) break;
+      last.attempts++;
       try {
-        last = await oneAttempt(u, Math.min(attemptCap, left));
+        last = { ...(await oneAttempt(u, Math.min(attemptCap, left - 2000))), attempts: last.attempts };
       } catch (e) {
         // Our own timeout counts as retryable too.
-        last = { status: 504, raw: null };
+        last = { status: 504, raw: null, attempts: last.attempts };
         if (!(e instanceof Error) || (e.name !== "TimeoutError" && e.name !== "AbortError")) throw e;
       }
       if (last.status !== 503 && last.status !== 504) break;
-      if (i < 2 && deadline - Date.now() > 6000) {
-        await new Promise((res) => setTimeout(res, 1500 * (i + 1)));
+      const delay = 1000 * (2 ** i);
+      if (i + 1 < maxAttempts && deadline - Date.now() > delay + 3000) {
+        await new Promise((res) => setTimeout(res, delay));
       }
     }
     return last;
@@ -357,11 +355,15 @@ export default async function handler(req: any, res: any) {
       if (first.status === 403) { res.status(403).json({ error: "Kryptonite module is blocked for this licence" }); return; }
       if (first.status === 429) { res.status(429).json({ error: "Kryptonite daily cap reached" }); return; }
       if (first.status === 503) {
+        const attempts = first.attempts || maxAttempts;
         res.status(504).json({
           error: "Kryptonite search timed out upstream",
           error_description:
-            "Kryptonite answered 503: its own search timed out or is temporarily unavailable. " +
-            "The key is fine. Retry, or use a narrower selector.",
+            `Kryptonite returned 503 after ${attempts} attempt${attempts === 1 ? "" : "s"}; ` +
+            "its search timed out or is temporarily unavailable. The server key was not rejected. " +
+            "Try again later or use a narrower selector.",
+          upstream_status: 503,
+          attempts,
         });
         return;
       }
