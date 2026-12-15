@@ -265,10 +265,6 @@ export default async function handler(req: any, res: any) {
   // snowflake, so it goes upstream as a username lookup when it is not numeric.
   const upstreamUrl = (m: string): string => {
     const v = q.replace(/^@/, "");
-    // Kryptonite's documented unified-search endpoint is the canonical path
-    // for email and footprint graph searches. The legacy GET routes have been
-    // repeatedly returning 503 for these queries despite valid keys.
-    if (m === "email" || m === "footprint") return `${base}/search`;
     if (m === "ip") return `${base}/ip?address=${encodeURIComponent(v)}`;
     if (m === "discord" && !/^\d+$/.test(v)) return `${base}/username?q=${encodeURIComponent(v)}`;
     if (m === "discord") return `${base}/discord?q=${encodeURIComponent(v)}`;
@@ -301,16 +297,12 @@ export default async function handler(req: any, res: any) {
   const attemptCap = SLOW.has(module) ? 60000 : 12000;
 
   const oneAttempt = async (u: string, cap: number) => {
-    const unifiedSearch = module === "email" || module === "footprint";
     const r = await fetch(u, {
-      method: unifiedSearch ? "POST" : "GET",
       headers: {
         "X-API-Key": key.trim(),
         Accept: "application/json",
-        ...(unifiedSearch ? { "Content-Type": "application/json" } : {}),
         "user-agent": "SeeingEye-KryptoniteProxy/1.7",
       },
-      ...(unifiedSearch ? { body: JSON.stringify({ module, q: q.replace(/^@/, "") }) } : {}),
       signal: AbortSignal.timeout(cap),
     });
     let j: any = null;
@@ -369,10 +361,11 @@ export default async function handler(req: any, res: any) {
         res.status(504).json({
           error: "Kryptonite search timed out upstream",
           error_description:
-            `Kryptonite returned 503 after ${attempts} attempt${attempts === 1 ? "" : "s"}; ` +
+            `Kryptonite /${module} returned 503 after ${attempts} attempt${attempts === 1 ? "" : "s"}; ` +
             "its search timed out or is temporarily unavailable. The server key was not rejected. " +
             "Try again later or use a narrower selector.",
           upstream_status: 503,
+          upstream_module: module,
           attempts,
         });
         return;
