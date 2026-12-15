@@ -43,10 +43,10 @@ const originalFetch = globalThis.fetch;
 try {
   const { exchangeGitHubCode } = await load('src/lib/oauth-exchange.ts');
   const { modulesFor } = await import(krypFile.href);
-  assert.deepEqual(modulesFor('email'), ['footprint', 'email'],
-    'email exposure tries the footprint graph and dedicated email route as alternatives');
+  assert.deepEqual(modulesFor('email'), ['footprint'],
+    'email exposure uses one footprint graph request, not duplicate email routes');
   assert.deepEqual(modulesFor('footprint'), ['footprint'],
-    'footprint is called once rather than fanning back out to duplicate routes');
+    'footprint remains a single upstream request');
   const payload = { code: 'code', redirect_uri: 'https://example.org/', client_id: 'id', client_secret: 'secret' };
   let exchanges = 0;
   globalThis.fetch = async (_url, options) => {
@@ -370,7 +370,10 @@ try {
     assert.equal(manyCreds.body.records[18].password, 'password-18', 'the last credential is not silently dropped');
 
     // A 503 from upstream is transient per their docs; the proxy must retry
-    // rather than hand the operator a timeout on the first attempt.
+    // rather than hand the operator a timeout on the first attempt. Skip real
+    // backoff waits in this deterministic mocked regression.
+    const savedRetryTimer = globalThis.setTimeout;
+    globalThis.setTimeout = (callback) => { queueMicrotask(callback); return 0; };
     let attempts = 0;
     globalThis.fetch = async () => {
       attempts++;
@@ -392,6 +395,7 @@ try {
     assert.equal(exhausted.body.attempts, 4, 'response reports actual attempts');
     assert.match(exhausted.body.error_description, /after 4 attempts/i,
       'the operator sees that the retries actually ran');
+    globalThis.setTimeout = savedRetryTimer;
 
     // The ip module answers { found: true, count: 0, records: [] } and puts its
     // hits inside `ip.leaks`. Reporting that verbatim as count 0 is the
@@ -471,9 +475,6 @@ try {
   globalThis.fetch = async (url) => {
     const requested = new URL(String(url)).searchParams.get('module');
     requestedKryptoniteModules.push(requested);
-    if (requested === 'email') {
-      return { ok: false, status: 504, json: async () => ({ error_description: 'email route timed out' }) };
-    }
     return {
       ok: true, status: 200,
       json: async () => ({
@@ -490,8 +491,8 @@ try {
     };
   };
   const emailKrypResult = await emailKrypJobs[0].run();
-  assert.deepEqual(requestedKryptoniteModules.sort(), ['email', 'footprint'],
-    'both alternative routes are tried under one email exposure card');
+  assert.deepEqual(requestedKryptoniteModules, ['footprint'],
+    'only the previously successful footprint route is called for email exposure');
   assert.equal(emailKrypResult.list.length, 2, 'all returned Kryptonite records reach the exposure card');
   assert.ok(emailKrypResult.list[1].b.includes('second-secret'), 'the final record and its credential field are visible');
   globalThis.fetch = originalFetch;

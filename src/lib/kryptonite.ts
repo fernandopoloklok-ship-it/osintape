@@ -160,15 +160,11 @@ export function modulesFor(module: KryptoniteModule): KryptoniteModule[] {
   // `social` is not an upstream path — it is a fan-out over the handle-shaped
   // modules so one query returns Discord, Telegram, gaming and platform hits.
   if (module === "social") return ["username", "discord", "telegram"];
-  // Kryptonite's dedicated /email search repeatedly 503s for some exposure
-  // queries, while /footprint has returned matching stealer corpora. Try the
-  // graph endpoint and the dedicated email endpoint as alternatives, returning
-  // the first successful answer rather than waiting on or duplicating cards.
-  if (module === "email") return ["footprint", "email"];
-  // Footprint covers email addresses and handles itself. Do not fan a footprint
-  // request back out to email/username; email's explicit fallback handles its
-  // two routes once and returns whichever route answers first.
-  if (module === "footprint") return ["footprint"];
+  // Kryptonite's dedicated /email path and footprint fan-out together caused
+  // duplicate upstream searches and rapid 503 retries. The footprint endpoint
+  // previously returned the stealer rows for email exposure, so make it the
+  // single route for email and footprint queries.
+  if (module === "email" || module === "footprint") return ["footprint"];
   return [module];
 }
 
@@ -197,60 +193,18 @@ export async function kryptoniteLookup(
     return { result: { source: "Kryptonite", status: "err", rows: [{ k: "status", v: "enter a target first" }] } };
   }
 
-  const requests = targets.map((m) => fetchOne(base, m, q.trim()));
-  let ok: OneResult[];
-  if (module === "email" && requests.length > 1) {
-    // The email and footprint routes can both be slow, but only one result is
-    // needed to fulfill this lookup. Return as soon as either route succeeds;
-    // don't make the caller wait for a second 280s timeout after useful data
-    // has already arrived.
-    try {
-      ok = [await firstSuccessful(requests, (part) => !!part.body)];
-    } catch (failures) {
-      const failedParts = failures as OneResult[];
-      const firstFailure = failedParts.find((part) => part?.failure)?.failure;
-      const failure = firstFailure ?? {
-        source: "Kryptonite", status: "err" as const,
-        rows: [{ k: "status", v: "email and footprint routes did not return results" }],
-      };
-      return {
-        result: {
-          ...failure,
-          note: "Both Kryptonite email-search routes were tried; neither returned results. This is an upstream search failure, not a clean result.",
-        },
-      };
-    }
-  } else {
-    const settled = await Promise.all(requests);
-    ok = settled.filter((part) => part.body);
-    if (!ok.length) {
-      // Every fan-out branch failed: report the first real error rather than a
-      // generic one, so a timeout or key problem stays legible.
-      return { result: settled[0].failure! };
-    }
+  const settled = await Promise.all(targets.map((m) => fetchOne(base, m, q.trim())));
+  const ok = settled.filter((part) => part.body);
+  if (!ok.length) {
+    // Every fan-out branch failed: report the first real error rather than a
+    // generic one, so a timeout or key problem stays legible.
+    return { result: settled[0].failure! };
   }
 
   return aggregate(module, ok);
 }
 
 interface OneResult { module: KryptoniteModule; body: KryptonitePayload | null; usage?: KryptoniteUsage; failure?: BreachResult }
-
-function firstSuccessful<T>(promises: Promise<T>[], isSuccess: (value: T) => boolean): Promise<T> {
-  return new Promise((resolve, reject) => {
-    let pending = promises.length;
-    const errors: unknown[] = new Array(promises.length);
-    promises.forEach((promise, index) => {
-      promise.then((value) => {
-        if (isSuccess(value)) { resolve(value); return; }
-        errors[index] = value;
-        if (--pending === 0) reject(errors);
-      }, (error) => {
-        errors[index] = error;
-        if (--pending === 0) reject(errors);
-      });
-    });
-  });
-}
 
 async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise<OneResult> {
   const url = new URL(base.toString());
