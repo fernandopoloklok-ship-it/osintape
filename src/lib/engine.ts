@@ -754,8 +754,8 @@ function breachMod(email: string): Mod {
         id: uid(), title: "Breach corpus", source: "breach corpus", status: "warn", conf: 96,
         rows: [
           { k: "breach count", v: String(list.length), mono: true },
-          { k: "corpora", v: list.slice(0, 8).join(" · ") + (list.length > 8 ? ` … +${list.length - 8}` : "") },
         ],
+        list: list.map((corpus) => ({ a: corpus })),
         links: [
           { label: "XposedOrNot", url: `https://xposedornot.com/?email=${encodeURIComponent(email)}` },
           { label: "HIBP", url: `https://haveibeenpwned.com/account/${encodeURIComponent(email)}` },

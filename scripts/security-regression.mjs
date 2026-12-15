@@ -760,6 +760,12 @@ try {
   globalThis.fetch = async () => ({ ok: false, status: 404 });
   const emailRun = await planModules('a@b.co', 'email', DEFAULT_OPTS, ['breach: hibp'])[0].run();
   assert.equal(emailRun.title, 'Breach — Have I Been Pwned');
+  const corpusNames = Array.from({ length: 12 }, (_, i) => `Corpus ${i + 1}`);
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ breaches: corpusNames }) });
+  const corpusJob = planModules('a@b.co', 'email', DEFAULT_OPTS, ['breach corpus']).find((job) => job.name === 'breach corpus');
+  const corpusResult = await corpusJob.run();
+  assert.equal(corpusResult.list.length, 12, 'all returned corpus entries reach the section card');
+  assert.equal(corpusResult.list[11].a, 'Corpus 12', 'the final returned corpus is not dropped');
 
   // The module must never grow a credential/stealer-log surface. Code only —
   // the header comments explain the exclusion and would trip a raw grep.
