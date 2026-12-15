@@ -43,10 +43,10 @@ const originalFetch = globalThis.fetch;
 try {
   const { exchangeGitHubCode } = await load('src/lib/oauth-exchange.ts');
   const { modulesFor } = await import(krypFile.href);
-  assert.deepEqual(modulesFor('email'), ['footprint'],
-    'email exposure uses the footprint endpoint that returns stealer records instead of the timing-out email endpoint');
+  assert.deepEqual(modulesFor('email'), ['footprint', 'email'],
+    'email exposure tries the footprint graph and dedicated email route as alternatives');
   assert.deepEqual(modulesFor('footprint'), ['footprint'],
-    'footprint is called once rather than fanning back out to the failing email endpoint');
+    'footprint is called once rather than fanning back out to duplicate routes');
   const payload = { code: 'code', redirect_uri: 'https://example.org/', client_id: 'id', client_secret: 'secret' };
   let exchanges = 0;
   globalThis.fetch = async (_url, options) => {
@@ -467,9 +467,13 @@ try {
   assert.equal(emailKrypJobs.length, 1, 'email exposure schedules one Kryptonite job, not duplicate email + footprint cards');
   assert.equal(emailKrypJobs[0].name, 'kryptonite: email');
   globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
-  let requestedKryptoniteModule = '';
+  const requestedKryptoniteModules = [];
   globalThis.fetch = async (url) => {
-    requestedKryptoniteModule = new URL(String(url)).searchParams.get('module');
+    const requested = new URL(String(url)).searchParams.get('module');
+    requestedKryptoniteModules.push(requested);
+    if (requested === 'email') {
+      return { ok: false, status: 504, json: async () => ({ error_description: 'email route timed out' }) };
+    }
     return {
       ok: true, status: 200,
       json: async () => ({
@@ -486,7 +490,8 @@ try {
     };
   };
   const emailKrypResult = await emailKrypJobs[0].run();
-  assert.equal(requestedKryptoniteModule, 'footprint', 'email exposure routes to the working footprint endpoint');
+  assert.deepEqual(requestedKryptoniteModules.sort(), ['email', 'footprint'],
+    'both alternative routes are tried under one email exposure card');
   assert.equal(emailKrypResult.list.length, 2, 'all returned Kryptonite records reach the exposure card');
   assert.ok(emailKrypResult.list[1].b.includes('second-secret'), 'the final record and its credential field are visible');
   globalThis.fetch = originalFetch;

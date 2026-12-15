@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Database, ExternalLink, KeyRound, Lock, Radar, RefreshCw, Search, ShieldAlert, ShieldCheck, Skull } from "lucide-react";
 import type { BreachResult, HIBPConfig } from "../../lib/breach";
 import type { KryptoniteModule, KryptoniteLookupResult, KryptoniteUsage } from "../../lib/kryptonite";
@@ -53,6 +53,34 @@ function BreachCard({ r }: { r: BreachResult }) {
       </div>
     </Panel>
   );
+}
+
+/** Adapt Kryptonite's full per-corpus rows for the email-exposure results grid. */
+function asKryptoniteExposure(data: KryptoniteLookupResult): BreachResult {
+  const result: BreachResult = { ...data.result };
+  const groups = data.groups ?? [];
+  if (!groups.length) return result;
+
+  result.list = groups.flatMap((group) => group.records.map((record, index) => {
+    if (!record || typeof record !== "object") {
+      return { a: `${group.name} · record ${index + 1}`, b: String(record) };
+    }
+    const row = record as Record<string, unknown>;
+    const fields = Object.entries(row)
+      .filter(([key]) => key !== "source" && key !== "source_name" && key !== "redacted")
+      .map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
+    if (Array.isArray(row.redacted) && row.redacted.length) {
+      fields.push(`credential fields withheld: ${row.redacted.map(String).join(", ")}`);
+    }
+    return { a: `${group.name} · record ${index + 1}`, b: fields.join(" · ") };
+  }));
+
+  const returned = groups.reduce((sum, group) => sum + group.records.length, 0);
+  const reported = groups.reduce((sum, group) => sum + (group.count ?? group.records.length), 0);
+  if (reported > returned) {
+    result.note = `${result.note ? `${result.note} ` : ""}${reported - returned} additional row${reported - returned === 1 ? " was" : "s were"} reported but not returned by the source.`;
+  }
+  return result;
 }
 
 /* --------------------------- Kryptonite corpora --------------------------- */
@@ -475,6 +503,8 @@ export function BreachView() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [emailKrypBusy, setEmailKrypBusy] = useState(false);
+  const emailKrypRunId = useRef(0);
   const [results, setResults] = useState<BreachResult[]>([]);
   const [cfg, setCfg] = useState<HIBPConfig>(() => loadHIBPConfig());
   const [krypProxy, setKrypProxy] = useState<string>(() => loadKryptoniteProxy());
@@ -507,6 +537,8 @@ export function BreachView() {
   const runEmail = async (target?: string) => {
     const q = (target ?? email).trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(q) || busy) return;
+    const emailRunId = ++emailKrypRunId.current;
+    setEmailKrypBusy(false);
     if (target) setEmail(target);
     setBusy(true);
     bumpSession();
@@ -542,6 +574,30 @@ export function BreachView() {
       toast(`Clean across ${[hibp, xon].filter((r) => r.status === "ok").length} source(s)`, "ok");
     }
     setBusy(false);
+
+    if (krypEnabled) {
+      setKryptoniteCredentials(krypCreds);
+      setEmailKrypBusy(true);
+      void kryptoniteLookup(krypProxy, "email", q)
+        .then((data) => {
+          if (emailRunId !== emailKrypRunId.current) return;
+          const result = asKryptoniteExposure(data);
+          setResults((current) => [...current.filter((item) => item.source !== "Kryptonite"), result]);
+          if (data.usage) setKrypUsage(data.usage);
+        })
+        .catch((error) => {
+          if (emailRunId !== emailKrypRunId.current) return;
+          const message = error instanceof Error ? error.message : "Kryptonite lookup failed";
+          setResults((current) => [...current.filter((item) => item.source !== "Kryptonite"), {
+            source: "Kryptonite", status: "err", rows: [{ k: "status", v: message }],
+          }]);
+        })
+        .finally(() => {
+          if (emailRunId === emailKrypRunId.current) setEmailKrypBusy(false);
+        });
+    } else {
+      setEmailKrypBusy(false);
+    }
   };
 
   const runKryptonite = async () => {
@@ -711,6 +767,16 @@ export function BreachView() {
                   </button>
                 ))}
               </div>
+              {krypEnabled && krypCreds && (
+                <p className="mt-3 rounded border border-danger/30 bg-danger/10 px-2 py-1.5 font-mono text-[10px] text-danger">
+                  Kryptonite may return plaintext credentials from matching stealer logs. Treat these results as sensitive.
+                </p>
+              )}
+              {emailKrypBusy && (
+                <p className="mt-3 font-mono text-[10.5px] text-ink-400">
+                  <RefreshCw size={11} className="inline animate-spin mr-1.5" />Kryptonite credential search is running; slow provider searches can take several minutes.
+                </p>
+              )}
             </>
           ) : (
             <>
@@ -740,7 +806,7 @@ export function BreachView() {
               <Empty
                 icon={tab === "email" ? <ShieldCheck size={26} /> : <KeyRound size={26} />}
                 title={busy ? "Querying sources…" : tab === "email" ? "No check run yet" : "No password checked yet"}
-                sub={tab === "email" ? "metadata only — no passwords, cookies or stealer logs" : "k-anonymity: your password never leaves this device"}
+                sub={tab === "email" ? "HIBP/XON provide breach metadata; Kryptonite can add matching stealer-log rows" : "k-anonymity: your password never leaves this device"}
               />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -788,10 +854,11 @@ export function BreachView() {
           <Panel>
             <PanelTitle>what this module does not do</PanelTitle>
             <ul className="space-y-1.5 text-[11.5px] text-ink-400 leading-relaxed">
-              <li>· no credential, cookie, token or stealer-log retrieval</li>
-              <li>· no password lookup by email — hash-prefix checks only, one way</li>
-              <li>· no data dumps stored or redistributed</li>
-              <li>· no automatic lookups — every query is a deliberate click</li>
+              <li>· HIBP and XposedOrNot return breach metadata/names, not passwords</li>
+              <li>· Kryptonite may return credential fields when a matching stealer-log row includes them</li>
+              <li>· no password lookup by email — password checks use hash-prefix k-anonymity</li>
+              <li>· no data dumps are stored or redistributed by this app</li>
+              <li>· no automatic queries — each lookup starts with your click</li>
             </ul>
           </Panel>
         </div>
