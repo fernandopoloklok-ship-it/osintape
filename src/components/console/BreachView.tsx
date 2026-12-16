@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bot, Database, ExternalLink, KeyRound, Lock, MessageCircle, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, Skull } from "lucide-react";
+import { Bot, Database, ExternalLink, KeyRound, Lock, MessageCircle, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, Skull, UserRound } from "lucide-react";
 import type { BreachResult } from "../../lib/breach";
 import type { KryptoniteLookupResult } from "../../lib/kryptonite";
 import { routeTraceQuery, type TraceMode } from "../../lib/trace-routing";
@@ -69,16 +69,125 @@ function BreachCard({ r }: { r: BreachResult }) {
  * credentials first, then breach membership, then social/telegram hits.
  */
 const SECTION_ORDER = [
-  { id: "stealer", title: "Stealer logs", dot: "bg-danger",
+  { id: "stealer", title: "Stealer logs", dot: "bg-danger", bar: "bg-danger",
     note: "These rows can contain credentials. Returned values are visible by default; use the checkbox above to conceal them." },
-  { id: "breach", title: "Breach records", dot: "bg-amberish",
+  { id: "breach", title: "Breach records", dot: "bg-amberish", bar: "bg-amberish",
     note: "Source labels and counts are reported by the public indexes." },
-  { id: "social", title: "Social & platform hits", dot: "bg-signal",
+  { id: "social", title: "Social & platform hits", dot: "bg-signal", bar: "bg-signal",
     note: "Public profile and platform matches." },
 ] as const;
 
 const STEALER_NAME = /stealer|infostealer|redline|raccoon|lumma|vidar|meta\s?stealer/i;
 const SOCIAL_NAME = /telegram|discord|twitter|x\.com|instagram|tiktok|steam|roblox|twitch|github|facebook|linkedin/i;
+
+type SectionChartItem = { label: string; returned: number; reported: number };
+
+function SectionCountGraph({ title, items, tone }: { title: string; items: SectionChartItem[]; tone: string }) {
+  const max = Math.max(1, ...items.map((item) => item.returned));
+  return (
+    <div className="rounded-xl border border-ink-800 bg-ink-950/70 p-3" role="img" aria-label={`${title} graph`}>
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <span className="font-mono text-[9px] uppercase tracking-[.16em] text-ink-500">Returned rows by source</span>
+        <span className="text-[9px] text-ink-600">bar = returned · label = returned / reported</span>
+      </div>
+      <div className="space-y-2">
+        {items.map((item) => {
+          const width = item.returned ? Math.max(3, (item.returned / max) * 100) : 0;
+          return (
+            <div key={item.label} className="grid grid-cols-[minmax(72px,1fr)_minmax(90px,2fr)_auto] items-center gap-2">
+              <span className="truncate text-[10px] text-ink-300" title={item.label}>{item.label}</span>
+              <span className="h-1.5 overflow-hidden rounded-full bg-ink-800">
+                <span className={`block h-full rounded-full ${tone}`} style={{ width: `${width}%` }} />
+              </span>
+              <span className="font-mono text-[9px] tabular-nums text-ink-500">{item.returned.toLocaleString()} / {item.reported.toLocaleString()}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function readableValue(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  if (Array.isArray(value)) return value.map(readableValue).join(" · ");
+  if (typeof value === "object") {
+    return Object.entries(value as Record<string, unknown>).map(([key, nested]) => `${key}: ${readableValue(nested)}`).join(" · ");
+  }
+  return String(value);
+}
+
+function safeHttpsUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? url.href : null;
+  } catch { return null; }
+}
+
+function accountRows(value: unknown): Array<{ key: string; value: unknown }> {
+  let parsed = value;
+  if (typeof parsed === "string") {
+    try { parsed = JSON.parse(parsed); } catch { return [{ key: "details", value: parsed }]; }
+  }
+  if (Array.isArray(parsed)) return parsed.flatMap((row, index) => {
+    if (row && typeof row === "object" && !Array.isArray(row)) {
+      const item = row as Record<string, unknown>;
+      if ("key" in item || "label" in item) return [{ key: String(item.key ?? item.label ?? `field ${index + 1}`), value: item.value ?? item.val ?? "—" }];
+      return Object.entries(item).map(([key, itemValue]) => ({ key, value: itemValue }));
+    }
+    return [{ key: `detail ${index + 1}`, value: row }];
+  });
+  if (parsed && typeof parsed === "object") return Object.entries(parsed as Record<string, unknown>).map(([key, itemValue]) => ({ key, value: itemValue }));
+  return parsed === undefined || parsed === null ? [] : [{ key: "details", value: parsed }];
+}
+
+function PossibleAccountCard({ record, index, showCredentials }: { record: unknown; index: number; showCredentials: boolean }) {
+  const item = record && typeof record === "object" ? record as Record<string, unknown> : { value: record };
+  const title = String(item.label ?? item.title ?? `Account ${index + 1}`);
+  const kind = String(item.title ?? item.label ?? "Possible account");
+  const subtitle = typeof item.subtitle === "string" ? item.subtitle : "";
+  const profileUrl = safeHttpsUrl(item.profileUrl ?? item.url);
+  const avatarUrl = safeHttpsUrl(item.avatarUrl);
+  const rows = accountRows(item.rows).map((row) => ({
+    ...row,
+    value: !showCredentials && SENSITIVE_FIELD.test(row.key) ? "[hidden by choice]" : credentialSafe(row.value, showCredentials),
+  }));
+  const known = new Set(["title", "label", "subtitle", "rows", "profileUrl", "url", "avatarUrl"]);
+  const otherFields = Object.entries(item)
+    .filter(([key]) => !known.has(key))
+    .map(([key, value]) => [key, !showCredentials && SENSITIVE_FIELD.test(key) ? "[hidden by choice]" : credentialSafe(value, showCredentials)] as [string, unknown]);
+  return (
+    <article className="min-w-0 rounded-xl border border-ink-700 bg-gradient-to-br from-ink-850 to-ink-950 p-3.5 shadow-[0_8px_24px_rgba(0,0,0,.18)]">
+      <div className="flex items-start gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-ink-700 bg-ink-900 text-ink-200"><UserRound size={17} /></span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h5 className="truncate text-sm font-semibold text-ink-100">{title}</h5>
+            <span className="rounded-md border border-ink-700 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-ink-400">{kind}</span>
+          </div>
+          {subtitle && <p className="mt-1 break-all font-mono text-[11px] text-ink-300">{subtitle}</p>}
+        </div>
+      </div>
+      {(profileUrl || avatarUrl) && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {profileUrl && <a href={profileUrl} target="_blank" rel="noreferrer" className="focusable inline-flex items-center gap-1.5 rounded-lg border border-ink-700 px-2.5 py-1.5 text-[10px] text-ink-300 transition-colors hover:border-ink-500 hover:text-white">Open profile <ExternalLink size={10} /></a>}
+          {avatarUrl && <a href={avatarUrl} target="_blank" rel="noreferrer" className="focusable inline-flex items-center gap-1.5 rounded-lg border border-ink-700 px-2.5 py-1.5 text-[10px] text-ink-500 hover:text-ink-200">Avatar source <ExternalLink size={10} /></a>}
+        </div>
+      )}
+      {(rows.length > 0 || otherFields.length > 0) && (
+        <dl className="mt-3 grid grid-cols-[minmax(84px,.38fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t border-ink-800 pt-3">
+          {[...rows, ...otherFields.map(([key, value]) => ({ key, value }))].map(({ key, value }, rowIndex) => (
+            <div key={`${key}:${rowIndex}`} className="contents">
+              <dt className="text-[9px] font-mono uppercase tracking-wider text-ink-500">{key}</dt>
+              <dd className="min-w-0 break-words text-[11px] leading-relaxed text-ink-200">{readableValue(value)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </article>
+  );
+}
 
 /** Which section a corpus belongs to. A withheld credential wins over the name. */
 function sectionOf(name: string, records?: unknown[]): "stealer" | "breach" | "social" | "other" {
@@ -147,7 +256,7 @@ function CorporaCards({ data, onPivot, showCredentials }: {
         <h3 className="font-disp font-semibold text-[12.5px] flex-1 min-w-0 truncate">{title}</h3>
         {count !== undefined && <span className="font-mono text-[10px] text-ink-500">{count}</span>}
       </div>
-      <div className="p-4 space-y-2">{body}</div>
+        <div className="space-y-3 p-4">{body}</div>
       {footer && <div className="border-t border-ink-750 px-4 py-2">{footer}</div>}
     </Panel>
   );
@@ -163,11 +272,16 @@ function CorporaCards({ data, onPivot, showCredentials }: {
   const ROWS_PER_CARD = 25;
 
   /** Render a record as key/value lines, capped so one huge row cannot flood. */
-  const recordRows = (rec: unknown, i: number) => {
+  const recordRows = (rec: unknown, i: number, fallbackSource?: string) => {
     if (!rec || typeof rec !== "object") {
-      return <div key={i} className="font-mono text-[11px] text-ink-200 break-words">{String(rec)}</div>;
+      return <div key={i} className="rounded-lg border border-ink-800 bg-ink-950/60 p-3 font-mono text-[11px] text-ink-200 break-words">{String(rec)}</div>;
     }
     const obj = rec as Record<string, unknown>;
+    const sourceValue = obj.source_name ?? obj.source;
+    const sourceName = typeof sourceValue === "string" ? sourceValue
+      : sourceValue && typeof sourceValue === "object" && typeof (sourceValue as { name?: unknown }).name === "string"
+        ? String((sourceValue as { name: string }).name)
+        : fallbackSource ?? "";
     // Every field the API returned, not a truncated sample: "not complete" meant
     // the card showed the first few keys and dropped the rest on the floor.
     const safeRow = credentialSafe(obj, showCredentials) as Record<string, unknown>;
@@ -185,8 +299,9 @@ function CorporaCards({ data, onPivot, showCredentials }: {
       ? rawEmail.toLowerCase() : "";
     return (
       <div key={i} className="border-t border-ink-800 pt-2 first:border-0 first:pt-0">
-        <div className="flex items-center gap-2 mb-1">
-          <span className="font-mono text-[9.5px] text-ink-600">#{i + 1}</span>
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <span className="rounded-md bg-ink-800 px-1.5 py-1 font-mono text-[9px] text-ink-400">#{i + 1}</span>
+          {sourceName && <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md border border-ink-700 bg-ink-900 px-2 py-1 text-[9px] text-ink-300"><Database size={10} className="shrink-0 text-ink-500" /><span className="text-ink-500">Source</span><span className="truncate" title={sourceName}>{sourceName}</span></span>}
           <div className="ml-auto flex items-center gap-2">
             {pivotEmail && (
               <button
@@ -210,17 +325,32 @@ function CorporaCards({ data, onPivot, showCredentials }: {
               : `${hiddenFields} credential field${hiddenFields === 1 ? "" : "s"} hidden`}
           </div>
         )}
-        {entries.map(([k, v]) => (
-          <div key={k} className="flex gap-2 text-[11.5px] leading-snug">
-            <span className="text-ink-500 font-mono shrink-0 min-w-[7rem]">{k}</span>
-            <span className="text-ink-200 min-w-0 break-words">
-              {SENSITIVE_FIELD.test(k) && !showCredentials ? "[hidden]" : typeof v === "object" ? JSON.stringify(v) : String(v)}
-            </span>
-          </div>
-        ))}
+        <dl className="grid grid-cols-[minmax(78px,.35fr)_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-lg border border-ink-800 bg-ink-950/70 p-3">
+          {entries.map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="break-words font-mono text-[9px] uppercase tracking-wider text-ink-500">{k.replace(/[_-]+/g, " ")}</dt>
+              <dd className="min-w-0 break-words text-[11px] leading-relaxed text-ink-200">
+                {SENSITIVE_FIELD.test(k) && !showCredentials ? <span className="text-ink-600">[concealed by choice]</span> : readableValue(v)}
+              </dd>
+            </div>
+          ))}
+        </dl>
       </div>
     );
   };
+
+  const accountExtras = extras.filter((extra) => /^(cards|accounts|profiles|possible accounts)$/i.test(extra.name) && Array.isArray(extra.value));
+  const regularExtras = extras.filter((extra) => !accountExtras.includes(extra));
+  const possibleAccounts = accountExtras.flatMap((extra) => (extra.value as unknown[]).filter((item) => !!item && typeof item === "object"));
+  const accountCounts = new Map<string, number>();
+  for (const account of possibleAccounts) {
+    const item = account as Record<string, unknown>;
+    const platform = String(item.label ?? item.title ?? "Other");
+    accountCounts.set(platform, (accountCounts.get(platform) ?? 0) + 1);
+  }
+  const accountGraph: SectionChartItem[] = [...accountCounts].map(([label, count]) => ({ label, returned: count, reported: count }));
+  const otherGroups = groups.filter((group) => sectionOf(group.name, group.records) === "other")
+    .sort((a, b) => (b.count ?? b.records.length) - (a.count ?? a.records.length) || a.name.localeCompare(b.name));
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -249,7 +379,7 @@ function CorporaCards({ data, onPivot, showCredentials }: {
       */}
       {SECTION_ORDER.map((section) => {
         const inSection = groups.filter((g) => sectionOf(g.name, g.records) === section.id)
-          .sort((a, b) => b.records.length - a.records.length || (b.count ?? 0) - (a.count ?? 0) || a.name.localeCompare(b.name));
+          .sort((a, b) => (b.count ?? b.records.length) - (a.count ?? a.records.length) || b.records.length - a.records.length || a.name.localeCompare(b.name));
         if (!inSection.length) return null;
         const records = inSection.reduce((n, g) => n + g.records.length, 0);
         return (
@@ -263,6 +393,11 @@ function CorporaCards({ data, onPivot, showCredentials }: {
               <span className="flex-1 h-px bg-ink-800" />
             </div>
             {section.note && <p className="font-mono text-[9.5px] text-ink-600">{section.note}</p>}
+            <SectionCountGraph
+              title={section.title}
+              items={inSection.map((group) => ({ label: group.name, returned: group.records.length, reported: group.count ?? group.records.length }))}
+              tone={section.bar}
+            />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
               {inSection.map((g) => {
                 const key = `${section.id}:${g.name}`;
@@ -297,7 +432,7 @@ function CorporaCards({ data, onPivot, showCredentials }: {
                 return card(
                   g.name,
                   tone,
-                  shown.map(recordRows),
+                  shown.map((record, index) => recordRows(record, index, g.name)),
                   g.records.length,
                   discrepancy > 0 || footer ? (
                     <>
@@ -315,23 +450,27 @@ function CorporaCards({ data, onPivot, showCredentials }: {
           </div>
         );
       })}
-      {groups.some((g) => sectionOf(g.name, g.records) === "other") && (
+      {otherGroups.length > 0 && (
         <div className="space-y-2">
           <div className="flex items-center gap-2 pt-1">
             <span className="h-1.5 w-1.5 rounded-full bg-ink-500" />
             <h4 className="font-disp font-semibold text-[12px] text-ink-100">Other sources</h4>
+            <span className="font-mono text-[10px] text-ink-500">{otherGroups.length} sources</span>
             <span className="flex-1 h-px bg-ink-800" />
           </div>
+          <SectionCountGraph
+            title="Other sources"
+            items={otherGroups.map((group) => ({ label: group.name, returned: group.records.length, reported: group.count ?? group.records.length }))}
+            tone="bg-ink-400"
+          />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-            {groups.filter((g) => sectionOf(g.name, g.records) === "other")
-              .sort((a, b) => b.records.length - a.records.length || a.name.localeCompare(b.name))
-              .map((g) => {
+            {otherGroups.map((g) => {
               const key = `other:${g.name}`;
               const open = openCorpora[key] !== false;
               const shown = open ? g.records : g.records.slice(0, ROWS_PER_CARD);
               const hidden = g.records.length - shown.length;
               return card(
-                g.name, "text-ink-300", shown.map(recordRows), g.records.length,
+                g.name, "text-ink-300", shown.map((record, index) => recordRows(record, index, g.name)), g.records.length,
                 (g.count ?? g.records.length) > g.records.length || hidden > 0 || open ? (
                   <>
                     {(g.count ?? g.records.length) > g.records.length && (
@@ -354,7 +493,21 @@ function CorporaCards({ data, onPivot, showCredentials }: {
           </div>
         </div>
       )}
-      {extras.map((e) => {
+      {possibleAccounts.length > 0 && (
+        <section className="md:col-span-2 space-y-3" aria-labelledby="possible-accounts-heading">
+          <div className="flex flex-wrap items-center gap-2 border-b border-ink-800 pb-2">
+            <span className="grid size-7 place-items-center rounded-lg border border-ink-700 bg-ink-900 text-ink-300"><UserRound size={14} /></span>
+            <h4 id="possible-accounts-heading" className="font-disp text-sm font-semibold text-ink-100">Possible Accounts</h4>
+            <span className="rounded-md border border-ink-700 px-2 py-0.5 font-mono text-[9px] text-ink-400">{possibleAccounts.length} candidates</span>
+            <span className="ml-auto text-[10px] text-ink-500">Candidate links only · verify each profile independently</span>
+          </div>
+          <SectionCountGraph title="Possible Accounts" items={accountGraph} tone="bg-signal" />
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {possibleAccounts.map((account, index) => <PossibleAccountCard key={index} record={account} index={index} showCredentials={showCredentials} />)}
+          </div>
+        </section>
+      )}
+      {regularExtras.map((e) => {
         const key = `extra:${e.name}`;
         const open = openCorpora[key] !== false;
         const expandable = Array.isArray(e.value) || (e.value && typeof e.value === "object");
@@ -371,19 +524,19 @@ function CorporaCards({ data, onPivot, showCredentials }: {
         return card(
           e.name,
           "text-ink-300",
-          <div className="space-y-1">
+          <div className="space-y-2">
             {shownList
-              ? shownList.map(recordRows)
+              ? shownList.map((record, index) => recordRows(record, index, e.name))
               : shownEntries
-                ? shownEntries.map(([k, v]) => (
-                    <div key={k} className="flex gap-2 text-[11.5px] leading-snug">
-                      <span className="text-ink-500 font-mono shrink-0 min-w-[7rem]">{k}</span>
-                      <span className="text-ink-200 min-w-0 break-words" title={String(v)}>
-                        {typeof v === "object" ? JSON.stringify(v) : String(v)}
-                      </span>
-                    </div>
-                  ))
-                : <div className="text-[11.5px] text-ink-200 break-words">{String(e.value)}</div>}
+                ? <dl className="grid grid-cols-[minmax(78px,.35fr)_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-lg border border-ink-800 bg-ink-950/70 p-3">
+                    {shownEntries.map(([k, v]) => (
+                      <div key={k} className="contents">
+                        <dt className="break-words font-mono text-[9px] uppercase tracking-wider text-ink-500">{k.replace(/[_-]+/g, " ")}</dt>
+                        <dd className="min-w-0 break-words text-[11px] leading-relaxed text-ink-200">{readableValue(v)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                : <div className="rounded-lg border border-ink-800 bg-ink-950/70 p-3 text-[11px] text-ink-200 break-words">{readableValue(e.value)}</div>}
           </div>,
           Array.isArray(e.value) ? e.value.length : undefined,
           expandable && total > ROWS_PER_CARD ? (
