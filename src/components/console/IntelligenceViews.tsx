@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, Send, Plus, RefreshCw, Search as SearchIcon, Trash2, ExternalLink, Fingerprint, Hash, Eye, Radar } from "lucide-react";
+import { Activity, Bot, Send, Plus, RefreshCw, Search as SearchIcon, Trash2, ExternalLink, Fingerprint, Hash, Eye, Radar } from "lucide-react";
 import type { ModuleResult } from "../../lib/engine";
 import { TYPE_LABEL, detectType, dns, normalize, planModules, runLookup, parseUA, identifyHash, snowflakeRows, inviteCode } from "../../lib/engine";
 import { useStore } from "../../lib/store";
@@ -13,6 +13,18 @@ import LookupTraceGraph from "./LookupTraceGraph";
 
 /* ============================= AGENT ============================= */
 
+function extractAgentTarget(message: string): string {
+  const raw = message.trim();
+  const typedTarget = raw.match(/https?:\/\/[^\s,;]+|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:\d{1,3}\.){3}\d{1,3}|(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}/i)?.[0];
+  if (typedTarget) return typedTarget.replace(/[.,!?;:)\]}]+$/, "");
+  return raw
+    .replace(/^(?:(?:hey\s+)?intel agent[, :]?\s*)?(?:(?:can|could|would) you\s+|i(?:'d| would) like to\s+|i want to\s+)?(?:please\s+)?(?:look\s*up|lookup|search(?:\s+for)?|check|trace|investigate|find|analyze|research)\s+/i, "")
+    .replace(/^(?:this\s+)?(?:username|email|domain|ip(?:\s+address)?|handle)\s*(?:is|:)?\s*/i, "")
+    .replace(/\s+(?:on|from|in)\s+(?:discord|github|reddit|instagram|tiktok|roblox|steam|youtube)\s*$/i, "")
+    .replace(/\s+(?:please|for me|thanks)[.!?]*$/i, "")
+    .trim().replace(/^[,;:]+|[,;:!?]+$/g, "") || raw;
+}
+
 export function AgentView() {
   const { opts, pushEvent, addHistory, bumpSession } = useStore();
   const [q, setQ] = useState("");
@@ -21,31 +33,45 @@ export function AgentView() {
   const [running, setRunning] = useState(false);
   const [meta, setMeta] = useState<{ q: string; type: string; ms: number } | null>(null);
   const [chat, setChat] = useState<Array<{ role: "assistant" | "user"; text: string }>>([
-    { role: "assistant", text: "Share a username, email, domain, IP address, or platform ID. I’ll choose the lookup type, run every enabled public-source check, and organize the results." },
+    { role: "assistant", text: "Hi, I’m Intel Agent. Tell me what to check in plain language, or paste a username, email, domain, IP address, or platform ID. I’ll pull out the identifier, show which enabled sources reply, and call out any gaps." }
   ]);
+  const [agentStage, setAgentStage] = useState("");
+  const chatEndRef = useRef<HTMLDivElement>(null);
   const cancelRef = useRef(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; cancelRef.current = true; }; }, []);
+  useEffect(() => {
+    const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    chatEndRef.current?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "end" });
+  }, [chat, running, results.length]);
 
   const run = useCallback(async (target?: string) => {
     const query = (target ?? q).trim();
     if (!query || running) return;
     setQ(query);
     cancelRef.current = false;
-    const t = detectType(query);
-    const nq = normalize(query, t);
+    const targetQuery = extractAgentTarget(query);
+    const t = detectType(targetQuery);
+    const nq = normalize(targetQuery, t);
+    const planned = planModules(nq, t, opts).map((module) => module.name);
     setChat((messages) => [...messages,
       { role: "user", text: query },
-      { role: "assistant", text: `I identified this as ${TYPE_LABEL[t]}. I’m checking all enabled public sources now; returned evidence will stay grouped by source.` },
+      { role: "assistant", text: `I read that as ${TYPE_LABEL[t]}. I’m checking ${planned.length} enabled source${planned.length === 1 ? "" : "s"} now. I’ll keep each reply tied to its source so we can separate evidence from gaps.` },
     ]);
-    setNames(planModules(nq, t, opts).map((m) => m.name));
+    setNames(planned);
+    setAgentStage(planned.length ? `Preparing ${planned.length} source checks` : "No sources are enabled for this identifier type");
     setResults([]);
     setMeta({ q: nq, type: t, ms: 0 });
     setRunning(true);
     bumpSession();
     pushEvent("cmd", `agent engaged → ${nq}`);
-    const rec = await runLookup(query, "auto", opts,
-      (r) => { if (mounted.current) setResults((rs) => [...rs, r]); },
+    const rec = await runLookup(targetQuery, "auto", opts,
+      (r) => {
+        if (!mounted.current) return;
+        setResults((rs) => [...rs, r]);
+        const reply = r.status === "err" ? "unavailable" : r.status === "warn" ? "partial reply" : "replied";
+        setAgentStage(`${r.source}: ${reply}`);
+      },
       (k, tx) => pushEvent(k, tx),
       () => cancelRef.current || !mounted.current,
     );
@@ -55,51 +81,65 @@ export function AgentView() {
     setMeta({ q: rec.q, type: rec.type, ms: rec.ms });
     if (rec.results.length) addHistory(rec);
     const failed = rec.results.filter((result) => result.status === "err").length;
-    setChat((messages) => [...messages, {
-      role: "assistant",
-      text: stopped
-        ? `Trace stopped after ${rec.results.length} checks. Results already returned are preserved below; unfinished checks are not treated as clean.`
-        : failed
-          ? `Trace complete: ${rec.results.length} checks returned, ${failed} unavailable or incomplete. Review each source card below; a failed check is not a clean result. Matches are leads, not verified identity.`
-          : `Trace complete: ${rec.results.length} source checks returned. I’ve organized every returned result below. Treat matches as leads, not verified identity.`,
-    }]);
+    const partial = rec.results.filter((result) => result.status === "warn").length;
+    setAgentStage(stopped ? "You stopped the lookup" : "Source checks complete");
+    const ending = stopped
+      ? `I stopped after ${rec.results.length} checks. The replies already received are still below; unfinished checks are not a clean result.`
+      : planned.length === 0
+        ? "I couldn’t start a source check because no modules are enabled for this identifier. You can review the module settings and try again."
+        : rec.results.length === 0
+          ? "None of the enabled sources returned a response this time. I can’t call that a clean result; try again or review the source settings."
+          : failed || partial
+          ? `That’s the lookup. ${rec.results.length} source checks replied; ${failed} were unavailable and ${partial} were partial. I’ve left each response below so you can inspect it directly.`
+          : `That’s the lookup. All ${rec.results.length} enabled source checks replied, and I’ve organized them below. A match is a lead to review—not proof of identity.`;
+    setChat((messages) => [...messages, { role: "assistant", text: ending }]);
     pushEvent("cmd", "trace complete");
   }, [q, running, opts, pushEvent, addHistory, bumpSession]);
 
   return (
     <div className="mx-auto max-w-6xl">
-      <ViewHead title="Intel Agent" sub="One prompt. Automatic target detection. Every enabled public-source check." />
-      <section className="rounded-2xl border border-ink-750 bg-ink-900/75 overflow-hidden">
-        <header className="flex items-center gap-3 px-4 py-3 border-b border-ink-800">
-          <div className="grid size-9 place-items-center rounded-xl bg-signal/10 text-signal"><Bot size={18} /></div>
+      <ViewHead title="Intel Agent" sub="Tell me what to check in plain language. I’ll extract the identifier, run enabled sources, and show what came back." />
+      <section className="intelz-agent-shell overflow-hidden rounded-[1.75rem] border border-violet-200/10 bg-gradient-to-br from-[#171222]/95 via-[#100d17]/95 to-[#0b0910]/95 shadow-[0_26px_90px_-55px_#b89bff55] backdrop-blur-xl" aria-label="Conversation with Intel Agent">
+        <header className="flex items-center gap-3 border-b border-white/[.07] px-4 py-3.5 sm:px-5">
+          <div className="intelz-agent-avatar grid size-10 shrink-0 place-items-center rounded-full border border-violet-200/20 bg-violet-300/[.09] text-violet-100"><Bot size={18} /></div>
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold text-ink-100">Intel Agent</h2>
-            <p className="text-xs text-ink-500">Runs all enabled checks for the detected identifier type</p>
+            <p className="mt-0.5 text-[11px] text-ink-500">Conversational lookup · source-backed results</p>
           </div>
-          {running && <span className="inline-flex items-center gap-2 text-xs text-ink-400"><span className="size-1.5 rounded-full bg-signal animate-pulse" />{results.length}/{names.length} checks</span>}
+          <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider", running ? "border-violet-200/25 bg-violet-300/[.08] text-violet-100" : "border-white/[.08] bg-white/[.025] text-ink-500")}>
+            <Activity size={11} className={running ? "animate-pulse" : ""}/>{running ? `${results.length}/${names.length} live` : "Ready"}
+          </span>
         </header>
-        <div className="max-h-64 overflow-y-auto space-y-3 p-4" aria-live="polite">
+        <div className="intelz-agent-transcript max-h-[380px] min-h-[215px] space-y-4 overflow-y-auto px-4 py-5 sm:px-5" aria-live="polite" aria-busy={running}>
           {chat.map((message, index) => (
-            <div key={index} className={cn("flex gap-2.5", message.role === "user" && "justify-end")}>
-              {message.role === "assistant" && <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-ink-750 text-ink-300"><Bot size={14} /></span>}
+            <div key={index} className={cn("intelz-agent-message flex gap-2.5", message.role === "user" && "justify-end")}>
+              {message.role === "assistant" && <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full border border-white/[.08] bg-white/[.035] text-violet-100"><Bot size={14} /></span>}
               <p className={cn(
-                "max-w-[min(88%,720px)] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed",
-                message.role === "assistant" ? "rounded-tl-sm bg-ink-800 text-ink-200" : "rounded-tr-sm bg-signal/15 text-ink-100",
+                "max-w-[min(88%,720px)] rounded-[1.25rem] px-4 py-3 text-[13px] leading-relaxed shadow-[inset_0_1px_#ffffff08]",
+                message.role === "assistant" ? "bg-white/[.045] text-ink-200" : "border border-violet-200/10 bg-violet-300/[.10] text-violet-50",
               )}>{message.text}</p>
             </div>
           ))}
-          {running && <p className="ml-9 text-xs text-ink-500">Checking sources · {results.length} of {names.length} complete</p>}
+          {running && <div className="intelz-agent-message ml-10 flex max-w-[390px] items-start gap-3 rounded-2xl border border-violet-200/10 bg-violet-300/[.04] px-3.5 py-3" role="status">
+            <span className="intelz-typing-dots mt-1 flex items-center gap-1"><i/><i/><i/></span>
+            <div className="min-w-0 flex-1"><div className="text-[11px] font-medium text-violet-100">On it</div><div className="mt-1 truncate text-[10px] text-ink-500">{agentStage || "Checking enabled sources"}</div><div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[.06]"><div className="intelz-agent-progress h-full rounded-full bg-gradient-to-r from-violet-400 to-fuchsia-200 transition-[width] duration-500" style={{ width: `${names.length ? Math.min(100, results.length / names.length * 100) : 0}%` }}/></div></div>
+          </div>}
+          <div ref={chatEndRef}/>
         </div>
-        <form className="flex gap-2 border-t border-ink-800 p-3" onSubmit={(event) => { event.preventDefault(); void run(); }}>
+        <form className="intelz-agent-composer flex gap-2 border-t border-white/[.07] p-3 sm:p-4" onSubmit={(event) => { event.preventDefault(); void run(); }}>
           <input value={q} onChange={(event) => setQ(event.target.value)}
-            placeholder="Username, email, domain, IP address, or platform ID"
-            aria-label="Target to trace" spellCheck={false} autoComplete="off"
-            className={cn(inputCls, "h-11 flex-1 bg-ink-950/70")} />
-          <Btn kind="solid" className="h-11 px-4" disabled={running || !q.trim()}>
-            {running ? <><RefreshCw size={14} className="animate-spin" /> Working</> : <><Send size={14} /> Trace</>}
+            placeholder="Try ‘look up github.com’ or paste an identifier…"
+            aria-label="Identifier to investigate" spellCheck={false} autoComplete="off"
+            className={cn(inputCls, "h-12 flex-1 rounded-full border-white/[.09] bg-black/25 px-5 placeholder:text-ink-600 focus:border-violet-300/40 focus:ring-violet-300/10")} />
+          <Btn kind="solid" className="h-12 rounded-full px-5 shadow-[0_0_24px_#b89bff20]" disabled={running || !q.trim()}>
+            {running ? <><RefreshCw size={14} className="animate-spin" /> Checking</> : <><Send size={14} /> Send</>}
           </Btn>
         </form>
-        <p className="px-4 pb-3 text-xs text-ink-500">No private accounts are accessed. Suggestions and failed checks are kept distinct from returned evidence.</p>
+        {!meta && <div className="flex flex-wrap items-center gap-2 px-5 pb-3" aria-label="Try an example request">
+          <span className="mr-1 font-mono text-[8px] uppercase tracking-wider text-ink-600">Try</span>
+          {["Look up github.com", "Check 8.8.8.8", "Search for torvalds"].map((suggestion) => <button key={suggestion} type="button" onClick={() => setQ(suggestion)} className="intelz-agent-suggestion focusable rounded-full border border-white/[.08] bg-white/[.025] px-3 py-1.5 text-[9px] text-ink-400 transition-colors hover:border-violet-200/25 hover:bg-violet-300/[.07] hover:text-violet-100">{suggestion}</button>)}
+        </div>}
+        <p className="px-5 pb-4 text-[10px] leading-relaxed text-ink-600">Only enabled public-source checks run here. Matches are leads to review, not verified identity.</p>
       </section>
 
       {meta && (
