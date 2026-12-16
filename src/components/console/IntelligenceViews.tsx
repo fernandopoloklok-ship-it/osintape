@@ -1,16 +1,67 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, Play, Plus, RefreshCw, Search as SearchIcon, Trash2, ExternalLink, Fingerprint, Hash, Eye, Radar } from "lucide-react";
+import { Bot, Send, Plus, RefreshCw, Search as SearchIcon, Trash2, ExternalLink, Fingerprint, Hash, Eye, Radar } from "lucide-react";
 import type { ModuleResult } from "../../lib/engine";
 import { TYPE_LABEL, detectType, dns, normalize, planModules, runLookup, parseUA, identifyHash, snowflakeRows, inviteCode } from "../../lib/engine";
 import { useStore } from "../../lib/store";
 import type { WatchItem } from "../../lib/store";
 import { Btn, CopyBtn, Dot, Empty, KV, Panel, PanelTitle, Seg, Tag, inputCls } from "../ui";
-import { ModuleCard, PendingCard, ResultsHeader } from "./Results";
+import { ModuleCard, PendingCard, organizeResults } from "./Results";
 import { ViewHead } from "./Shell";
 import Runner from "./Runner";
 import { cn } from "../../utils/cn";
 
 /* ============================= AGENT ============================= */
+
+function LookupTraceGraph({ target, names, results, running }: {
+  target: string; names: string[]; results: ModuleResult[]; running: boolean;
+}) {
+  const steps = names.map((name, index) => ({
+    name,
+    result: results[index],
+    index,
+    items: results[index]?.list?.length ?? 0,
+  })).sort((a, b) => b.items - a.items || a.name.localeCompare(b.name) || a.index - b.index);
+  const rowHeight = 44;
+  const height = Math.max(150, 70 + steps.length * rowHeight);
+  const rootY = steps.length ? 35 + (steps.length - 1) * rowHeight / 2 : height / 2;
+
+  return (
+    <section className="mb-4 overflow-hidden rounded-2xl border border-ink-800 bg-ink-900/60">
+      <header className="flex items-center gap-3 border-b border-ink-800 px-4 py-3">
+        <div className="grid size-8 place-items-center rounded-xl bg-signal/10 text-signal"><Radar size={15} /></div>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-semibold text-ink-100">Live source graph</h3>
+          <p className="text-xs text-ink-500">Checks with more returned items are listed first</p>
+        </div>
+        <span className="inline-flex items-center gap-2 text-xs text-ink-400">
+          <span className={cn("size-1.5 rounded-full", running ? "animate-pulse bg-signal" : "bg-ink-500")} />
+          {running ? `${results.length}/${names.length} complete` : `${results.length} checks`}
+        </span>
+      </header>
+      <div className="max-h-[380px] overflow-auto p-3">
+        <svg viewBox={`0 0 760 ${height}`} role="img" aria-label={`Live lookup graph for ${target}`} className="w-full min-w-[620px]">
+          {steps.map((step, index) => {
+            const y = 35 + index * rowHeight;
+            const status = step.result?.status ?? (running && step.index === results.length ? "run" : "idle");
+            const color = status === "ok" ? "#34d399" : status === "warn" ? "#fbbf24" : status === "err" ? "#fb7185" : status === "run" ? "#60a5fa" : "#64748b";
+            const title = step.name.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+            return <g key={`${step.name}:${step.index}`}>
+              <path d={`M 135 ${rootY} C 210 ${rootY}, 210 ${y}, 276 ${y}`} fill="none" stroke={color} strokeOpacity=".38" strokeWidth="1.5" />
+              <circle cx="282" cy={y} r="6" fill="#0f172a" stroke={color} strokeWidth="2" />
+              <text x="302" y={y + 4} fill="#e2e8f0" fontSize="12" fontWeight="600">{title.length > 34 ? `${title.slice(0, 32)}…` : title}</text>
+              <text x="560" y={y + 4} fill={color} fontSize="10">{status === "run" ? "searching" : status}</text>
+              <text x="625" y={y + 4} fill="#94a3b8" fontSize="10">{step.result ? `${step.result.rows.length} fields · ${step.items} items` : "waiting"}</text>
+            </g>;
+          })}
+          <circle cx="112" cy={rootY} r="18" fill="#0f172a" stroke="#94a3b8" strokeOpacity=".7" />
+          <text x="112" y={rootY + 4} textAnchor="middle" fill="#e2e8f0" fontSize="11" fontWeight="700">Q</text>
+          <text x="10" y={rootY + 38} fill="#94a3b8" fontSize="10">{target.length > 16 ? `${target.slice(0, 14)}…` : target}</text>
+        </svg>
+      </div>
+      <p className="border-t border-ink-800 px-4 py-2 text-xs text-ink-500">Counts include returned fields and list items; some lists are suggestions, not findings. Nothing here verifies identity.</p>
+    </section>
+  );
+}
 
 export function AgentView() {
   const { opts, pushEvent, addHistory, bumpSession } = useStore();
@@ -19,16 +70,24 @@ export function AgentView() {
   const [names, setNames] = useState<string[]>([]);
   const [running, setRunning] = useState(false);
   const [meta, setMeta] = useState<{ q: string; type: string; ms: number } | null>(null);
+  const [chat, setChat] = useState<Array<{ role: "assistant" | "user"; text: string }>>([
+    { role: "assistant", text: "Share a username, email, domain, IP address, or platform ID. I’ll choose the lookup type, run every enabled public-source check, and organize the results." },
+  ]);
   const cancelRef = useRef(false);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; cancelRef.current = true; }; }, []);
 
-  const run = useCallback(async () => {
-    const query = q.trim();
+  const run = useCallback(async (target?: string) => {
+    const query = (target ?? q).trim();
     if (!query || running) return;
+    setQ(query);
     cancelRef.current = false;
     const t = detectType(query);
     const nq = normalize(query, t);
+    setChat((messages) => [...messages,
+      { role: "user", text: query },
+      { role: "assistant", text: `I identified this as ${TYPE_LABEL[t]}. I’m checking all enabled public sources now; returned evidence will stay grouped by source.` },
+    ]);
     setNames(planModules(nq, t, opts).map((m) => m.name));
     setResults([]);
     setMeta({ q: nq, type: t, ms: 0 });
@@ -41,75 +100,78 @@ export function AgentView() {
       () => cancelRef.current || !mounted.current,
     );
     if (!mounted.current) return;
+    const stopped = cancelRef.current;
     setRunning(false);
     setMeta({ q: rec.q, type: rec.type, ms: rec.ms });
     if (rec.results.length) addHistory(rec);
-    pushEvent("cmd", "agent standing down");
+    const failed = rec.results.filter((result) => result.status === "err").length;
+    setChat((messages) => [...messages, {
+      role: "assistant",
+      text: stopped
+        ? `Trace stopped after ${rec.results.length} checks. Results already returned are preserved below; unfinished checks are not treated as clean.`
+        : failed
+          ? `Trace complete: ${rec.results.length} checks returned, ${failed} unavailable or incomplete. Review each source card below; a failed check is not a clean result. Matches are leads, not verified identity.`
+          : `Trace complete: ${rec.results.length} source checks returned. I’ve organized every returned result below. Treat matches as leads, not verified identity.`,
+    }]);
+    pushEvent("cmd", "trace complete");
   }, [q, running, opts, pushEvent, addHistory, bumpSession]);
 
-  const ok = results.filter((r) => r.status === "ok");
-  const anchors = results.filter((r) => r.tags?.some((t) => t.includes("confirmed") || t.includes("anchor") || t.includes("registry")));
-  const avgConf = ok.length ? Math.round(ok.reduce((a, r) => a + (r.conf ?? 70), 0) / ok.length) : 0;
-
   return (
-    <div>
-      <ViewHead title="Agent" sub="chained pipeline · one target, every module, sequential" />
-      <div className="flex flex-col sm:flex-row gap-2">
-        <input value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && run()}
-          placeholder="Target selector — username, email, IP, domain, ID…" spellCheck={false} className={cn(inputCls, "h-10 flex-1")} />
-        <Btn kind="solid" className="h-10 px-5" onClick={run} disabled={running || !q.trim()}>
-          {running ? <><span className="size-2 bg-ink-950 rounded-[4px]" /> Running</> : <><Play size={13} /> Engage</>}
-        </Btn>
-      </div>
-
-      {!meta && (
-        <Empty icon={<Bot size={26} />} title="Agent idle" sub="pipelines resolve type, queue every module, stream findings" />
-      )}
+    <div className="mx-auto max-w-6xl">
+      <ViewHead title="Chatbot Tracer" sub="One prompt. Automatic target detection. Every enabled public-source check." />
+      <section className="rounded-2xl border border-ink-750 bg-ink-900/75 overflow-hidden">
+        <header className="flex items-center gap-3 px-4 py-3 border-b border-ink-800">
+          <div className="grid size-9 place-items-center rounded-xl bg-signal/10 text-signal"><Bot size={18} /></div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-semibold text-ink-100">Tracer assistant</h2>
+            <p className="text-xs text-ink-500">Runs all enabled checks for the detected identifier type</p>
+          </div>
+          {running && <span className="inline-flex items-center gap-2 text-xs text-ink-400"><span className="size-1.5 rounded-full bg-signal animate-pulse" />{results.length}/{names.length} checks</span>}
+        </header>
+        <div className="max-h-64 overflow-y-auto space-y-3 p-4" aria-live="polite">
+          {chat.map((message, index) => (
+            <div key={index} className={cn("flex gap-2.5", message.role === "user" && "justify-end")}>
+              {message.role === "assistant" && <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-ink-750 text-ink-300"><Bot size={14} /></span>}
+              <p className={cn(
+                "max-w-[min(88%,720px)] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed",
+                message.role === "assistant" ? "rounded-tl-sm bg-ink-800 text-ink-200" : "rounded-tr-sm bg-signal/15 text-ink-100",
+              )}>{message.text}</p>
+            </div>
+          ))}
+          {running && <p className="ml-9 text-xs text-ink-500">Checking sources · {results.length} of {names.length} complete</p>}
+        </div>
+        <form className="flex gap-2 border-t border-ink-800 p-3" onSubmit={(event) => { event.preventDefault(); void run(); }}>
+          <input value={q} onChange={(event) => setQ(event.target.value)}
+            placeholder="Username, email, domain, IP address, or platform ID"
+            aria-label="Target to trace" spellCheck={false} autoComplete="off"
+            className={cn(inputCls, "h-11 flex-1 bg-ink-950/70")} />
+          <Btn kind="solid" className="h-11 px-4" disabled={running || !q.trim()}>
+            {running ? <><RefreshCw size={14} className="animate-spin" /> Working</> : <><Send size={14} /> Trace</>}
+          </Btn>
+        </form>
+        <p className="px-4 pb-3 text-xs text-ink-500">No private accounts are accessed. Suggestions and failed checks are kept distinct from returned evidence.</p>
+      </section>
 
       {meta && (
-        <div className="mt-6 grid grid-cols-1 lg:grid-cols-[220px_1fr] gap-4">
-          {/* pipeline */}
-          <Panel className="h-fit lg:sticky lg:top-4">
-            <PanelTitle>pipeline</PanelTitle>
-            <div className="space-y-0.5">
-              {names.map((n, i) => {
-                const r = results[i];
-                const state = r ? r.status : running && i === results.length ? "run" : "idle";
-                return (
-                  <div key={n} className="flex items-center gap-2.5 py-1.5">
-                    <div className="flex flex-col items-center">
-                      <Dot status={state as any} />
-                    </div>
-                    <span className={cn("font-mono text-[11px]", r ? "text-ink-200" : state === "run" ? "text-ink-100" : "text-ink-500")}>{n}</span>
-                    {r && <span className="ml-auto font-mono text-[9px] text-ink-500 uppercase">{r.status}</span>}
-                  </div>
-                );
-              })}
-            </div>
-            {!running && results.length > 0 && (
-              <div className="mt-3 pt-3 border-t border-ink-750">
-                <div className="font-mono text-[9.5px] uppercase tracking-widest text-ink-500 mb-2">assessment</div>
-                <KV k="modules ok" v={`${ok.length}/${results.length}`} mono />
-                <KV k="mean confidence" v={`${avgConf}%`} mono />
-                <KV k="hard anchors" v={String(anchors.length)} mono />
-                <p className="text-[11px] text-ink-400 leading-relaxed mt-2">
-                  {anchors.length > 0
-                    ? `Registry-grade records found for ${meta.q}. Pivot from confirmed anchors before trusting index hits.`
-                    : ok.length > 0
-                      ? `Soft signals only for ${meta.q}. Treat index hits as leads, not identities.`
-                      : `No usable surface for ${meta.q}. Rotate selectors or widen module groups.`}
-                </p>
-              </div>
-            )}
-          </Panel>
-
-          <div>
-            <ResultsHeader record={{ q: meta.q, type: meta.type as any, ms: meta.ms, results }} running={running}
-              onReset={() => { setMeta(null); setResults([]); setQ(""); }} onRerun={run} />
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-              {results.map((r, i) => <ModuleCard key={r.id} r={r} index={i} />)}
-              {running && names[results.length] && <PendingCard name={names[results.length]} />}
-            </div>
+        <div className="mt-5">
+          <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-ink-800 bg-ink-900/50 px-4 py-3">
+            <span className="text-sm font-medium text-ink-100">{running ? "Live results" : "Trace results"}</span>
+            <span className="text-xs text-ink-500">{TYPE_LABEL[meta.type as keyof typeof TYPE_LABEL]} · {results.length}{names.length ? `/${names.length}` : ""} checks · {meta.ms ? `${(meta.ms / 1000).toFixed(1)}s` : "in progress"}</span>
+            <span className="flex-1" />
+            <Btn kind="ghost" className="h-8 px-3" onClick={() => void run(meta.q)} disabled={running}><RefreshCw size={12} /> Run again</Btn>
+            <Btn kind="line" className="h-8 px-3" onClick={() => {
+              if (running) {
+                cancelRef.current = true;
+                setChat((messages) => [...messages, { role: "assistant", text: "I’ll stop after the current source check. Returned results will stay visible." }]);
+              } else {
+                setMeta(null); setResults([]); setQ("");
+              }
+            }}>{running ? "Stop" : "Clear"}</Btn>
+          </div>
+          <LookupTraceGraph target={meta.q} names={names} results={results} running={running} />
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+            {organizeResults(results).map((result, index) => <ModuleCard key={result.id} r={result} index={index} />)}
+            {running && names[results.length] && <PendingCard name={names[results.length]} />}
           </div>
         </div>
       )}

@@ -23,13 +23,12 @@
  * whole lookup is broken.
  *   400 invalid email, 401 bad key, 429 upstream rate limit, 502 upstream error
  *
- * Configure: HIBP_API_KEY (optional 32-char hex subscription key — preferred,
+ * Configure: HIBP_API_KEY (optional 32-char hex subscription key,
  *            stays server-side), BREACH_ALLOWED_ORIGINS (comma-separated exact
  *            origins; defaults to the same origins as the OAuth endpoint).
  *
- * If HIBP_API_KEY is unset, the request's X-HIBP-Key header is used instead so
- * an operator can supply their own key from Breach settings without the key
- * ever being compiled into the site. Either way the key is never logged.
+ * HIBP_API_KEY is the only accepted credential source. Browser-supplied keys
+ * are ignored and the configured key is never logged.
  */
 
 const MAX_EMAIL = 254;
@@ -53,16 +52,13 @@ export default async function handler(req: any, res: any) {
     res.setHeader("Access-Control-Allow-Origin", origin);
   }
   res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "content-type, x-hibp-key");
+  res.setHeader("Access-Control-Allow-Headers", "content-type");
 
   if (req.method === "OPTIONS") { res.status(204).end(); return; }
   if (req.method !== "GET") { res.status(405).json({ error: "method not allowed" }); return; }
 
-  // Prefer the server-held key. A browser-supplied key is accepted only so a
-  // self-hosted operator can bring their own; it is never logged or stored.
-  const headerKey = req.headers?.["x-hibp-key"];
-  const key = (process.env.HIBP_API_KEY ||
-    (typeof headerKey === "string" ? headerKey.trim() : "")).trim();
+  // HIBP credentials are server-side only. Ignore any client-provided key.
+  const key = (process.env.HIBP_API_KEY || "").trim();
   const keyUsable = /^[a-f0-9]{32}$/i.test(key);
 
   const email = typeof req.query?.email === "string" ? req.query.email.trim().toLowerCase() : "";
@@ -93,7 +89,7 @@ export default async function handler(req: any, res: any) {
         label: "Have I Been Pwned",
         status: "unavailable",
         reason: "no subscription key on this server",
-        how: "Add HIBP_API_KEY to the deployment (or paste a 32-character key in Breach settings) to unlock dates, data classes and paste records.",
+        how: "Detailed HIBP metadata is not configured on this server.",
       };
     }
     if (!keyUsable) {
@@ -102,7 +98,7 @@ export default async function handler(req: any, res: any) {
         label: "Have I Been Pwned",
         status: "unavailable",
         reason: "the configured key is not 32 hex characters",
-        how: "Re-paste the subscription key; HIBP keys are 32 hex characters.",
+        how: "The server-side HIBP_API_KEY is invalid; a 32-character hex key is required.",
       };
     }
     const headers = {

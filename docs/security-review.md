@@ -1,4 +1,4 @@
-# Focused security review — 2026-12-06
+# Focused security review — 2026-12-11 (follow-up to 2026-12-06)
 
 ## Patched
 - Removed production localStorage/event console gate bypass. Access now requires a restored provider session and user. This is UI gating, not server authorization: never put private data or credentials into a static build.
@@ -8,27 +8,28 @@
 
 ## Breach module (2026-12-11)
 - Email lookups can run HIBP (breach + paste metadata) and XposedOrNot (keyless breach names) as separate modules; one toggle (`EngineOpts.breach`) removes them entirely.
-- HIBP requests are proxied through `api/breach.ts`. The endpoint validates the requesting origin, accepts only GET with a valid email, times out upstream at 10s, returns `501` when no key is configured and never echoes upstream exception text. `HIBP_API_KEY` stays in the deployment environment; a browser-entered key is sent only as an `X-HIBP-Key` header to the proxy the operator configured (https-only, rejected otherwise).
+- HIBP requests use a fixed trusted `/api/breach` API endpoint. Only the server-side `HIBP_API_KEY` is accepted; browser-supplied keys are ignored. The endpoint validates the requesting origin and email, returns degraded keyless-source results if HIBP is not configured, and never echoes upstream exception text.
 - The password check hashes locally with SHA3 Keccak-512 and sends only the 10-character prefix to `passwords.xposedornot.com` directly — no CORS relay sees even the truncated hash, and no plaintext password appears in any request.
-- Stolen-credential retrieval (cookies, tokens, autofill, stealer logs) and "where does this password appear" search are excluded by design and asserted absent in `scripts/security-regression.mjs` (code-only scan, so explanatory comments do not mask a regression).
-- Kryptonite is integrated **only** through a server-side allowlist proxy (`api/kryptonite.ts`), never with a bundled key. The vendor states the `KRYP-` licence key must be "sent in headers only" and never placed in "frontend code, or a public repo", and that one licence covers one person — a static site cannot satisfy that, so `KRYP_API_KEY` lives in the deployment environment and no browser-key path exists.
-- The Kryptonite proxy allowlists `email`, `username`, `name`, `footprint` and `telegram`, rejects every other module with `400` before any upstream call, validates each query shape, maps `401/403/429/5xx` to honest responses without raw upstream text, and strips `password|pass|pwd|hash|cookie|token|session|auth|secret|autofill` keys from records as defence in depth. A record whose credential field was withheld carries `redacted: ["password"]` instead — the value never leaves the server, but the operator can tell a stealer-log hit from an ordinary contact record, which a silent strip made impossible.
-- `scripts/security-regression.mjs` asserts: no upstream call without a server key, malformed keys rejected locally, origin gating, credential modules refused, the key sent only as a header and never in a URL, credential fields stripped from responses, raw upstream errors suppressed, and — via `git grep` plus a `dist/` scan — that the live licence key appears nowhere in the tracked tree or the built bundle.
-- Kryptonite password search (`GET /api/v1/password`), phone "leak rows", domain "leak-origin search" and Roblox "leak enrichment" remain excluded as credential/leaked-data classes under the quality gates.
+- The password-search, phone leak-row, domain leak-origin and Roblox/Minecraft enrichment modules remain excluded. The app does, however, show credential fields included in records returned by its allowed lookups by default, as requested; the operator can explicitly conceal them. Treat responses as sensitive.
+- Kryptonite is integrated through a server-side allowlist proxy (`api/kryptonite.ts`); the vendor key is read from `KRYP_API_KEY`, sent only in the upstream header, and never shipped to the browser. The proxy allows email, username, name, footprint, telegram, Discord/social and IP metadata lookups; it validates query shapes and maps upstream errors without exposing raw exception text.
+- The proxy and client mark per-source row caps with explicit counts, including nested IP leak arrays. Social fan-out is issued once from the browser and reports failed upstream branches rather than presenting a partial response as complete. Automated coverage uses mocked provider responses; it does not prove the vendor is live.
+- `scripts/security-regression.mjs` checks no upstream call without a server key, malformed keys rejected locally, origin gating, refused modules, key-only-in-header handling, default credential visibility plus explicit concealment, nested source truncation disclosure, partial fan-out errors and raw exception suppression. It scans tracked files for key-shaped literals without embedding a real key in the test.
 
 ## Validation
-- `node scripts/security-regression.mjs`: URL-scheme filtering, OAuth rejected/accepted requests, no production bypass hooks, new source selection, candidate handling, rate-limit failure and live-disabled mode. Provider responses are mocked.
-- `npx tsc --noEmit` and `npm run build`.
-- `npm audit` and `npm audit --omit=dev`: zero reported advisories at review time, not a guarantee of security.
+- `npm run security:regression`: mocked HTTP/provider responses only.
+- `npm run typecheck` and `npm run build`.
+- `npm audit --omit=dev --audit-level=moderate`: zero production dependency advisories reported at review time; this is not an application-level security guarantee.
 
 ## Deployment and limits
-GitHub Pages deploys only the static client. Changes to `api/oauth.ts` must also be deployed to the separately hosted Vercel backend before they protect its live exchange endpoint. Configure `OAUTH_ALLOWED_ORIGINS` as a comma-separated list of exact trusted origins (no trailing slash); include preview/local origins explicitly only when needed. GitHub Pages callback is restricted to `/osintape/`.
+GitHub Pages deploys only the static client. Changes to API handlers must also be deployed to the separately hosted Vercel backend before they protect its live endpoint. Configure `OAUTH_ALLOWED_ORIGINS` as a comma-separated list of exact trusted origins; include preview/local origins explicitly only when needed. GitHub Pages callback is restricted to `/osintape/`.
 
-CORS is browser-origin defense, not API authentication or a rate limiter. Configure platform abuse controls/rate limits on OAuth and the resource-intensive media converter. No backend deployment credentials/configuration are present in this checkout.
+CORS is browser-origin defense, not API authentication or a rate limiter. The Kryptonite proxy currently has no durable per-user authentication: a public caller can invoke the shared-key relay, consume the deployment's vendor quota, and request sensitive response rows. Static client code cannot safely supply a server-trusted secret. Use durable backend authentication and platform rate/abuse controls before treating the shared proxy as private. The public media converter also needs platform-level abuse controls.
 
 The existing manifest-registration design stores app secrets/tokens in browser storage. An XSS or compromised third-party script could access them. A durable solution needs a server-managed OAuth app, encrypted server-side sessions and HttpOnly/Secure/SameSite cookies, replacing the browser-managed manifest flow. That architecture migration is not claimed as completed here.
 
-No exploit testing of third-party infrastructure was performed. No live calls to Codeberg/Stack Exchange were possible in this environment's network allowlist; test those integrations after deployment. New modules use official public endpoints with timeouts and no relay fallback. A name match is not proof of identity.
+A follow-up review found a licence-shaped value hard-coded (assembled from string fragments) in an older regression script. It has been removed from the current source tree and the test now scans generically, but removing it from the current tree does not erase prior public Git history. Treat it as compromised until confirmed otherwise: revoke/rotate it with Kryptonite, update `KRYP_API_KEY` in Vercel, and consider repository history remediation. No replacement key was requested or recorded here. Do not claim this exposure is closed until rotation is verified.
+
+No exploit testing of third-party infrastructure was performed. No live Kryptonite lookup was made in this change; mocked tests cannot establish live service health, live key validity, or query coverage. A name match is not proof of identity.
 
 The legacy `scripts/smoke.mjs` predates the static eye and relies on the removed bypass; it is not valid for authenticated UI tests. Use provider-session mocks in an isolated test harness instead of adding production bypasses again.
 

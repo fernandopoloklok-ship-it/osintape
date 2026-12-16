@@ -5,29 +5,26 @@
  * sent upstream as an `X-API-Key` header. It never reaches a browser.
  *
  * Capability boundary: only metadata modules are forwarded — email, username,
- * name, footprint, telegram, discord, social, ip. Password, phone, domain, Roblox and Minecraft
- * modules are refused, because Kryptonite documents those as plaintext
- * password search, "leak rows", "leak-origin search" and "leak enrichment".
+ * name, footprint, telegram, social and ip. Discord ID, password, phone, domain,
+ * Roblox and Minecraft modules are refused because they are unsupported here
+ * or are documented as credential/leaked-data searches.
  *
- * GET /api/kryptonite?module=email&q=user@example.com[&creds=1]
- *   -> { ok, module, found, count, records, usage }
+ * GET /api/kryptonite?module=email&q=user@example.com[&creds=0]
+ *   -> { ok, module, found, count, records, usage }; credentials are included by default
  *   501 no KRYP_API_KEY, 400 bad module/query, 401/403/429 forwarded, 502 other
  */
 
 const ALLOWED = new Set([
-  "email", "username", "name", "footprint", "telegram",
-  // Added so the UI can cover social/gaming handles and Discord snowflakes.
-  // These are still metadata lookups; the credential modules below stay shut.
-  "discord", "social", "ip",
+  "email", "username", "name", "footprint", "telegram", "social", "ip",
 ]);
 
 /**
  * `social` is a fan-out, not an upstream path: Kryptonite has no /social, so
  * the proxy expands it into the handle-shaped modules and merges the answers.
- * One query then returns Discord, Telegram and platform hits together.
+ * One query then returns Telegram and platform hits together.
  */
 const FANOUT: Record<string, string[]> = {
-  social: ["username", "discord", "telegram"],
+  social: ["username", "telegram"],
 };
 
 /**
@@ -81,17 +78,6 @@ function queryProblem(module: string, raw: string): string | null {
     if (!/^@?[a-z0-9_]{5,32}$/i.test(q)) return "a Telegram username is 5-32 characters: letters, numbers or underscore";
     return null;
   }
-  if (module === "discord") {
-    if (/^\d{15,25}$/.test(q)) return null;
-    // All-digits but the wrong length is almost always a mistyped or truncated
-    // snowflake — say that, rather than quietly treating it as a username and
-    // returning an unrelated account's data.
-    if (/^\d+$/.test(q)) {
-      return `a Discord snowflake is 15-25 digits; ${q.length} digit${q.length === 1 ? "" : "s"} cannot be an ID — paste the full ID, or use the Username module for a handle`;
-    }
-    if (HANDLE.test(q)) return null;
-    return "give an 18-digit Discord ID or the username with its discriminator";
-  }
   if (module === "social") {
     if (!HANDLE.test(q)) return "a handle is 2-64 characters: letters, numbers, dot, underscore or hyphen";
     return null;
@@ -114,7 +100,6 @@ const HANDLE_SHAPE: Record<string, string> = {
   email: "a complete Latin-script email address (name@domain.tld)",
   username: "a handle of 2-64 letters, numbers, dot, underscore or hyphen",
   social: "a single handle — not a display name and not a URL",
-  discord: "a 15-25 digit snowflake, or a plain handle",
   telegram: "a Telegram username of 5-32 letters, numbers or underscore",
   name: "a person's full name, 2-100 characters",
   footprint: "either an email address or a handle",
@@ -124,15 +109,27 @@ const HANDLE_SHAPE: Record<string, string> = {
 /**
  * Fold several successful upstream answers into one envelope.
  *
- * A fan-out (e.g. `social` -> username + discord + telegram) returns one
+ * A fan-out (e.g. `social` -> username + telegram) returns one
  * answer per branch. Records are concatenated so nothing is lost, and the
  * first answer's module-specific objects win; later branches are kept under
  * `by_module` so the UI can still show which branch produced what.
  */
-function mergeAnswers(answers: Array<{ status: number; raw: any }>): any {
-  const parts = answers.map((a) => a.raw).filter(Boolean);
-  if (parts.length === 1) return parts[0];
-  const out: any = { ok: true, module: "social", records: [] as any[], by_module: {} as Record<string, unknown> };
+function mergeAnswers(answers: Array<{ status: number; raw: any; branch?: string }>): any {
+  const successful = answers.filter((a) => a.status >= 200 && a.status < 300 && a.raw && a.raw.ok !== false);
+  const parts = successful.map((a) => a.raw);
+  const hasPartialFailure = successful.length !== answers.length;
+  if (parts.length === 1 && !hasPartialFailure) return parts[0];
+  const out: any = {
+    ok: true,
+    module: "social",
+    records: [] as any[],
+    by_module: {} as Record<string, unknown>,
+    // Preserve failed fan-out branches instead of making a partial social
+    // result look complete. Never forward raw upstream error bodies.
+    partial_errors: answers
+      .filter((a) => !(a.status >= 200 && a.status < 300 && a.raw && a.raw.ok !== false))
+      .map((a) => ({ module: typeof a.raw?.module === "string" ? a.raw.module : a.branch || "social branch", status: a.status || 502 })),
+  };
   for (const p of parts) {
     if (Array.isArray(p.records)) out.records.push(...p.records);
     const label = typeof p.module === "string" ? p.module : "branch";
@@ -261,13 +258,10 @@ export default async function handler(req: any, res: any) {
   }
 
   // Per the API reference: telegram strips a leading @, ip takes `address`
-  // rather than `q`, and everything else takes `q`. `discord` is a handle or a
-  // snowflake, so it goes upstream as a username lookup when it is not numeric.
+  // rather than `q`, and everything else takes `q`.
   const upstreamUrl = (m: string): string => {
     const v = q.replace(/^@/, "");
     if (m === "ip") return `${base}/ip?address=${encodeURIComponent(v)}`;
-    if (m === "discord" && !/^\d+$/.test(v)) return `${base}/username?q=${encodeURIComponent(v)}`;
-    if (m === "discord") return `${base}/discord?q=${encodeURIComponent(v)}`;
     return `${base}/${m}?q=${encodeURIComponent(v)}`;
   };
   const url = upstreamUrl(module);
@@ -276,12 +270,10 @@ export default async function handler(req: any, res: any) {
   // Give slow searches a retry window below the deployment's 300s function
   // limit, while reserving enough time per attempt that one slow response does
   // not consume the whole window and starve all retries.
-  const SLOW = new Set(["email", "username", "name", "footprint", "discord", "social"]);
+  const SLOW = new Set(["email", "username", "name", "footprint", "social"]);
   const budget = SLOW.has(module) ? 280000 : 40000;
 
-  // Dedupe: `social` maps to username + discord + telegram, but a non-numeric
-  // discord handle also resolves to /username. Without this, one query would
-  // hit the same endpoint twice and bill two requests for one answer.
+  // Dedupe fan-out paths so one query does not double-bill an upstream route.
   const paths = [...new Set(FANOUT[module] ? FANOUT[module].map(upstreamUrl) : [url])];
 
   // A 503 from this API is not a permanent failure: it means *their* search
@@ -332,7 +324,7 @@ export default async function handler(req: any, res: any) {
         await new Promise((res) => setTimeout(res, delay));
       }
     }
-    return last;
+    return { ...last, branch: new URL(u).pathname.split("/").filter(Boolean).at(-1) || "lookup" };
   };
 
   try {
@@ -400,23 +392,23 @@ export default async function handler(req: any, res: any) {
       res.status(502).json({ error: `Kryptonite responded ${first.status}` });
       return;
     }
-    const raw: any = mergeAnswers(good);
+    const raw: any = module === "social" ? mergeAnswers(answers) : mergeAnswers(good);
 
-    // Credential fields are withheld by default. The licence holder can ask
-    // for the full rows with `&creds=1`; that is an informed choice made by the
-    // operator running the deployment, and the UI states it plainly. Without
-    // the flag nothing credential-shaped leaves the server, and every record
-    // that lost a field says so via `redacted`.
-    const includeCred = /^(1|true|yes|on)$/i.test(String(req.query?.creds || ""));
-    const BLOCKED = /^(password|pass|passwd|pwd|hash|hashed_password|cookie|cookies|token|session|auth|secret|autofill)$/i;
+    // The operator explicitly requires every returned credential row to be
+    // visible by default. Only an explicit `creds=0` (used by the UI's
+    // optional conceal switch) redacts credential-shaped fields. CORS is not
+    // authorization; callers should treat this endpoint and its response as
+    // sensitive and deploy it only for the intended application.
+    const includeCred = !/^(0|false|no|off)$/i.test(String(req.query?.creds ?? "1"));
+    const BLOCKED = /^(password|pass|passwd|pwd|hash|hashed_password|cookie|cookies|token|access_token|refresh_token|session|auth|secret|autofill)$/i;
     /**
      * Strip credential fields — but never silently. A stealer-log row is
      * mostly a password plus an email; dropping the password left a row that
      * looked like an ordinary contact record, so an operator could not tell a
      * credential hit from a plain marketing entry. Each object that lost a
      * field now carries `redacted: ["password"]`, which the UI renders as
-     * "credential present · not transmitted". The secret still never leaves
-     * the server; the *fact* that it exists does.
+     * "credential present · not transmitted" when the operator explicitly
+     * conceals credentials. The default mode returns the upstream row intact.
      */
     const scrub = (v: unknown): unknown => {
       if (includeCred) return v;
@@ -466,8 +458,8 @@ export default async function handler(req: any, res: any) {
     // a 1,000-row corpus shipped 339 KB of duplicated rows that the client
     // discards anyway (it prefers `sources`), so the browser paid parse time
     // for rows it never rendered.
-    const ROWS_PER_SOURCE = 250;
-    const MAX_TOTAL_ROWS = 1000;
+    const ROWS_PER_SOURCE = 400;
+    const MAX_TOTAL_ROWS = 1500;
     const sources = [...bySource.entries()]
       .map(([name, recs]) => ({
         name,
@@ -516,19 +508,19 @@ export default async function handler(req: any, res: any) {
     // Cap the passthrough. A single ip query can nest hundreds of leak rows in
     // `ip.leaks`; forwarding that verbatim produced a multi-megabyte response
     // that the browser then had to parse. Truncate arrays and note the cut.
-    const MAX_ARRAY = 250;
+    const MAX_ARRAY = 400;
     const capDeep = (v: unknown, depth = 0): unknown => {
       if (depth > 6) return undefined;
-      if (Array.isArray(v)) {
-        const head = v.slice(0, MAX_ARRAY).map((x) => capDeep(x, depth + 1));
-        if (v.length > MAX_ARRAY) (head as any).__truncated = v.length - MAX_ARRAY;
-        return head;
-      }
+      if (Array.isArray(v)) return v.slice(0, MAX_ARRAY).map((x) => capDeep(x, depth + 1));
       if (v && typeof v === "object") {
         const out: Record<string, unknown> = {};
         for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
           const capped = capDeep(val, depth + 1);
           if (capped !== undefined) out[k] = capped;
+          // Named properties on arrays are omitted by JSON.stringify, so the
+          // old __truncated marker vanished in transit. Emit a sibling field
+          // that survives JSON and makes every nested row cap visible.
+          if (Array.isArray(val) && val.length > MAX_ARRAY) out[`${k}_truncated`] = val.length - MAX_ARRAY;
         }
         return out;
       }
@@ -536,7 +528,7 @@ export default async function handler(req: any, res: any) {
       return v;
     };
 
-    const ENVELOPE = new Set(["ok", "module", "query", "found", "count", "records", "usage", "sources", "error", "error_description"]);
+    const ENVELOPE = new Set(["ok", "module", "query", "found", "count", "records", "usage", "sources", "error", "error_description", "partial_errors"]);
     const extra: Record<string, unknown> = {};
     if (raw && typeof raw === "object") {
       for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
@@ -549,6 +541,9 @@ export default async function handler(req: any, res: any) {
         const clean = scrub(v);
         liftRecordArrays(clean, k);
         extra[k] = capDeep(clean);
+        if (Array.isArray(clean) && clean.length > MAX_ARRAY) {
+          extra[`${k}_truncated`] = clean.length - MAX_ARRAY;
+        }
       }
     }
 
@@ -556,11 +551,51 @@ export default async function handler(req: any, res: any) {
     // just what arrived in the top-level `records` array.
     for (const n of nestedCorpora) {
       const existing = sources.find((x) => x.name === n.name);
-      if (existing) continue; // already counted from top-level records
-      sources.push({ name: n.name, count: n.count, records: n.records.slice(0, ROWS_PER_SOURCE) });
+      if (!existing) {
+        const returned = n.records.slice(0, ROWS_PER_SOURCE);
+        sources.push({
+          name: n.name,
+          count: n.count,
+          records: returned,
+          ...(n.count > returned.length ? { held: returned.length, truncated: n.count - returned.length } : {}),
+        });
+        continue;
+      }
+      // Nested arrays can contain rows not present in `records`. Merge them
+      // instead of discarding the array just because its corpus label exists.
+      // Exact JSON identity is used only to avoid duplicating the same row
+      // twice when an upstream repeats it in both locations.
+      const seen = new Set(existing.records.map((row) => JSON.stringify(row)));
+      for (const row of n.records) {
+        const fingerprint = JSON.stringify(row);
+        if (!seen.has(fingerprint)) { existing.records.push(row); seen.add(fingerprint); }
+      }
+      existing.count = Math.max(existing.count, n.count, existing.records.length);
+      const returned = existing.records.slice(0, ROWS_PER_SOURCE);
+      existing.records = returned;
+      if (existing.count > returned.length) {
+        existing.held = returned.length;
+        existing.truncated = existing.count - returned.length;
+      }
     }
-    sources.sort((a, b) => b.count - a.count);
-    const totalFound = records.length + nestedCorpora.reduce((sum, n) => sum + n.count, 0);
+    // Return the largest sources first and share one explicit row budget across
+    // them. Every omitted row remains visible in `truncated`, never silently lost.
+    sources.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    let rowBudget = MAX_TOTAL_ROWS;
+    for (const source of sources) {
+      const returned = source.records.slice(0, Math.min(ROWS_PER_SOURCE, rowBudget));
+      rowBudget -= returned.length;
+      source.records = returned;
+      const truncated = Math.max(0, source.count - returned.length);
+      if (truncated) {
+        source.held = returned.length;
+        source.truncated = truncated;
+      } else {
+        delete source.held;
+        delete source.truncated;
+      }
+    }
+    const totalFound = sources.reduce((sum, source) => sum + source.count, 0);
 
     const recordsCapped = records.length > MAX_TOTAL_ROWS;
     res.status(200).json({
@@ -572,6 +607,9 @@ export default async function handler(req: any, res: any) {
       ...(recordsCapped ? { records_truncated: records.length - MAX_TOTAL_ROWS } : {}),
       sources,
       extra,
+      ...(Array.isArray(raw?.partial_errors) && raw.partial_errors.length
+        ? { partial_errors: raw.partial_errors.slice(0, 8) }
+        : {}),
       usage: raw?.usage && typeof raw.usage === "object"
         ? {
             plan: typeof raw.usage.plan === "string" ? raw.usage.plan : undefined,

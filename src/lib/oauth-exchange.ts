@@ -1,6 +1,6 @@
 interface ExchangeRequest { code: string; redirect_uri: string; client_id: string; client_secret: string }
 
-/** Host shown to the user so a failure names the backend it tried. */
+/** Host shown to the user so a failure names the sign-in service it tried. */
 function hostOf(endpoint: string): string {
   try { return new URL(endpoint).host; } catch { return endpoint; }
 }
@@ -53,7 +53,7 @@ async function attempt(endpoint: string, request: ExchangeRequest): Promise<Outc
 
   if (code === "bad_verification_code") return { ok: false, unreachable: false, message: "GitHub authorization code expired or was already used. Click Connect GitHub to start again." };
   if (code === "incorrect_client_credentials") return { ok: false, unreachable: false, message: "GitHub rejected the app credentials. The OAuth app configuration needs checking." };
-  if (code === "oauth_not_configured") return { ok: false, unreachable: false, message: "No GitHub OAuth app is configured on the backend, and none was supplied by this browser. Click Connect GitHub to register one." };
+  if (code === "oauth_not_configured") return { ok: false, unreachable: false, message: "No GitHub sign-in app is configured for this service, and none was supplied by this browser. Click Connect GitHub to register one." };
   if (code === "redirect_uri_mismatch" || code === "invalid redirect_uri") return { ok: false, unreachable: false, message: "GitHub sign-in callback URL does not match the configured deployment." };
   if (res.status === 403 || code === "origin not allowed") return { ok: false, unreachable: false, message: `GitHub sign-in service rejected this website's origin on ${host}. Add this site's exact origin to OAUTH_ALLOWED_ORIGINS.` };
 
@@ -83,7 +83,7 @@ export async function exchangeGitHubCode(endpoint: string | string[], request: E
   }
 
   throw new Error(
-    `Could not reach any GitHub sign-in backend (tried ${endpoints.length}). ${failures.join("; ")}. ` +
+    `Could not reach any GitHub sign-in service (tried ${endpoints.length}). ${failures.join("; ")}. ` +
     `That points at this browser's network rather than the deployment: ` +
     `a DNS negative cache for a new subdomain, an ISP-level block, or an extension blocking *.vercel.app. ` +
     `Open https://${hostOf(endpoints[0])}/api/diag to see what the server reports, ` +

@@ -3,7 +3,7 @@ import { ArrowUp } from "lucide-react";
 import type { ModuleResult, SelType } from "../../lib/engine";
 import { detectType, extractDiscordId, inviteCode, normalize, planModules, runLookup } from "../../lib/engine";
 import { useStore } from "../../lib/store";
-import { ModuleCard, PendingCard, ResultsHeader } from "./Results";
+import { ModuleCard, PendingCard, ResultsHeader, organizeResults } from "./Results";
 import { cn } from "../../utils/cn";
 
 export default function Runner({ type, placeholder, examples, only, label }: {
@@ -111,8 +111,8 @@ export default function Runner({ type, placeholder, examples, only, label }: {
             onReset={() => { cancelRef.current = true; setMeta(null); setResults([]); setQ(""); }}
             onRerun={() => run(meta.q)}
           />
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {results.map((r, i) => <ModuleCard key={r.id} r={r} index={i} />)}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {organizeResults(results).map((r, i) => <ModuleCard key={r.id} r={r} index={i} />)}
             {running && planNames[results.length] && <PendingCard name={planNames[results.length]} />}
           </div>
         </div>

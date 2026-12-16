@@ -6,11 +6,11 @@
  * `api/kryptonite.ts` deployment, which this module calls.
  *
  * Capability boundary: only metadata modules are reachable — email, username,
- * name, footprint, telegram, discord, ip, social. The proxy refuses password,
- * phone, domain, Roblox and Minecraft modules because Kryptonite documents
+ * name, footprint, telegram, ip and social. The proxy refuses Discord ID,
+ * password, phone, domain, Roblox and Minecraft modules because Kryptonite documents
  * those as plaintext password search, "leak rows", "leak-origin search" and
- * "leak enrichment". Results are additionally scrubbed of credential-shaped
- * fields by the proxy.
+ * "leak enrichment". Returned credential fields are shown by default; the
+ * operator can explicitly conceal them in the UI.
  *
  * Nothing runs automatically: the operator types a target, presses a button,
  * and sees exactly which proxy answered plus remaining daily quota.
@@ -18,20 +18,17 @@
 
 import type { BreachResult, BreachRow } from "./breach";
 
-const PROXY_STORE = "seeing_eye_kryp_proxy_v1";
 export const DEFAULT_KRYPTONITE_PROXY = "https://osintape-api.vercel.app/api/kryptonite";
 
 export type KryptoniteModule =
-  | "email" | "username" | "name" | "footprint" | "telegram" | "discord" | "ip" | "social";
+  | "username" | "name" | "footprint" | "telegram" | "ip" | "social";
 
 export const KRYPTONITE_MODULES: Array<{ id: KryptoniteModule; label: string; placeholder: string }> = [
-  { id: "email", label: "Email", placeholder: "target@domain.tld" },
   { id: "username", label: "Username", placeholder: "handle or @handle" },
-  { id: "social", label: "Social", placeholder: "handle — Discord, Telegram, gaming, X" },
-  { id: "discord", label: "Discord ID", placeholder: "18-digit snowflake, e.g. 841029374610" },
+  { id: "social", label: "Social", placeholder: "handle — public username" },
   { id: "telegram", label: "Telegram", placeholder: "username without @" },
   { id: "name", label: "Name", placeholder: "full name" },
-  { id: "footprint", label: "Footprint", placeholder: "email or username" },
+  { id: "footprint", label: "Footprint", placeholder: "username or public handle" },
   { id: "ip", label: "IP", placeholder: "8.8.8.8" },
 ];
 
@@ -43,28 +40,23 @@ export interface KryptonitePayload {
   count: number;
   records: unknown[];
   /** Per-source breakdown, present when the proxy saw more than one corpus. */
-  sources?: Array<{ name: string; count: number; records: unknown[] }>;
+  sources?: Array<{ name: string; count: number; records: unknown[]; truncated?: number; held?: number }>;
   /** Module-specific objects (profile, ip, geo, platforms, stealer logs…). */
   extra?: Record<string, unknown>;
   usage?: KryptoniteUsage;
+  /** Failed branches from a successful partial social fan-out. */
+  partial_errors?: Array<{ module?: string; status?: number }>;
 }
 
+const LEGACY_PROXY_STORE = "seeing_eye_kryp_proxy_v1";
+try {
+  if (typeof localStorage !== "undefined") localStorage.removeItem(LEGACY_PROXY_STORE);
+} catch { /* storage may be disabled */ }
+
+// The client always uses the trusted service; custom proxy URLs are not stored
+// or accepted from browser state.
 export function loadKryptoniteProxy(): string {
-  try {
-    const raw = localStorage.getItem(PROXY_STORE);
-    if (raw) {
-      const j = JSON.parse(raw);
-      if (j && typeof j.proxyUrl === "string" && /^https:\/\//i.test(j.proxyUrl)) return j.proxyUrl;
-    }
-  } catch { /* private mode */ }
   return DEFAULT_KRYPTONITE_PROXY;
-}
-
-export function saveKryptoniteProxy(proxyUrl: string): void {
-  try {
-    if (/^https:\/\//i.test(proxyUrl)) localStorage.setItem(PROXY_STORE, JSON.stringify({ proxyUrl }));
-    else localStorage.removeItem(PROXY_STORE);
-  } catch { /* quota / private mode */ }
 }
 
 /* ------------------------------ rendering helpers ------------------------------ */
@@ -106,9 +98,15 @@ function groupBySource(records: unknown[]): Array<{ name: string; records: unkno
     .sort((a, b) => b.records.length - a.records.length);
 }
 
-/** Anything that looks like a credential is already stripped server-side; this
- *  is a second pass so a browser-side render can never reintroduce one. */
+/** Credential-shaped fields redacted only when the operator explicitly
+ *  conceals them; this second pass applies that choice consistently. */
 const BLOCKED_FIELD = /^(password|pass|passwd|pwd|hash|hashed_password|cookie|cookies|token|access_token|refresh_token|session|auth|secret|autofill)$/i;
+function hasCredentialField(row: unknown): boolean {
+  if (!row || typeof row !== "object") return false;
+  const value = row as Record<string, unknown>;
+  return (Array.isArray(value.redacted) && value.redacted.length > 0)
+    || Object.keys(value).some((key) => BLOCKED_FIELD.test(key));
+}
 /**
  * Second-pass scrub so a browser render can never reintroduce a credential the
  * server withheld. Credentials are shown by default (the operator asked for
@@ -151,19 +149,19 @@ export interface KryptoniteLookupResult {
   }>;
   /** Module-specific objects worth their own card (profile, geo, platforms). */
   extras?: Array<{ name: string; value: unknown }>;
+  /** Failed branches are kept visible when a fan-out returns partial results. */
+  partialErrors?: Array<{ module?: string; status?: number }>;
   /** Convenience counts shown in the header strip. */
   stats?: { breaches: number; stealer: number; social: number; platforms: number; credentialRows?: number };
 }
 
 /** Which upstream modules a UI selection fans out to. */
 export function modulesFor(module: KryptoniteModule): KryptoniteModule[] {
-  // `social` is not an upstream path — it is a fan-out over the handle-shaped
-  // modules so one query returns Discord, Telegram, gaming and platform hits.
-  if (module === "social") return ["username", "discord", "telegram"];
-  // Keep email and footprint as separate, single upstream lookups. The email
-  // endpoint has returned credential rows for email exposure; fanning it out
-  // to footprint as well caused duplicate graph searches and extra 503s.
-  if (module === "email") return ["email"];
+  // The proxy owns the social fan-out. Calling it once avoids paying for
+  // duplicated username requests (discord handles also map to /username) and
+  // lets it preserve per-branch failures in one honest response.
+  if (module === "social") return ["social"];
+  // Footprint remains a single upstream lookup.
   if (module === "footprint") return ["footprint"];
   return [module];
 }
@@ -183,14 +181,17 @@ export async function kryptoniteLookup(
   q: string,
 ): Promise<KryptoniteLookupResult> {
   let base: URL;
-  try { base = new URL(proxyUrl); } catch { return { result: { source: "Kryptonite", status: "err", rows: [{ k: "status", v: "invalid proxy URL" }] } }; }
+  try { base = new URL(proxyUrl); } catch { return { result: { source: "Tracer", status: "err", rows: [{ k: "status", v: "Search service is not configured correctly." }] } }; }
   if (base.protocol !== "https:") {
-    return { result: { source: "Kryptonite", status: "err", rows: [{ k: "status", v: "proxy must be https" }] } };
+    return { result: { source: "Tracer", status: "err", rows: [{ k: "status", v: "Search service requires a secure connection." }] } };
   }
 
   const targets = modulesFor(module);
   if (!q.trim()) {
-    return { result: { source: "Kryptonite", status: "err", rows: [{ k: "status", v: "enter a target first" }] } };
+    return { result: { source: "Tracer", status: "err", rows: [{ k: "status", v: "enter a target first" }] } };
+  }
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(q.trim())) {
+    return { result: { source: "Search", status: "err", rows: [{ k: "status", v: "Email lookups are not available here. Use the email exposure check instead." }] } };
   }
 
   const settled = await Promise.all(targets.map((m) => fetchOne(base, m, q.trim())));
@@ -210,13 +211,15 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
   const url = new URL(base.toString());
   url.searchParams.set("module", module);
   url.searchParams.set("q", q);
-  if (allowCredentials) url.searchParams.set("creds", "1");
+  // Be explicit when concealing, so the proxy can default to returning every
+  // credential field while preserving the optional local hide switch.
+  url.searchParams.set("creds", allowCredentials ? "1" : "0");
 
   // The proxy retries upstream 503s inside a 280s deadline for slow modules.
   // Keep this browser cap below Vercel's 300s function ceiling but above the
   // proxy budget, so the server can deliver its final success/error response.
-  const slow = module === "email" || module === "username" || module === "name"
-    || module === "footprint" || module === "discord" || module === "social";
+  const slow = module === "username" || module === "name"
+    || module === "footprint" || module === "social";
   const capSeconds = slow ? 290 : 45;
 
   /**
@@ -247,17 +250,15 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
       module,
       body: null,
       failure: {
-        source: "Kryptonite",
+        source: "Tracer",
         status: "err",
         rows: [{
           k: "status",
           v: lastError === "timeout"
-            ? `${module} did not finish within ${capSeconds}s, retried once. This module walks a graph of related records and is genuinely slow — try a narrower selector, or the same module from the Kryptonite site.`
-            : "could not reach the proxy — check your connection or an extension blocking *.vercel.app",
+            ? `This ${module} search took longer than ${capSeconds}s. Try again later or use a narrower identifier.`
+            : "Could not reach the search service. Check your connection and try again.",
         }],
-        note: lastError === "timeout"
-          ? "Quota is not consumed by a timeout on this side; the upstream lookup may still complete."
-          : undefined,
+        note: lastError === "timeout" ? "The source may still be processing this search." : undefined,
       },
     };
   }
@@ -265,23 +266,25 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
   let body: any = null;
   try { body = await res.json(); } catch { /* non-JSON */ }
 
-  const fail = (v: string): OneResult => ({ module, body: null, failure: { source: "Kryptonite", status: "err", rows: [{ k: "status", v }] } });
+  const fail = (v: string): OneResult => ({ module, body: null, failure: { source: "Tracer", status: "err", rows: [{ k: "status", v }] } });
 
-  if (res.status === 501) return fail("proxy is up but KRYP_API_KEY is not set on the server");
+  if (res.status === 501) return fail("This search is temporarily unavailable. Try again later.");
   if (res.status === 504) {
     // The proxy cut the lookup off, not the browser. Say which, so nobody
     // goes looking for a key problem that isn't there.
-    return fail(typeof body?.error_description === "string" ? body.error_description : "the lookup took too long upstream");
+    return fail("This source took too long to respond. Try again later or use a narrower identifier.");
   }
   if (!res.ok) {
-    const msg = typeof body?.error === "string" ? body.error : `proxy HTTP ${res.status}`;
+    const msg = res.status === 429 ? "Search limit reached. Try again later."
+      : res.status === 401 || res.status === 403 ? "This search is not available right now."
+      : `Search source returned an error (HTTP ${res.status}).`;
     return fail(msg);
   }
   return { module, body: body as KryptonitePayload, usage: body?.usage };
 }
 
 /** Pull every non-empty key other than the envelope into named extras. */
-const ENVELOPE_KEYS = new Set(["ok", "module", "query", "found", "count", "records", "usage", "sources", "extra"]);
+const ENVELOPE_KEYS = new Set(["ok", "module", "query", "found", "count", "records", "usage", "sources", "extra", "partial_errors"]);
 function extrasOf(body: KryptonitePayload): Array<{ name: string; value: unknown }> {
   const out: Array<{ name: string; value: unknown }> = [];
   // The proxy nests module-specific objects under `extra`; older/other
@@ -341,6 +344,10 @@ function hoistRecordArrays(value: unknown, name: string, out: Array<{ name: stri
 
 function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLookupResult {
   const bodies = parts.map((p) => p.body).filter(Boolean) as KryptonitePayload[];
+  const partialErrors = bodies.flatMap((body) => Array.isArray(body.partial_errors) ? body.partial_errors : []);
+  const partialNote = partialErrors.length
+    ? ` Partial result: ${partialErrors.length} upstream branch${partialErrors.length === 1 ? "" : "es"} failed${partialErrors.some((e) => e.status) ? ` (HTTP ${[...new Set(partialErrors.map((e) => e.status).filter(Boolean))].join(", ")})` : ""}; this is not a complete social search.`
+    : "";
 
   // Records: prefer the proxy's per-source breakdown when present, else the
   // flat array. Fan-out branches contribute their own records too.
@@ -412,9 +419,14 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
   }
 
   const groups: Array<{ name: string; records: unknown[]; count?: number; truncated?: number }> = groupBySource(allRecords);
+  // Keep source groups even when the shared transport budget left them with
+  // zero returned rows. Their reported count is useful context, but never
+  // substitute it for fabricated record details.
+  for (const [name, count] of reportedCounts) {
+    if (!groups.some((group) => group.name === name)) groups.push({ name, records: [], count, truncated: count });
+  }
   // Prefer the reported size when it exceeds the rows we actually hold, and
-  // record the shortfall so the card can say "242 rows not transmitted"
-  // instead of implying the corpus only ever contained the sample.
+  // record the shortfall so the card can say exactly what was omitted.
   for (const g of groups) {
     const reported = reportedCounts.get(g.name);
     if (reported && reported > g.records.length) {
@@ -441,8 +453,8 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
     // whatever the corpus is called. "Stealer Logs" also has to match by name
     // even when every row in the sample had its credential stripped — that is
     // why this read "stealer 0" on a corpus literally named Stealer Logs.
-    const hasCredential = g.records.some((r) => Array.isArray((r as any)?.redacted) && (r as any).redacted.length);
-    if (hasCredential) credentialRows += g.records.filter((r) => Array.isArray((r as any)?.redacted) && (r as any).redacted.length).length;
+    const hasCredential = g.records.some(hasCredentialField);
+    credentialRows += g.records.filter(hasCredentialField).length;
     if (STEALER_HINTS.test(g.name) || hasCredential) { stealer += size; continue; }
     if (/telegram|discord|twitter|x\.com|instagram|tiktok|steam|roblox|twitch|github/i.test(g.name)) social += size;
   }
@@ -450,10 +462,10 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
 
   const stats = { breaches: totalRecords, stealer, social, platforms, credentialRows };
 
-  if (!allRecords.length && !extras.length) {
+  if (!allRecords.length && !extras.length && !reportedCounts.size) {
     return {
       result: {
-        source: "Kryptonite",
+        source: "Tracer",
         status: "ok",
         rows: [
           { k: "module", v: module, mono: true },
@@ -461,12 +473,13 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
           { k: "records", v: "none returned for this selector" },
         ],
         note: "No record returned is not proof of absence — the index only covers what its sources have published. " +
-          "Try the Footprint module, which maps platforms for an email or a handle.",
+          "Try the Footprint module, which maps platforms for an email or a handle." + partialNote,
         tags: ["no record"],
       },
       usage,
       groups: [],
       extras: [],
+      partialErrors,
       stats,
     };
   }
@@ -478,7 +491,7 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
     { k: "corpora", v: String(groups.length), mono: true },
   ];
   if (stealer) rows.push({ k: "stealer rows", v: String(stealer), mono: true });
-  if (credentialRows) rows.push({ k: "credentials seen", v: `${credentialRows} (values withheld)`, mono: true });
+  if (credentialRows) rows.push({ k: "credential rows", v: `${credentialRows} ${kryptoniteCredentialsEnabled() ? "returned" : "withheld"}`, mono: true });
   if (social) rows.push({ k: "social rows", v: String(social), mono: true });
 
   const lead = groups[0];
@@ -493,19 +506,20 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
 
   return {
     result: {
-      source: "Kryptonite",
+      source: "Tracer",
       status: "warn",
       rows,
       note:
-        "Records returned through the server-side Kryptonite proxy. Credential fields are included when the source returns them and " +
-        (kryptoniteCredentialsEnabled() ? "the credentials option is on. " : "the credentials option is off. ") +
+        "Records returned through public-source searches. Credential fields are included when the source returns them and " +
+        (kryptoniteCredentialsEnabled() ? "credential fields are shown by default when returned by the source. " : "credential fields are concealed in this view. ") +
         "Password/phone/domain search modules are not reachable from this app. Each corpus below is shown separately — a record is a " +
-        "candidate match, not a confirmed identity.",
+        "candidate match, not a confirmed identity." + partialNote,
       tags,
     },
     usage,
     groups,
     extras,
+    partialErrors,
     stats,
   };
 }

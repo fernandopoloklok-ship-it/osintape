@@ -3,8 +3,16 @@ import { ExternalLink, Download, RefreshCw, Plus, X, ShieldAlert, ShieldCheck } 
 import type { LookupRecord, ModuleResult } from "../../lib/engine";
 import { TYPE_LABEL, download } from "../../lib/engine";
 import { useStore } from "../../lib/store";
-import { Btn, CopyBtn, KV, Panel, Tag, seeingEyeLogoUrl } from "../ui";
+import { Btn, CopyBtn, Panel, Tag, seeingEyeLogoUrl } from "../ui";
 import { cn } from "../../utils/cn";
+
+function ResultKV({ k, v, mono }: { k: string; v: string; mono?: boolean }) {
+  return <div className="grid grid-cols-[minmax(84px,0.34fr)_1fr_auto] items-start gap-2 py-1 border-b border-ink-800 last:border-0 group">
+    <span className="font-mono text-[9px] uppercase tracking-wide text-ink-500 break-words">{k}</span>
+    <span className={cn("min-w-0 text-[11px] leading-snug text-ink-200 break-words", mono && "font-mono")}>{v}</span>
+    <CopyBtn text={v} className="opacity-0 group-hover:opacity-100 mt-0.5" />
+  </div>;
+}
 
 /* ---------- breach exposure card ---------- */
 function BreachCard({ r }: { r: ModuleResult }) {
@@ -16,17 +24,10 @@ function BreachCard({ r }: { r: ModuleResult }) {
       <h3 className="font-disp font-semibold text-[13px] text-ink-100 flex-1 min-w-0 truncate">{r.title}</h3>
       <span className={cn("font-mono text-[10px] uppercase", tone)}>{exposed ? "exposed" : r.status === "ok" ? "clean" : "failed"}</span>
     </div>
-    <div className="p-3">
-      {r.rows.map((row, i) => <KV key={i} k={row.k} v={row.v} mono={row.mono} />)}
-      {!!r.list?.length && <div className="mt-2.5 space-y-1">
-        {r.source === "Kryptonite" ? r.list.map((item, i) => (
-          <div key={i} className="border-t border-ink-800 pt-2 first:border-0 first:pt-0">
-            <p className="text-[10px] text-ink-400 font-mono break-words">
-              <span className="text-ink-600 mr-2">{String(i + 1).padStart(2, "0")}</span>{item.a}
-            </p>
-            {item.b && <p className="mt-1 text-[11.5px] leading-relaxed text-ink-200 break-words">{item.b}</p>}
-          </div>
-        )) : r.list.map((item, i) => (
+    <div className="p-2.5">
+      {r.rows.map((row, i) => <ResultKV key={i} k={row.k} v={row.v} mono={row.mono} />)}
+      {!!r.list?.length && <div className="mt-2 space-y-0.5">
+        {r.list.map((item, i) => (
           <p key={i} className="text-[11.5px] text-ink-200 break-words">
             <span className="text-ink-500 font-mono mr-2">{String(i + 1).padStart(2, "0")}</span>
             {item.a}{item.b && <span className="text-ink-400"> — {item.b}</span>}
@@ -47,11 +48,11 @@ function BreachCard({ r }: { r: ModuleResult }) {
   </Panel>;
 }
 
-/* ---------- Discord lens: simple category cards with readable field rows ---------- */
+/* ---------- Discord lens: compact, source-labeled evidence ---------- */
 function DiscordLensCards({ r }: { r: ModuleResult }) {
   const groups = new Map<string, Array<{ label: string; value: string }>>();
   for (const item of r.list ?? []) {
-    const section = item.a || "Other";
+    const section = item.a || "Other returned data";
     const separator = item.b?.indexOf(":") ?? -1;
     const label = separator > 0 ? item.b!.slice(0, separator).trim() : "Details";
     const value = separator > 0 ? item.b!.slice(separator + 1).trim() : item.b ?? "";
@@ -59,36 +60,38 @@ function DiscordLensCards({ r }: { r: ModuleResult }) {
     rows.push({ label, value });
     groups.set(section, rows);
   }
-  const sectionOrder = ["Profile", "Identity", "Messages", "Past usernames", "Servers", "Attachments sent", "Connected accounts"];
+  const priority = ["Profile", "Identity", "Connected accounts", "Past usernames", "Servers", "Messages", "Attachments sent"];
   const orderedGroups = [...groups.entries()].sort(([a], [b]) => {
-    const aIndex = sectionOrder.indexOf(a), bIndex = sectionOrder.indexOf(b);
-    return (aIndex < 0 ? sectionOrder.length : aIndex) - (bIndex < 0 ? sectionOrder.length : bIndex);
+    const rank = (name: string) => priority.indexOf(name) < 0 ? priority.length : priority.indexOf(name);
+    return rank(a) - rank(b) || a.localeCompare(b);
   });
-  const count = r.rows.find((row) => row.k === "records")?.v;
-  const status = r.status === "err" ? "failed" : r.status === "warn" ? "results" : "ready";
-  return <>
-    <Panel pad={false} className="md:col-span-2 overflow-hidden anim-card">
-      <div className="flex items-center gap-3 px-4 py-3 border-b border-ink-750">
-        <h3 className="font-disp font-semibold text-sm flex-1">Discord lookup</h3>
-        <span className={cn("text-[10px] font-mono uppercase", r.status === "err" ? "text-danger" : r.status === "warn" ? "text-amberish" : "text-signal")}>{status}</span>
+  const count = r.rows.find((row) => row.k === "records")?.v ?? "0";
+  const tone = r.status === "err" ? "text-danger" : r.status === "warn" ? "text-amberish" : "text-signal";
+  return <Panel pad={false} className="md:col-span-2 overflow-hidden">
+    <header className="flex items-center gap-2 px-3 py-2 border-b border-ink-800">
+      <h3 className="font-disp font-semibold text-[13px] flex-1">Discord evidence</h3>
+      <span className="font-mono text-[10px] text-ink-400">{count} corpus {count === "1" ? "record" : "records"}</span>
+      <span className={cn("font-mono text-[9px] uppercase", tone)}>{r.status === "ok" ? "returned" : r.status === "warn" ? "review" : "failed"}</span>
+    </header>
+    {r.note && <p className="px-3 py-2 text-[10.5px] leading-relaxed text-ink-400 border-b border-ink-800">{r.note}</p>}
+    {orderedGroups.length ? (
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 p-2">
+        {orderedGroups.map(([section, rows]) => <section key={section} className="min-w-0 rounded-lg border border-ink-800 bg-ink-900/50 overflow-hidden">
+          <h4 className="flex items-center justify-between gap-2 px-2.5 py-1.5 border-b border-ink-800 text-[10px] font-semibold text-ink-200">
+            <span className="min-w-0 break-words">{section}</span>
+            <span className="font-mono text-[9px] text-ink-500 shrink-0">{rows.length} {rows.length === 1 ? "field" : "fields"}</span>
+          </h4>
+          <div className="px-2.5 divide-y divide-ink-850">
+            {rows.map((row, index) => <div key={`${row.label}-${index}`} className="grid grid-cols-[minmax(76px,0.36fr)_1fr] gap-2 py-1.5 items-start">
+              <span className="text-[10px] text-ink-500 break-words">{row.label}</span>
+              <span className="text-[11px] leading-snug text-ink-100 break-words">{row.value || "—"}</span>
+            </div>)}
+          </div>
+        </section>)}
       </div>
-      <div className="px-4 py-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-ink-400">
-        <span>{count ?? String(groups.size)} {count === "1" ? "record" : "records"}</span>
-        <span>Source: {r.source}</span>
-      </div>
-      {r.note && <p className="px-4 pb-3 text-xs leading-relaxed text-ink-400">{r.note}</p>}
-    </Panel>
-    {orderedGroups.map(([section, rows]) => <Panel key={section} pad={false} className="anim-card overflow-hidden self-start">
-      <h3 className="px-4 py-3 border-b border-ink-750 font-disp font-semibold text-[13px] text-ink-100">{section}</h3>
-      <div className="px-4 divide-y divide-ink-800">
-        {rows.map((row, index) => <div key={`${row.label}-${index}`} className="grid grid-cols-[minmax(96px,0.38fr)_1fr] gap-3 py-2.5 items-start">
-          <span className="text-xs text-ink-400 break-words">{row.label}</span>
-          <span className="text-xs text-ink-100 break-words">{row.value}</span>
-        </div>)}
-      </div>
-    </Panel>)}
-    {!groups.size && <Panel className="md:col-span-2 text-sm text-ink-400">No Discord profile details were returned.</Panel>}
-  </>;
+    ) : <p className="px-3 py-2 text-[11px] text-ink-400">No source fields were returned. Profile information and search links are separate from corpus matches.</p>}
+    <footer className="px-3 py-1.5 border-t border-ink-800 font-mono text-[9px] text-ink-600">Source: {r.source} · candidate evidence only</footer>
+  </Panel>;
 }
 
 /* ---------- terminal status stamp ---------- */
@@ -107,7 +110,7 @@ function Stamp({ status }: { status: ModuleResult["status"] }) {
   );
 }
 
-/** A visual identity card, separate from compact lookup diagnostics. */
+/** Compact identity card; large empty hero regions buried actual lookup data. */
 function DiscordProfileCard({ r }: { r: ModuleResult }) {
   const portrait = r.images?.find(img => /avatar|portrait/i.test(img.label));
   const banner = r.images?.find(img => /banner/i.test(img.label));
@@ -116,50 +119,53 @@ function DiscordProfileCard({ r }: { r: ModuleResult }) {
   const displayName = field("display name");
   const technical = r.rows.filter(row => /^(public flags|accent color|banner|avatar hash|guild id)$/i.test(row.k));
   const facts = r.rows.filter(row => !["username", "display name"].includes(row.k) && !technical.includes(row));
-  return <Panel pad={false} className="md:col-span-2 overflow-hidden anim-card">
-    <header className="flex items-center gap-3 px-5 py-3 border-b border-ink-750">
-      <h3 className="font-disp font-semibold text-sm flex-1">Discord profile</h3><Stamp status={r.status} />
-    </header>
-    <div className="relative bg-ink-850 border-b border-ink-750">
-      {banner && safeExternalUrl(banner.url) ? <a href={safeExternalUrl(banner.url)} target="_blank" rel="noreferrer" className="focusable block" title="Open full banner"><img src={safeExternalUrl(banner.url)} alt="Discord profile banner" className="w-full h-40 sm:h-52 object-cover" loading="lazy" onError={e => { e.currentTarget.style.display = "none"; }} /></a> : <div className="h-28 sm:h-36 bg-gradient-to-r from-ink-850 via-ink-900 to-ink-850 flex items-start justify-end p-4"><span className="text-xs text-ink-400">Banner not returned by source</span></div>}
-    </div>
-    <div className="px-4 sm:px-6 pb-5">
-      <div className="relative -mt-12 flex flex-col sm:flex-row sm:items-end gap-3 sm:gap-5">
-        <div className="shrink-0 rounded-2xl border-4 border-ink-900 bg-ink-900 overflow-hidden size-28 sm:size-36">
-          {portrait && safeExternalUrl(portrait.url) ? <a href={safeExternalUrl(portrait.url)} target="_blank" rel="noreferrer" className="focusable block size-full" title="Open full profile picture"><img src={safeExternalUrl(portrait.url)} alt="Discord profile picture" className="size-full object-cover" loading="lazy" onError={e => { e.currentTarget.src = seeingEyeLogoUrl; e.currentTarget.onerror = null; }} /></a> : <img src={seeingEyeLogoUrl} alt="Profile picture unavailable" className="size-full" />}
-        </div>
-        <div className="min-w-0 pb-1">
-          <h4 className="font-disp text-xl sm:text-2xl font-semibold text-ink-100 break-words">{displayName || username}</h4>
-          <p className="text-sm text-ink-300 mt-1 break-all">@{username}</p>
-          <p className="text-[11px] text-ink-400 mt-2">Public profile · Source: {r.source}</p>
-        </div>
+  return <Panel pad={false} className="md:col-span-2 overflow-hidden">
+    <header className="flex items-center gap-2 px-3 py-2 border-b border-ink-800">
+      {portrait && safeExternalUrl(portrait.url) && <img src={safeExternalUrl(portrait.url)} alt="" className="size-8 rounded-md object-cover" loading="lazy" onError={e => { e.currentTarget.style.display = "none"; }} />}
+      <div className="min-w-0 flex-1">
+        <h3 className="font-disp font-semibold text-[12px]">{displayName || username}</h3>
+        <p className="text-[10px] text-ink-500 break-all">@{username} · {r.source}</p>
       </div>
-      <dl className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-4 mt-6">
-        {facts.map((row, i) => <div key={i} className="border-t border-ink-750 pt-3 min-w-0"><dt className="text-xs text-ink-400 capitalize">{row.k}</dt><dd className="mt-1 text-sm text-ink-100 break-words">{row.v}</dd></div>)}
-      </dl>
-      {r.note && <p className="text-xs text-ink-400 mt-4">{r.note}</p>}
-      <div className="mt-5 flex flex-wrap gap-2">{r.links?.filter(l => safeExternalUrl(l.url)).map((l, i) => <a key={i} href={safeExternalUrl(l.url)} target="_blank" rel="noreferrer" className="focusable inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-ink-600 text-xs text-ink-200 hover:bg-ink-800">{l.label}<ExternalLink size={12} /></a>)}</div>
-      {!!technical.length && <details className="mt-4 border-t border-ink-750 pt-3"><summary className="focusable text-xs text-ink-400 cursor-pointer">Technical identifiers · {technical.length} fields</summary><div className="mt-2">{technical.map((row, i) => <KV key={i} k={row.k} v={row.v} mono />)}</div></details>}
+      <Stamp status={r.status} />
+    </header>
+    {banner && safeExternalUrl(banner.url) && <a href={safeExternalUrl(banner.url)} target="_blank" rel="noreferrer" className="focusable block" title="Open profile banner"><img src={safeExternalUrl(banner.url)} alt="Discord profile banner" className="w-full h-16 object-cover" loading="lazy" onError={e => { e.currentTarget.style.display = "none"; }} /></a>}
+    <div className="p-2.5">
+      {facts.length ? <dl className="grid grid-cols-2 lg:grid-cols-3 gap-x-3 gap-y-1.5">
+        {facts.map((row, i) => <div key={i} className="min-w-0 border-b border-ink-800 pb-1"><dt className="text-[9px] uppercase tracking-wide text-ink-500">{row.k}</dt><dd className="text-[11px] leading-snug text-ink-100 break-words">{row.v}</dd></div>)}
+      </dl> : <p className="text-[10px] text-ink-500">No additional public profile fields returned.</p>}
+      {r.note && <p className="text-[10px] leading-snug text-ink-500 mt-2">{r.note}</p>}
+      <div className="mt-2 flex flex-wrap gap-1.5">{r.links?.filter(l => safeExternalUrl(l.url)).map((l, i) => <a key={i} href={safeExternalUrl(l.url)} target="_blank" rel="noreferrer" className="focusable inline-flex items-center gap-1 px-2 py-1 rounded-md border border-ink-700 text-[10px] text-ink-300 hover:bg-ink-800">{l.label}<ExternalLink size={10} /></a>)}</div>
+      {!!technical.length && <details className="mt-2 border-t border-ink-800 pt-1.5"><summary className="focusable text-[10px] text-ink-500 cursor-pointer">Technical fields · {technical.length}</summary><div className="mt-1">{technical.map((row, i) => <ResultKV key={i} k={row.k} v={row.v} mono />)}</div></details>}
     </div>
   </Panel>;
 }
 
-/** Keep successful connections focused on the account, not fetch diagnostics. */
+/** Compact account results that distinguish empty from unavailable sources. */
 function ConnectedAccountsCard({ r }: { r: ModuleResult }) {
-  // Older History snapshots predate structured accounts.
   const accounts = r.accounts ?? (r.status === "ok" ? r.rows.filter(row => row.k !== "server").map((row, index, rows) => {
     const occurrence = rows.slice(0, index).filter(previous => previous.k === row.k).length;
     return { platform: row.k, name: row.v.split(" · ")[0].trim(), url: r.links?.filter(link => link.label === row.k)[occurrence]?.url };
   }) : []);
+  const diagnostics = r.list ?? [];
   return <Panel pad={false} className="self-start overflow-hidden">
-    <h3 className="px-4 py-3 border-b border-ink-750 font-disp font-semibold text-[13px]">Connected accounts</h3>
-    <div className="px-4 divide-y divide-ink-800">
-      {accounts.map((account, index) => <div key={index} className="flex items-center gap-3 py-3">
-        <div className="min-w-0 flex-1"><p className="text-[11px] text-ink-400">{account.platform}</p><p className="text-sm text-ink-100 break-words mt-0.5">{account.name}</p></div>
-        {safeExternalUrl(account.url) && <a href={safeExternalUrl(account.url)} target="_blank" rel="noreferrer" className="focusable shrink-0 inline-flex items-center gap-1.5 text-xs text-ink-200 border border-ink-600 rounded-lg px-3 py-2 hover:bg-ink-800">Profile<ExternalLink size={12} /></a>}
+    <header className="flex items-center gap-2 px-3 py-2 border-b border-ink-800">
+      <h3 className="font-disp font-semibold text-[12px] flex-1">Connected accounts</h3>
+      <span className={cn("font-mono text-[9px] uppercase", accounts.length ? "text-signal" : r.status === "err" ? "text-danger" : "text-amberish")}>{accounts.length ? `${accounts.length} found` : r.status === "err" ? "unavailable" : "none confirmed"}</span>
+    </header>
+    <div className="px-3 divide-y divide-ink-800">
+      {accounts.map((account, index) => <div key={index} className="flex items-center gap-2 py-2">
+        <div className="min-w-0 flex-1"><p className="text-[9px] uppercase tracking-wide text-ink-500">{account.platform}</p><p className="text-[11px] text-ink-100 break-words">{account.name}</p></div>
+        {safeExternalUrl(account.url) && <a href={safeExternalUrl(account.url)} target="_blank" rel="noreferrer" className="focusable shrink-0 inline-flex items-center gap-1 text-[10px] text-ink-300 border border-ink-700 rounded px-2 py-1">Open<ExternalLink size={9} /></a>}
       </div>)}
-      {!accounts.length && <p className="py-4 text-xs text-ink-400">{r.status === "err" || r.list?.some(item => item.a === "Dustin profile API" && item.b?.includes("Unavailable")) ? "Linked-account service unavailable. Re-run to retry." : "No public accounts returned by the available sources."}</p>}
+      {!accounts.length && <p className="py-2 text-[10px] leading-snug text-ink-400">
+        {r.status === "err" || diagnostics.some(item => item.b?.includes("Unavailable"))
+          ? "Lookup unavailable/incomplete — this is not evidence of no linked accounts. Retry later."
+          : "No public linked accounts were returned by the sources that responded. Private links are not visible."}
+      </p>}
     </div>
+    {!!diagnostics.length && <div className="px-3 py-1.5 border-t border-ink-800 flex flex-wrap gap-x-3 gap-y-1">
+      {diagnostics.map((item, index) => <span key={index} className="text-[9px] text-ink-500"><b className="font-medium text-ink-400">{item.a}:</b> {item.b}</span>)}
+    </div>}
   </Panel>;
 }
 
@@ -171,16 +177,16 @@ export function ModuleCard({ r }: { r: ModuleResult; index?: number }) {
   if (r.title === "Connected accounts") return <ConnectedAccountsCard r={r} />;
   const portrait = r.images?.find(img => /avatar|headshot|portrait/i.test(img.label));
   const extras = (r.images ?? []).filter(img => img !== portrait);
-  const renderRows = (rows: ModuleResult["rows"]) => rows.map((row, i) => <KV key={i} k={row.k} v={row.v} mono={row.mono} />);
+  const renderRows = (rows: ModuleResult["rows"]) => rows.map((row, i) => <ResultKV key={i} k={row.k} v={row.v} mono={row.mono} />);
   const renderLinks = (links: NonNullable<ModuleResult["links"]>) => links.filter(l => safeExternalUrl(l.url)).map((l, i) => <a key={i} href={safeExternalUrl(l.url)} target="_blank" rel="noreferrer" className="focusable text-[11px] text-ink-300 hover:text-ink-100 inline-flex items-center gap-1">{l.label}<ExternalLink size={10} /></a>);
   return <Panel className="overflow-hidden self-start" pad={false}>
     <div>
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-ink-750">
-        <h3 className="font-disp font-semibold text-[13px] text-ink-100 flex-1 min-w-0">{r.title}</h3>
+      <div className="flex items-center gap-2 px-2.5 py-1.5 border-b border-ink-750">
+        <h3 className="font-disp font-semibold text-[12px] text-ink-100 flex-1 min-w-0">{r.title}</h3>
         {r.title === "Search pivots" ? <span className="text-[10px] text-ink-400">Search links</span> : <Stamp status={r.status} />}
       </div>
-      <div className="p-3">
-        {r.title === "Search pivots" && <p className="mb-2 text-xs text-ink-400">Ready-made web searches—not confirmed matches. Open a link to search for this identifier.</p>}
+      <div className="p-2.5">
+        {r.title === "Search pivots" && <p className="mb-1.5 text-[10px] leading-snug text-ink-400">Suggested web searches—not confirmed matches.</p>}
         <div className="flex gap-3">
           {portrait && safeExternalUrl(portrait.url) && <a href={safeExternalUrl(portrait.url)} target="_blank" rel="noreferrer" className="focusable shrink-0 self-start"><img src={safeExternalUrl(portrait.url)} alt={portrait.label} loading="lazy" className="size-12 rounded-md object-cover" onError={e => { e.currentTarget.style.display = "none"; }} /></a>}
           <div className="min-w-0 flex-1">{renderRows(r.rows)}</div>
@@ -218,6 +224,22 @@ export function PendingCard({ name }: { name: string }) {
       </div>
     </Panel>
   );
+}
+
+/** Keep primary evidence first and manual search suggestions last, independent
+ *  of which network request happened to resolve fastest. */
+export function organizeResults(results: ModuleResult[]): ModuleResult[] {
+  const priority = (r: ModuleResult) => {
+    const title = r.title.toLowerCase();
+    if (r.status === "err") return 5;
+    if (/search pivots|dork|search links|pattern index/.test(title)) return 4;
+    if (/connected accounts/.test(title)) return 3;
+    if (/discord profile|^profile$|breach/.test(title)) return 0;
+    return 1;
+  };
+  return results.map((result, index) => ({ result, index }))
+    .sort((a, b) => priority(a.result) - priority(b.result) || a.index - b.index)
+    .map(({ result }) => result);
 }
 
 /* ---------- subject portrait ---------- */
@@ -262,26 +284,27 @@ export function ResultsHeader({ record, running, onReset, onRerun }: {
   const { toast, addWatch, watchlist } = useStore();
   const watching = watchlist.some((w) => w.target === record.q);
   const okCount = record.results.filter((r) => r.status === "ok").length;
+  const answeredCount = record.results.filter((r) => r.status === "ok" || r.status === "warn").length;
   const banner = bannerOf(record.results);
 
   return (
-    <div className="relative rounded-2xl border border-ink-700 bg-ink-850/90 backdrop-blur-md overflow-hidden mb-4 anim-fade">
+    <div className="relative rounded-xl border border-ink-700 bg-ink-850/90 overflow-hidden mb-3">
       {banner && (
         <div className="absolute inset-0" aria-hidden>
           <img src={safeExternalUrl(banner)} alt="" className="w-full h-full object-cover opacity-20" onError={(e) => { e.currentTarget.style.display = "none"; }} />
           <div className="absolute inset-0 bg-gradient-to-r from-ink-950/95 via-ink-950/80 to-ink-950/55" />
         </div>
       )}
-      <div className="relative flex flex-wrap items-center gap-4 p-4">
-        <SearchPortrait results={record.results} running={running} size={88} />
+      <div className="relative flex flex-wrap items-center gap-3 p-3">
+        <SearchPortrait results={record.results} running={running} size={60} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="font-disp font-semibold text-[22px] tracking-tight text-ink-100 truncate max-w-[380px]">{record.q}</span>
+            <span className="font-disp font-semibold text-[18px] tracking-tight text-ink-100 truncate max-w-[380px]">{record.q}</span>
             <CopyBtn text={record.q} />
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <Tag tone="blue">{TYPE_LABEL[record.type]}</Tag>
-            <Tag tone={okCount > 0 ? "green" : "dim"}>{okCount}/{record.results.length} hits</Tag>
+            <Tag tone={okCount > 0 ? "green" : answeredCount > 0 ? "amber" : "dim"}>{answeredCount}/{record.results.length} sources answered</Tag>
             {running
               ? <Tag tone="dim">RUNNING</Tag>
               : record.ms > 0 && <span className="font-mono text-[10px] text-ink-500">{record.ms}ms</span>}

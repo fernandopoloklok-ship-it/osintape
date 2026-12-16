@@ -21,7 +21,7 @@ export const NAV: NavSection[] = [
     title: "Intelligence",
     items: [
       { id: "search", label: "Search", icon: Search },
-      { id: "agent", label: "Agent", icon: Bot },
+      { id: "agent", label: "Tracer", icon: Bot },
       { id: "machine", label: "Machine", icon: Cpu, children: [{ id: "machine:ua", label: "User-Agent" }, { id: "machine:hash", label: "Hash ID" }] },
       { id: "monitor", label: "Monitor", icon: Eye },
       { id: "deepsearch", label: "Deep Search", icon: Radar },
@@ -156,10 +156,10 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
-  { v: "v2.22", date: "2026-12-11", items: ["Kryptonite results now render per corpus — breaches, stealer logs and social hits arrive as separate cards instead of one summary", "Coverage widened to social, Discord and IP scans; Discord snowflakes hit the breach corpora", "Fixed nested hits reporting as zero — an IP lookup returned 1,600 rows while the envelope claimed none", "Each corpus shows its true size, even when only a sample is shipped to the page"] },
-  { v: "v2.21", date: "2026-12-11", items: ["Kryptonite proxy deployed and verified live: real records and daily quota returned through the server-side endpoint", "Backend moved to osintape-api.vercel.app (Kryptonite, breach and OAuth routes); frontend defaults updated", "Proxy allows header-less server-side callers while still refusing unlisted browser origins"] },
-  { v: "v2.20", date: "2026-12-11", items: ["Kryptonite tab — email, username, name, footprint and telegram lookups through a server-side proxy", "KRYP_API_KEY stays on the server: no browser-key path, no key in the bundle, enforced by regression tests", "Credential modules (password, phone, domain, Roblox) refused by the proxy, credential fields scrubbed from responses"] },
-  { v: "v2.19", date: "2026-12-11", items: ["Breach module — HIBP breach + paste metadata behind your own /api/breach proxy, keyless XposedOrNot fallback, k-anonymous password check", "Email runs the breach modules by default; each one can be switched off", "No credential, cookie or stealer-log retrieval by design"] },
+  { v: "v2.22", date: "2026-12-11", items: ["Trace results are grouped by source and sorted by returned record count", "A live source graph maps each response to its returned rows", "Expanded result limits while keeping every transport cap visible", "Credential values remain visible by default when returned"] },
+  { v: "v2.21", date: "2026-12-11", items: ["Public-source searches now return source counts and usage details", "Search and sign-in services consolidated under the current app domain", "Browser requests are limited to approved origins"] },
+  { v: "v2.20", date: "2026-12-11", items: ["Credential-related search results are grouped with source attribution", "Service credentials are kept out of the browser bundle", "Sensitive fields are filtered before results reach the page"] },
+  { v: "v2.19", date: "2026-12-11", items: ["Breach module — HIBP breach + paste metadata through the same-origin server endpoint, keyless XposedOrNot fallback, k-anonymous password check", "Email runs the breach modules by default; each one can be switched off", "No credential, cookie or stealer-log retrieval by design"] },
   { v: "v2.18", date: "2026-12-06", items: ["Landing and brand refresh", "Landing illustration interaction updated", "Logo background removed — clean mark on transparent"] },
   { v: "v2.17", date: "2026-12-06", items: ["Landing and brand refresh, with a new logo and landing background tuned to the theme colors"] },
   { v: "v2.16", date: "2026-12-06", items: ["Colors rebranded — federal navy, blue and gold across the whole console", "Landing background replaced with an FBI on-scene backdrop; the reaper figure removed from the ink field"] },

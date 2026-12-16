@@ -1,17 +1,15 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { Database, ExternalLink, KeyRound, Lock, Radar, RefreshCw, Search, ShieldAlert, ShieldCheck, Skull } from "lucide-react";
-import type { BreachResult, HIBPConfig } from "../../lib/breach";
-import type { KryptoniteModule, KryptoniteLookupResult, KryptoniteUsage } from "../../lib/kryptonite";
+import { useEffect, useMemo, useState } from "react";
+import { Bot, Database, ExternalLink, KeyRound, Lock, MessageCircle, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, Skull } from "lucide-react";
+import type { BreachResult } from "../../lib/breach";
+import type { KryptoniteModule, KryptoniteLookupResult } from "../../lib/kryptonite";
 import {
-  DEFAULT_KRYPTONITE_PROXY, KRYPTONITE_MODULES, kryptoniteLookup,
-  kryptoniteCredentialsEnabled, loadKryptoniteProxy, saveKryptoniteProxy, setKryptoniteCredentials,
+  kryptoniteLookup, loadKryptoniteProxy, setKryptoniteCredentials,
 } from "../../lib/kryptonite";
 import {
-  clearHIBPConfig, hibpBreachCheck, isValidHibpKey, loadHIBPConfig, passwordCheck,
-  passwordPrefix, saveHIBPConfig, xonEmailCheck,
+  hibpBreachCheck, passwordCheck, passwordPrefix, xonEmailCheck,
 } from "../../lib/breach";
 import { useStore } from "../../lib/store";
-import { Btn, CopyBtn, Empty, KV, Panel, PanelTitle, Tag, inputCls } from "../ui";
+import { Btn, CopyBtn, Empty, KV, Panel, Tag, inputCls } from "../ui";
 import { ViewHead } from "./Shell";
 import { cn } from "../../utils/cn";
 
@@ -55,34 +53,6 @@ function BreachCard({ r }: { r: BreachResult }) {
   );
 }
 
-/** Adapt Kryptonite's full per-corpus rows for the email-exposure results grid. */
-function asKryptoniteExposure(data: KryptoniteLookupResult): BreachResult {
-  const result: BreachResult = { ...data.result };
-  const groups = data.groups ?? [];
-  if (!groups.length) return result;
-
-  result.list = groups.flatMap((group) => group.records.map((record, index) => {
-    if (!record || typeof record !== "object") {
-      return { a: `${group.name} · record ${index + 1}`, b: String(record) };
-    }
-    const row = record as Record<string, unknown>;
-    const fields = Object.entries(row)
-      .filter(([key]) => key !== "source" && key !== "source_name" && key !== "redacted")
-      .map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
-    if (Array.isArray(row.redacted) && row.redacted.length) {
-      fields.push(`credential fields withheld: ${row.redacted.map(String).join(", ")}`);
-    }
-    return { a: `${group.name} · record ${index + 1}`, b: fields.join(" · ") };
-  }));
-
-  const returned = groups.reduce((sum, group) => sum + group.records.length, 0);
-  const reported = groups.reduce((sum, group) => sum + (group.count ?? group.records.length), 0);
-  if (reported > returned) {
-    result.note = `${result.note ? `${result.note} ` : ""}${reported - returned} additional row${reported - returned === 1 ? " was" : "s were"} reported but not returned by the source.`;
-  }
-  return result;
-}
-
 /* --------------------------- Kryptonite corpora --------------------------- */
 
 /**
@@ -99,11 +69,11 @@ function asKryptoniteExposure(data: KryptoniteLookupResult): BreachResult {
  */
 const SECTION_ORDER = [
   { id: "stealer", title: "Stealer logs", dot: "bg-danger",
-    note: "Malware logs — these are the rows that carry a credential. Values are withheld unless the toggle above is on." },
-  { id: "breach", title: "Breach corpora", dot: "bg-amberish",
-    note: "Site breaches and marketing/combo leaks this selector appears in." },
+    note: "These rows can contain credentials. Returned values are visible by default; use the checkbox above to conceal them." },
+  { id: "breach", title: "Breach records", dot: "bg-amberish",
+    note: "Source labels and counts are reported by the public indexes." },
   { id: "social", title: "Social & platform hits", dot: "bg-signal",
-    note: "Telegram, Discord and social-profile records." },
+    note: "Public profile and platform matches." },
 ] as const;
 
 const STEALER_NAME = /stealer|infostealer|redline|raccoon|lumma|vidar|meta\s?stealer/i;
@@ -125,17 +95,34 @@ function sectionOf(name: string, records?: unknown[]): "stealer" | "breach" | "s
  * the credentials" was often this: rows were present but had `redacted`, and
  * nothing on the card said the toggle would change that.
  */
-function updateCredsHint(rows: unknown[], open: boolean): string {
+function updateCredsHint(rows: unknown[], open: boolean, showCredentials: boolean): string {
   const redacted = rows.filter(
     (r) => Array.isArray((r as { redacted?: unknown[] })?.redacted) && (r as { redacted?: unknown[] }).redacted!.length,
   ).length;
-  if (!redacted) return kryptoniteCredentialsEnabled() ? (open ? "" : "credentials included") : "";
-  return kryptoniteCredentialsEnabled()
+  if (!redacted) return showCredentials ? (open ? "" : "credentials included") : "";
+  return showCredentials
     ? `${redacted} row${redacted === 1 ? "" : "s"} carry a credential`
-    : `${redacted} credential${redacted === 1 ? "" : "s"} withheld — enable “include credentials”`;
+    : `${redacted} credential${redacted === 1 ? "" : "s"} withheld — enable “show credentials”`;
 }
 
-function CorporaCards({ data, onPivot }: { data: KryptoniteLookupResult; onPivot?: (email: string) => void }) {
+const SENSITIVE_FIELD = /password|passwd|pwd|token|cookie|secret|session|credential|authorization|refresh/i;
+function credentialSafe(value: unknown, show: boolean): unknown {
+  if (show || value === null || typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map((item) => credentialSafe(item, show));
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, nested]) => [
+    key, SENSITIVE_FIELD.test(key) ? "[hidden]" : credentialSafe(nested, show),
+  ]));
+}
+function sensitiveFieldCount(value: unknown): number {
+  if (Array.isArray(value)) return value.reduce((count, item) => count + sensitiveFieldCount(item), 0);
+  if (!value || typeof value !== "object") return 0;
+  return Object.entries(value as Record<string, unknown>).reduce((count, [key, nested]) =>
+    count + (SENSITIVE_FIELD.test(key) ? 1 : sensitiveFieldCount(nested)), 0);
+}
+
+function CorporaCards({ data, onPivot, showCredentials }: {
+  data: KryptoniteLookupResult; onPivot?: (email: string) => void; showCredentials: boolean;
+}) {
   const groups = data.groups ?? [];
   const extras = data.extras ?? [];
   const stats = data.stats;
@@ -182,14 +169,13 @@ function CorporaCards({ data, onPivot }: { data: KryptoniteLookupResult; onPivot
     const obj = rec as Record<string, unknown>;
     // Every field the API returned, not a truncated sample: "not complete" meant
     // the card showed the first few keys and dropped the rest on the floor.
-    const entries = Object.entries(obj)
+    const safeRow = credentialSafe(obj, showCredentials) as Record<string, unknown>;
+    const entries = Object.entries(safeRow)
       .filter(([k]) => k !== "source" && k !== "source_name" && k !== "redacted")
       .filter(([, v]) => v !== null && v !== undefined && v !== "");
-    // The proxy withholds credential fields but records that they were there.
-    // A row that carried a password is a credential hit, and must not read
-    // like an ordinary contact record — so say so, without the value.
     const redacted = Array.isArray(obj.redacted) ? (obj.redacted as unknown[]).map(String) : [];
-    const full = JSON.stringify(obj);
+    const hiddenFields = sensitiveFieldCount(obj);
+    const full = JSON.stringify(safeRow);
     // A stealer row almost always carries an email. Being able to jump that
     // address straight into the breach checker is the difference between
     // "here is a credential" and "here is what else that account touched".
@@ -215,17 +201,19 @@ function CorporaCards({ data, onPivot }: { data: KryptoniteLookupResult; onPivot
             >copy full row</button>
           </div>
         </div>
-        {redacted.length > 0 && (
-          <div className="mb-1 inline-flex items-center gap-1.5 rounded border border-danger/30 bg-danger/10 px-1.5 py-0.5 font-mono text-[9.5px] text-danger">
-            <Lock size={9} />
-            credential present · {redacted.join(", ")} not transmitted
+        {(redacted.length > 0 || (!showCredentials && hiddenFields > 0)) && (
+          <div className="mb-1 inline-flex items-center gap-1.5 rounded-lg border border-danger/30 bg-danger/10 px-2 py-1 text-xs text-danger">
+            <Lock size={11} />
+            {redacted.length > 0
+              ? `Credential fields withheld by source · ${redacted.join(", ")}`
+              : `${hiddenFields} credential field${hiddenFields === 1 ? "" : "s"} hidden`}
           </div>
         )}
         {entries.map(([k, v]) => (
           <div key={k} className="flex gap-2 text-[11.5px] leading-snug">
             <span className="text-ink-500 font-mono shrink-0 min-w-[7rem]">{k}</span>
             <span className="text-ink-200 min-w-0 break-words">
-              {typeof v === "object" ? JSON.stringify(v) : String(v)}
+              {SENSITIVE_FIELD.test(k) && !showCredentials ? "[hidden]" : typeof v === "object" ? JSON.stringify(v) : String(v)}
             </span>
           </div>
         ))}
@@ -237,17 +225,20 @@ function CorporaCards({ data, onPivot }: { data: KryptoniteLookupResult; onPivot
     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
       {!!stats && (
         <Panel className="md:col-span-2">
-          <div className="flex flex-wrap gap-x-6 gap-y-2 font-mono text-[11px]">
-            <span className="text-ink-400">records <span className="text-ink-100">{stats.breaches}</span></span>
-            <span className="text-ink-400">stealer <span className={stats.stealer ? "text-amberish" : "text-ink-100"}>{stats.stealer}</span></span>
-            {!!stats.credentialRows && (
-              <span className="text-ink-400">credentials seen <span className="text-danger">{stats.credentialRows}</span> <span className="text-ink-600">withheld</span></span>
-            )}
-            <span className="text-ink-400">social <span className={stats.social ? "text-signal" : "text-ink-100"}>{stats.social}</span></span>
-            <span className="text-ink-400">object groups <span className="text-ink-100">{stats.platforms}</span></span>
-            <span className="text-ink-400">corpora <span className="text-ink-100">{groups.length}</span></span>
+          <div className="flex flex-wrap gap-2.5">
+            <span className="rounded-lg bg-ink-800 px-3 py-2 text-xs text-ink-300">Reported rows <b className="ml-1.5 text-ink-100">{stats.breaches.toLocaleString()}</b></span>
+            <span className="rounded-lg bg-ink-800 px-3 py-2 text-xs text-ink-300">Sources <b className="ml-1.5 text-ink-100">{groups.length}</b></span>
+            {!!stats.stealer && <span className="rounded-lg bg-danger/10 px-3 py-2 text-xs text-danger">Credential-source rows <b className="ml-1">{stats.stealer.toLocaleString()}</b></span>}
+            {!!stats.credentialRows && <span className="rounded-lg bg-danger/10 px-3 py-2 text-xs text-danger">Rows with credentials <b className="ml-1">{stats.credentialRows.toLocaleString()}</b> · {showCredentials ? "shown" : "hidden"}</span>}
+            {!!stats.social && <span className="rounded-lg bg-signal/10 px-3 py-2 text-xs text-signal">Social rows <b className="ml-1">{stats.social.toLocaleString()}</b></span>}
+            {!!stats.platforms && <span className="rounded-lg bg-ink-800 px-3 py-2 text-xs text-ink-300">Profile sections <b className="ml-1.5 text-ink-100">{stats.platforms}</b></span>}
           </div>
         </Panel>
+      )}
+      {!!data.partialErrors?.length && (
+        <div className="md:col-span-2 border border-amberish/40 bg-amberish/5 px-3 py-2 font-mono text-[10.5px] text-amberish">
+          Partial social lookup — {data.partialErrors.map((e) => `${e.module ?? "branch"} HTTP ${e.status ?? "error"}`).join(", ")} failed. Results below are incomplete; retry later.
+        </div>
       )}
       {/*
         Sections, not one flat grid. A single email lookup can return a dozen
@@ -256,16 +247,17 @@ function CorporaCards({ data, onPivot }: { data: KryptoniteLookupResult; onPivot
         Each kind gets a heading, and the corpora under it are ordered by size.
       */}
       {SECTION_ORDER.map((section) => {
-        const inSection = groups.filter((g) => sectionOf(g.name, g.records) === section.id);
+        const inSection = groups.filter((g) => sectionOf(g.name, g.records) === section.id)
+          .sort((a, b) => b.records.length - a.records.length || (b.count ?? 0) - (a.count ?? 0) || a.name.localeCompare(b.name));
         if (!inSection.length) return null;
-        const records = inSection.reduce((n, g) => n + (g.count ?? g.records.length), 0);
+        const records = inSection.reduce((n, g) => n + g.records.length, 0);
         return (
           <div key={section.id} className="space-y-2">
             <div className="flex items-center gap-2 pt-1">
               <span className={cn("h-1.5 w-1.5 rounded-full", section.dot)} />
               <h4 className="font-disp font-semibold text-[12px] text-ink-100">{section.title}</h4>
               <span className="font-mono text-[10px] text-ink-500">
-                {inSection.length} {inSection.length === 1 ? "corpus" : "corpora"} · {records} {records === 1 ? "row" : "rows"}
+                {inSection.length} {inSection.length === 1 ? "source" : "sources"} · {records.toLocaleString()} returned
               </span>
               <span className="flex-1 h-px bg-ink-800" />
             </div>
@@ -291,59 +283,26 @@ function CorporaCards({ data, onPivot }: { data: KryptoniteLookupResult; onPivot
                       </button>
                     ) : null}
                     <span className="font-mono text-[9.5px] text-ink-600 ml-auto">
-                      {updateCredsHint(shown, open)}
+                      {updateCredsHint(shown, open, showCredentials)}
                     </span>
                     {!!g.truncated && (
                       <span className="font-mono text-[9.5px] text-amberish">
-                        {`${g.truncated} row${g.truncated === 1 ? "" : "s"} reported but not returned by the API`}
+                        {`${g.truncated} row${g.truncated === 1 ? "" : "s"} reported but not returned by the source`}
                       </span>
                     )}
                   </div>
                 ) : undefined;
 
-                // Stealer findings are credentials, not just rows in a corpus.
-                // Give each returned row its own card so multiple passwords and
-                // their matching emails/origins cannot look like one merged hit.
-                if (section.id === "stealer" && shown.length > 1) {
-                  return (
-                    <div key={key} className="md:col-span-2 space-y-2">
-                      <div className="flex items-center gap-2 px-1">
-                        <span className="font-mono text-[10px] text-ink-400">{g.name}</span>
-                        <span className="font-mono text-[9px] text-ink-600">{g.records.length} returned · {g.count ?? g.records.length} reported</span>
-                        <span className="flex-1 h-px bg-ink-800" />
-                      </div>
-                      {discrepancy > 0 && (
-                        <p className="font-mono text-[10px] text-amberish">
-                          {discrepancy} additional row{discrepancy === 1 ? " was" : "s were"} reported but not returned by the API; no credential details are available for those rows.
-                        </p>
-                      )}
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                        {shown.map((record, index) => (
-                          <Fragment key={`${key}:${index}`}>
-                            {card(
-                              `${g.name} · Credential ${index + 1}`,
-                              tone,
-                              recordRows(record, index),
-                              1,
-                            )}
-                          </Fragment>
-                        ))}
-                      </div>
-                      {footer && <div className="px-1">{footer}</div>}
-                    </div>
-                  );
-                }
-
                 return card(
                   g.name,
                   tone,
                   shown.map(recordRows),
-                  g.count ?? g.records.length,
+                  g.records.length,
                   discrepancy > 0 || footer ? (
                     <>
                       {discrepancy > 0 && (
                         <p className="mb-2 font-mono text-[9.5px] text-amberish">
-                          {discrepancy} additional row{discrepancy === 1 ? " was" : "s were"} reported but not returned by the API; no credential details are available for those rows.
+                          {discrepancy} additional row{discrepancy === 1 ? " was" : "s were"} reported but not returned by the source; no credential details are available for those rows.
                         </p>
                       )}
                       {footer}
@@ -359,24 +318,35 @@ function CorporaCards({ data, onPivot }: { data: KryptoniteLookupResult; onPivot
         <div className="space-y-2">
           <div className="flex items-center gap-2 pt-1">
             <span className="h-1.5 w-1.5 rounded-full bg-ink-500" />
-            <h4 className="font-disp font-semibold text-[12px] text-ink-100">Other corpora</h4>
+            <h4 className="font-disp font-semibold text-[12px] text-ink-100">Other sources</h4>
             <span className="flex-1 h-px bg-ink-800" />
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-            {groups.filter((g) => sectionOf(g.name, g.records) === "other").map((g) => {
+            {groups.filter((g) => sectionOf(g.name, g.records) === "other")
+              .sort((a, b) => b.records.length - a.records.length || a.name.localeCompare(b.name))
+              .map((g) => {
               const key = `other:${g.name}`;
               const open = openCorpora[key] !== false;
               const shown = open ? g.records : g.records.slice(0, ROWS_PER_CARD);
               const hidden = g.records.length - shown.length;
               return card(
-                g.name, "text-ink-300", shown.map(recordRows), g.count ?? g.records.length,
-                hidden > 0 || open ? (
-                  <button
-                    onClick={() => setOpenCorpora((o) => ({ ...o, [key]: !open }))}
-                    className="focusable font-mono text-[10px] text-ink-400 hover:text-ink-100 cursor-pointer"
-                  >
-                    {open ? "show fewer rows" : `show all ${g.records.length} rows (+${hidden} more)`}
-                  </button>
+                g.name, "text-ink-300", shown.map(recordRows), g.records.length,
+                (g.count ?? g.records.length) > g.records.length || hidden > 0 || open ? (
+                  <>
+                    {(g.count ?? g.records.length) > g.records.length && (
+                      <p className="mb-2 text-xs text-amberish">
+                        {((g.count ?? g.records.length) - g.records.length).toLocaleString()} additional rows were reported but not returned by the source.
+                      </p>
+                    )}
+                    {(hidden > 0 || open) && (
+                      <button
+                        onClick={() => setOpenCorpora((o) => ({ ...o, [key]: !open }))}
+                        className="focusable text-xs text-ink-400 hover:text-ink-100 cursor-pointer"
+                      >
+                        {open ? "Show fewer rows" : `Show all ${g.records.length} returned rows (+${hidden} more)`}
+                      </button>
+                    )}
+                  </>
                 ) : undefined,
               );
             })}
@@ -392,7 +362,10 @@ function CorporaCards({ data, onPivot }: { data: KryptoniteLookupResult; onPivot
           ? Object.entries(e.value as Record<string, unknown>)
           : null;
         const shownList = list ? (open ? list : list.slice(0, ROWS_PER_CARD)) : null;
-        const shownEntries = entries ? (open ? entries : entries.slice(0, ROWS_PER_CARD)) : null;
+        const safeEntries = entries?.map(([key, value]) => [
+          key, !showCredentials && SENSITIVE_FIELD.test(key) ? "[hidden]" : credentialSafe(value, showCredentials),
+        ] as [string, unknown]);
+        const shownEntries = safeEntries ? (open ? safeEntries : safeEntries.slice(0, ROWS_PER_CARD)) : null;
         const total = list ? list.length : entries ? entries.length : 0;
         return card(
           e.name,
@@ -426,98 +399,116 @@ function CorporaCards({ data, onPivot }: { data: KryptoniteLookupResult; onPivot
   );
 }
 
-/* ------------------------------ HIBP settings ------------------------------ */
+/* ------------------------------ tracer graph ------------------------------ */
 
-function SettingsPanel({ cfg, onSave }: { cfg: HIBPConfig; onSave: (c: HIBPConfig) => void }) {
-  const [proxy, setProxy] = useState(cfg.proxyUrl);
-  const [key, setKey] = useState(cfg.key);
-  const [show, setShow] = useState(false);
-  const { toast } = useStore();
-
-  useEffect(() => { setProxy(cfg.proxyUrl); setKey(cfg.key); }, [cfg]);
-
-  const keyValid = !key.trim() || isValidHibpKey(key);
-  const proxyValid = /^https:\/\/[^\s]+$/i.test(proxy.trim());
+function LiveTraceGraph({ data, target, busy }: { data: KryptoniteLookupResult | null; target: string; busy: boolean }) {
+  const sources = [...(data?.groups ?? [])].sort((a, b) =>
+    b.records.length - a.records.length || (b.count ?? 0) - (a.count ?? 0) || a.name.localeCompare(b.name),
+  );
+  const rowHeight = 54;
+  const height = Math.max(180, 72 + sources.length * rowHeight);
+  const rootY = sources.length ? 36 + ((sources.length - 1) * rowHeight) / 2 : height / 2;
+  const totalRows = sources.reduce((n, source) => n + source.records.length, 0);
 
   return (
-    <Panel>
-      <PanelTitle right={<Tag tone={cfg.key ? "green" : "dim"}>{cfg.key ? "key saved" : "no key"}</Tag>}>
-        HIBP configuration
-      </PanelTitle>
-      <p className="text-[11.5px] text-ink-400 leading-relaxed mb-4">
-        HIBP has no browser CORS and its key must not ship in the bundle, so requests go through your own proxy
-        (<code className="font-mono text-ink-300">api/breach.ts</code> deployed next to <code className="font-mono text-ink-300">/api/oauth</code>).
-        If your proxy holds the key as <code className="font-mono text-ink-300">HIBP_API_KEY</code>, leave the key field empty —
-        the browser never needs it.
-      </p>
-      <div className="space-y-3">
-        <label className="block">
-          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-400">proxy url</span>
-          <input value={proxy} onChange={(e) => setProxy(e.target.value)} spellCheck={false} autoComplete="off"
-            className={cn(inputCls, "mt-1.5 font-mono", !proxyValid && "border-blood/60")} placeholder="https://your-backend.vercel.app/api/breach" />
-        </label>
-        <label className="block">
-          <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-400">HIBP api key — optional</span>
-          <div className="flex gap-2 mt-1.5">
-            <input value={key} onChange={(e) => setKey(e.target.value)} spellCheck={false} autoComplete="off"
-              type={show ? "text" : "password"} placeholder="32-character hex subscription key"
-              className={cn(inputCls, "flex-1 font-mono", !keyValid && "border-blood/60")} />
-            <Btn kind="line" onClick={() => setShow((s) => !s)}>{show ? "hide" : "show"}</Btn>
-          </div>
-          {!keyValid && <span className="block mt-1 text-[10.5px] text-danger">HIBP keys are 32 hex characters</span>}
-        </label>
-        <div className="flex flex-wrap items-center gap-2 pt-1">
-          <Btn kind="solid" disabled={!keyValid || !proxyValid}
-            onClick={() => {
-              const next = { proxyUrl: proxy.trim(), key: key.trim() };
-              saveHIBPConfig(next);
-              onSave(loadHIBPConfig());
-              toast("HIBP settings saved on this device", "ok");
-            }}>
-            Save
-          </Btn>
-          <Btn kind="line" onClick={() => { clearHIBPConfig(); onSave(loadHIBPConfig()); toast("HIBP settings cleared", "warn"); }}>
-            Reset
-          </Btn>
-          <span className="text-[10.5px] text-ink-500 ml-auto">key stored in this browser&apos;s localStorage only</span>
+    <section className="rounded-2xl border border-ink-750 bg-gradient-to-br from-ink-900 to-ink-950 overflow-hidden">
+      <header className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-ink-800">
+        <div className="grid size-8 place-items-center rounded-xl bg-signal/10 text-signal"><MessageCircle size={16} /></div>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-sm font-semibold text-ink-100">Live trace</h3>
+          <p className="text-xs text-ink-500">Sources ranked by returned records · largest first</p>
         </div>
-        <p className="text-[10.5px] leading-relaxed text-ink-500 border-t border-ink-750 pt-3">
-          A key held in the browser can be reached by a compromised script or an XSS flaw. For shared or production
-          deployments set <code className="font-mono">HIBP_API_KEY</code> on the proxy and leave this empty. Only
-          point the proxy at a host you control.
-        </p>
-      </div>
-    </Panel>
+        <span className="inline-flex items-center gap-2 rounded-full border border-ink-700 px-2.5 py-1 text-xs text-ink-300">
+          <span className={cn("size-1.5 rounded-full", busy ? "bg-signal animate-pulse" : sources.length ? "bg-signal" : "bg-ink-500")} />
+          {busy ? "Searching" : sources.length ? `${totalRows} returned` : "Ready"}
+        </span>
+      </header>
+      {sources.length ? (
+        <div className="max-h-[420px] overflow-auto p-3">
+          <svg viewBox={`0 0 760 ${height}`} role="img" aria-label={`Trace graph for ${target}, sorted by returned record count`} className="w-full min-w-[640px]">
+            <defs>
+              <linearGradient id="trace-line" x1="0" x2="1">
+                <stop offset="0" stopColor="#64748b" stopOpacity=".55" />
+                <stop offset="1" stopColor="#34d399" stopOpacity=".8" />
+              </linearGradient>
+            </defs>
+            {sources.map((source, index) => {
+              const y = 36 + index * rowHeight;
+              const returned = source.records.length;
+              const reported = source.count ?? returned;
+              const section = sectionOf(source.name, source.records);
+              const color = section === "stealer" ? "#fb7185" : section === "breach" ? "#fbbf24" : section === "social" ? "#34d399" : "#94a3b8";
+              return <g key={`${source.name}:${index}`}>
+                <path d={`M 154 ${rootY} C 230 ${rootY}, 230 ${y}, 294 ${y}`} fill="none" stroke="url(#trace-line)" strokeWidth="1.5" />
+                <path d={`M 314 ${y} C 395 ${y}, 395 ${y}, 478 ${y}`} fill="none" stroke={color} strokeOpacity=".55" strokeWidth="1.5" />
+                <circle cx="300" cy={y} r="7" fill="#0f172a" stroke={color} strokeWidth="2" />
+                <circle cx="484" cy={y} r="7" fill={color} fillOpacity=".9" />
+                <text x="324" y={y - 3} fill="#e2e8f0" fontSize="12" fontWeight="600">{source.name.length > 26 ? `${source.name.slice(0, 24)}…` : source.name}</text>
+                <text x="324" y={y + 13} fill="#94a3b8" fontSize="10">{section === "other" ? "Public source" : section === "stealer" ? "Credential corpus" : section === "breach" ? "Breach corpus" : "Social source"}</text>
+                <text x="504" y={y + 4} fill="#e2e8f0" fontSize="12" fontWeight="600">{returned.toLocaleString()} returned</text>
+                {reported > returned ? <text x="620" y={y + 4} fill="#fbbf24" fontSize="10">of {reported.toLocaleString()} reported</text> : null}
+              </g>;
+            })}
+            <circle cx="132" cy={rootY} r="20" fill="#0f172a" stroke="#e2e8f0" strokeOpacity=".5" />
+            <text x="132" y={rootY + 4} textAnchor="middle" fill="#e2e8f0" fontSize="10" fontWeight="700">Q</text>
+            <text x="12" y={rootY + 40} fill="#94a3b8" fontSize="10">{target.length > 20 ? `${target.slice(0, 18)}…` : target}</text>
+          </svg>
+        </div>
+      ) : (
+        <div className="flex items-center gap-3 px-5 py-8 text-sm text-ink-400">
+          <span className={cn("size-2 rounded-full", busy ? "bg-signal animate-pulse" : "bg-ink-600")} />
+          {busy ? "Waiting for the first source response…" : "Run a trace to map returned sources here."}
+        </div>
+      )}
+      <p className="px-4 py-2.5 border-t border-ink-800 text-xs leading-relaxed text-ink-500">
+        Each line shows a source response for this query; it is not proof that records belong to the same person.
+      </p>
+    </section>
   );
 }
 
 /* ------------------------------ views ------------------------------ */
 
-type Tab = "email" | "password" | "csint";
+type Tab = "email" | "password" | "tracer";
+type TraceMessage = { role: "assistant" | "user"; text: string };
+
+function routeTraceQuery(input: string): { module: KryptoniteModule; query: string; label: string } | { error: string } {
+  const query = input.trim();
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(query)) {
+    return { error: "Email addresses aren't searched in Tracer. Use the Email exposure check instead." };
+  }
+  if (/^\d{15,25}$/.test(query) || /^<@!?\d{15,25}>$/.test(query) || /discord(?:app)?\.com\/users?\/\d{15,25}/i.test(query)) {
+    return { error: "Discord IDs aren't searched in Tracer. Open the Discord view for public profile details." };
+  }
+  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(query)) return { module: "ip", query, label: "IP address" };
+  const telegram = query.match(/^(?:https?:\/\/)?(?:www\.)?t\.me\/([a-z0-9_]{5,32})\/?$/i);
+  if (telegram) return { module: "telegram", query: telegram[1], label: "Telegram username" };
+  if (/^@?[a-z0-9_.-]{2,64}$/i.test(query)) return { module: "social", query: query.replace(/^@/, ""), label: "public username" };
+  if (/^[\p{L}\p{M}][\p{L}\p{M}'’.-]*(?:\s+[\p{L}\p{M}][\p{L}\p{M}'’.-]*){1,5}$/u.test(query)) {
+    return { module: "name", query, label: "name" };
+  }
+  return { error: "I couldn't match that to a supported public identifier. Try a username, full name, Telegram link, or IPv4 address." };
+}
 
 export function BreachView() {
   const { pushEvent, pushNotif, bumpSession, opts, toast, setOpts } = useStore();
   const enabled = opts.breach !== false;
-  const krypEnabled = opts.kryptonite !== false;
-  const [tab, setTab] = useState<Tab>("email");
+  const [tab, setTab] = useState<Tab>("tracer");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [emailKrypBusy, setEmailKrypBusy] = useState(false);
-  const emailKrypRunId = useRef(0);
   const [results, setResults] = useState<BreachResult[]>([]);
-  const [cfg, setCfg] = useState<HIBPConfig>(() => loadHIBPConfig());
-  const [krypProxy, setKrypProxy] = useState<string>(() => loadKryptoniteProxy());
-  const [krypInput, setKrypInput] = useState(krypProxy);
-  const [krypModule, setKrypModule] = useState<KryptoniteModule>("email");
   const [krypQ, setKrypQ] = useState("");
   const [krypBusy, setKrypBusy] = useState(false);
   const [krypResult, setKrypResult] = useState<BreachResult | null>(null);
   const [krypData, setKrypData] = useState<KryptoniteLookupResult | null>(null);
-  const [krypUsage, setKrypUsage] = useState<KryptoniteUsage | undefined>();
   const [krypCreds, setKrypCreds] = useState(true);
   const [krypElapsed, setKrypElapsed] = useState(0);
-  const krypMeta = KRYPTONITE_MODULES.find((m) => m.id === krypModule) ?? KRYPTONITE_MODULES[0];
+  const [traceMessages, setTraceMessages] = useState<TraceMessage[]>([
+    { role: "assistant", text: "Tell me what public identifier to trace. I’ll choose a supported search, sort the returned sources, and show the evidence below." },
+  ]);
+  const [traceModuleLabel, setTraceModuleLabel] = useState("");
+  const krypProxy = loadKryptoniteProxy();
 
   // A slow module legitimately takes over a minute. A frozen "Querying" badge
   // is indistinguishable from a hung tab, so count the seconds out loud and
@@ -537,8 +528,6 @@ export function BreachView() {
   const runEmail = async (target?: string) => {
     const q = (target ?? email).trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(q) || busy) return;
-    const emailRunId = ++emailKrypRunId.current;
-    setEmailKrypBusy(false);
     if (target) setEmail(target);
     setBusy(true);
     bumpSession();
@@ -547,7 +536,7 @@ export function BreachView() {
     let xon: BreachResult;
     let hibp: BreachResult;
     try {
-      [xon, hibp] = await Promise.all([xonEmailCheck(q), hibpBreachCheck(q, cfg)]);
+      [xon, hibp] = await Promise.all([xonEmailCheck(q), hibpBreachCheck(q)]);
     } catch (e) {
       // A thrown failure used to leave the panel empty with no explanation.
       const msg = e instanceof Error ? e.message : "breach lookup failed";
@@ -575,45 +564,64 @@ export function BreachView() {
     }
     setBusy(false);
 
-    if (krypEnabled) {
-      setKryptoniteCredentials(krypCreds);
-      setEmailKrypBusy(true);
-      void kryptoniteLookup(krypProxy, "email", q)
-        .then((data) => {
-          if (emailRunId !== emailKrypRunId.current) return;
-          const result = asKryptoniteExposure(data);
-          setResults((current) => [...current.filter((item) => item.source !== "Kryptonite"), result]);
-          if (data.usage) setKrypUsage(data.usage);
-        })
-        .catch((error) => {
-          if (emailRunId !== emailKrypRunId.current) return;
-          const message = error instanceof Error ? error.message : "Kryptonite lookup failed";
-          setResults((current) => [...current.filter((item) => item.source !== "Kryptonite"), {
-            source: "Kryptonite", status: "err", rows: [{ k: "status", v: message }],
-          }]);
-        })
-        .finally(() => {
-          if (emailRunId === emailKrypRunId.current) setEmailKrypBusy(false);
-        });
-    } else {
-      setEmailKrypBusy(false);
-    }
+
   };
 
-  const runKryptonite = async () => {
-    const q = krypQ.trim();
-    if (!q || krypBusy) return;
+  const runTracer = async (raw = krypQ) => {
+    const input = raw.trim();
+    if (!input || krypBusy) return;
+    const route = routeTraceQuery(input);
+    setKrypQ(input);
+    setKrypData(null);
+    setKrypResult(null);
+    setTraceModuleLabel("");
+    setTraceMessages((messages) => [...messages, { role: "user", text: input }]);
+    if ("error" in route) {
+      setTraceMessages((messages) => [...messages, { role: "assistant", text: route.error }]);
+      return;
+    }
+
+    setTraceModuleLabel(route.label);
     setKrypBusy(true);
+    setKrypData(null);
+    setKrypResult(null);
     bumpSession();
-    pushEvent("cmd", `kryptonite ${krypModule} → ${q}`);
+    pushEvent("cmd", `trace ${route.label} → ${route.query}`);
     setKryptoniteCredentials(krypCreds);
-    const data = await kryptoniteLookup(krypProxy, krypModule, q);
-    setKrypData(data);
-    setKrypResult(data.result);
-    setKrypUsage(data.usage);
-    const st = data.result.status;
-    pushEvent(st === "ok" ? "ok" : st === "warn" ? "warn" : "err", `kryptonite ${krypModule} → ${st.toUpperCase()}`);
-    setKrypBusy(false);
+    setTraceMessages((messages) => [...messages, {
+      role: "assistant",
+      text: `Searching public sources for this ${route.label}. Results are ranked by returned record count; a match is a lead, not identity verification.`,
+    }]);
+    try {
+      const data = await kryptoniteLookup(krypProxy, route.module, route.query);
+      const displayResult = { ...data.result, source: "Tracer" };
+      setKrypData(data);
+      setKrypResult(displayResult);
+      const status = data.result.status;
+      pushEvent(status === "ok" ? "ok" : status === "warn" ? "warn" : "err", `trace ${route.label} → ${status.toUpperCase()}`);
+      const returned = (data.groups ?? []).reduce((sum, group) => sum + group.records.length, 0);
+      const sourceCount = data.groups?.length ?? 0;
+      const reported = (data.groups ?? []).reduce((sum, group) => sum + (group.count ?? group.records.length), 0);
+      const omitted = (data.groups ?? []).reduce((sum, group) => sum + Math.max(0, (group.count ?? group.records.length) - group.records.length), 0);
+      const summary = status === "err"
+        ? displayResult.rows.find((row) => row.k === "status")?.v ?? "The search could not be completed."
+        : returned
+          ? `Found ${returned.toLocaleString()} returned record${returned === 1 ? "" : "s"} across ${sourceCount} source${sourceCount === 1 ? "" : "s"}${omitted ? `; ${omitted.toLocaleString()} additional rows were reported but not returned` : ""}. The graph and complete returned rows are below.`
+          : reported
+            ? `Sources reported ${reported.toLocaleString()} matching rows, but no record details were returned. Nothing has been filled in or guessed.`
+            : "No matching rows were returned. That does not prove the identifier is absent from every source.";
+      setTraceMessages((messages) => [...messages, { role: "assistant", text: summary }]);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The search could not be completed.";
+      const failed: BreachResult = { source: "Tracer", status: "err", rows: [{ k: "status", v: message }] };
+      setKrypData(null);
+      setKrypResult(failed);
+      pushEvent("err", `trace ${route.label} → failed`);
+      setTraceMessages((messages) => [...messages, { role: "assistant", text: message }]);
+      toast(message, "err");
+    } finally {
+      setKrypBusy(false);
+    }
   };
 
   const runPassword = async () => {
@@ -631,24 +639,24 @@ export function BreachView() {
   return (
     <div>
       <ViewHead
-        title="Breach"
-        sub="authorised exposure review · HIBP metadata · k-anonymous password check"
+        title="Exposure & Tracer"
+        sub="Guided public-source research and privacy-preserving password checks"
         right={
           <label className="flex items-center gap-2 cursor-pointer">
             <Tag tone={enabled ? "green" : "amber"}>{enabled ? "live" : "off"}</Tag>
             <input type="checkbox" checked={enabled} onChange={(e) => setOpts({ ...opts, breach: e.target.checked })}
-              className="accent-[#cfc9b6] cursor-pointer" title="Enable or disable breach lookups" />
-            <span className="text-[11px] text-ink-400">breach module</span>
+              className="accent-[#cfc9b6] cursor-pointer" title="Enable or disable exposure checks" />
+            <span className="text-[11px] text-ink-400">exposure checks</span>
           </label>
         }
       />
 
       {/* tabs */}
-      <div className="inline-flex items-center rounded-lg border border-ink-600 bg-ink-900 p-0.5 gap-0.5 mb-5">
-        {([["email", "Email exposure", <Database key="d" size={11} />], ["password", "Password check", <KeyRound key="k" size={11} />], ["csint", "CSINT", <Radar key="r" size={11} />]] as const).map(([v, label, icon]) => (
+      <div className="inline-flex flex-wrap items-center rounded-xl border border-ink-700 bg-ink-900/70 p-1 gap-1 mb-5">
+        {([["tracer", "Tracer", <Bot key="b" size={14} />], ["email", "Email exposure", <Database key="d" size={14} />], ["password", "Password check", <KeyRound key="k" size={14} />]] as const).map(([v, label, icon]) => (
           <button key={v} onClick={() => { setTab(v as Tab); setResults([]); }}
             className={cn(
-              "focusable rounded-md font-medium px-3 h-7 text-[12px] inline-flex items-center gap-1.5 transition-colors cursor-pointer",
+              "focusable rounded-lg font-medium px-3 h-9 text-[13px] inline-flex items-center gap-2 transition-colors cursor-pointer",
               tab === v ? "bg-ink-700 text-ink-100" : "text-ink-400 hover:text-ink-200",
             )}>
             {icon}{label}
@@ -656,96 +664,66 @@ export function BreachView() {
         ))}
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4 items-start">
+      <div className="grid grid-cols-1 gap-4 items-start">
         <div>
-          {tab === "csint" ? (
+          {tab === "tracer" ? (
             <>
-              <div className="flex flex-wrap gap-1.5 mb-2">
-                {KRYPTONITE_MODULES.map((m) => (
-                  <button key={m.id} onClick={() => { setKrypModule(m.id); setKrypResult(null); setKrypData(null); }}
-                    className={cn(
-                      "focusable h-7 px-3 rounded-full border text-[11.5px] font-medium transition-colors cursor-pointer",
-                      krypModule === m.id ? "border-ink-400 bg-ink-700 text-ink-100" : "border-ink-700 text-ink-400 hover:text-ink-200 hover:border-ink-500",
-                    )}>
-                    {m.label}
-                  </button>
-                ))}
-              </div>
-              <div className="flex flex-col sm:flex-row gap-2">
-                <input value={krypQ} onChange={(e) => setKrypQ(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && runKryptonite()}
-                  placeholder={krypMeta.placeholder} spellCheck={false} autoComplete="off"
-                  className={cn(inputCls, "h-10 flex-1 font-mono")} />
-                <Btn kind="solid" className="h-10 px-5" disabled={!krypQ.trim() || krypBusy || !krypEnabled} onClick={runKryptonite}>
-                  {krypBusy ? <><RefreshCw size={13} className="animate-spin" /> Querying</> : <><Radar size={13} /> Query proxy</>}
-                </Btn>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
-                <label className="inline-flex items-center gap-2 cursor-pointer" title="Return the full rows, passwords included">
-                  <input type="checkbox" checked={krypCreds} onChange={(e) => setKrypCreds(e.target.checked)}
-                    className="accent-[#cfc9b6] cursor-pointer" />
-                  <span className="font-mono text-[10px] text-ink-400">
-                    include credentials <span className="text-ink-600">(passwords in returned rows)</span>
-                  </span>
-                </label>
-                <span className="font-mono text-[10px] text-ink-600">·</span>
-                <span className="font-mono text-[10px] text-ink-500">
-                  key lives on the server · {KRYPTONITE_MODULES.length} modules
-                </span>
-              </div>
-              {krypBusy && (
-                <p className="mt-2 font-mono text-[10.5px] text-ink-400">
-                  working · {krypElapsed}s elapsed
-                  <span className="text-ink-600">
-                    {krypElapsed < 30
-                      ? " — email, username and social walk a graph of related corpora"
-                      : krypElapsed < 290
-                        ? " — still going. The proxy gives slow searches multiple bounded attempts before returning the provider’s final answer."
-                        : " — reaching the browser’s wait limit; the provider may still be processing the search."}
-                  </span>
-                </p>
-              )}
-              {krypCreds && (
-                <p className="mt-2 rounded border border-danger/30 bg-danger/10 px-2 py-1.5 font-mono text-[10px] text-danger">
-                  Full rows will include plaintext passwords where the corpus has them. Handle as sensitive; nothing is written to history while this is on.
-                </p>
-              )}
-              <div className="mt-6">
-                {!krypResult ? (
-                  <Empty icon={<Radar size={26} />} title={krypBusy ? `Querying Kryptonite… ${krypElapsed}s` : "No Kryptonite query yet"}
-                    sub="email · username · social · discord · telegram · name · footprint · ip" />
-                ) : (
-                  <div className="space-y-3">
-                    {krypResult.status === "err" && (
-                      <div className="flex items-center gap-2">
-                        <Btn kind="ghost" className="h-8 px-3" onClick={runKryptonite} disabled={krypBusy}>
-                          <><RefreshCw size={12} /> Retry this lookup</>
-                        </Btn>
-                        <span className="font-mono text-[10px] text-ink-500">
-                          slow modules walk a graph and can take over a minute
-                        </span>
-                      </div>
-                    )}
-                    {krypData && <CorporaCards data={krypData} onPivot={(addr) => { setTab("email"); void runEmail(addr); }} />}
-                    {/* The legacy summary flattens only the first row, which
-                        looked like the rest of the reported credentials were
-                        missing. Detailed corpus cards above are authoritative. */}
-                    {(!krypData || !krypData.groups?.length) && (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        <BreachCard r={krypResult} />
-                      </div>
-                    )}
-                    {krypData?.groups?.length ? (
-                      <p className="font-mono text-[10px] text-ink-500">
-                        showing all {krypData.groups.reduce((n, g) => n + g.records.length, 0)} returned records across {krypData.groups.length} sources
-                        {krypData.groups.some((g) => (g.count ?? g.records.length) > g.records.length)
-                          ? ` · ${krypData.groups.reduce((n, g) => n + Math.max(0, (g.count ?? g.records.length) - g.records.length), 0)} reported rows were not returned by the API`
-                          : ""}
-                      </p>
-                    ) : null}
+              <section className="rounded-2xl border border-ink-750 bg-ink-900/70 overflow-hidden">
+                <header className="flex items-center gap-3 px-4 py-3 border-b border-ink-800">
+                  <div className="grid size-9 place-items-center rounded-xl bg-signal/10 text-signal"><Bot size={18} /></div>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-sm font-semibold text-ink-100">Tracer assistant</h2>
+                    <p className="text-xs text-ink-500">Automatic source selection · evidence-first results</p>
                   </div>
-                )}
-              </div>
+                  {traceModuleLabel && <Tag tone="blue">{traceModuleLabel}</Tag>}
+                </header>
+                <div className="max-h-64 overflow-y-auto space-y-3 p-4" aria-live="polite">
+                  {traceMessages.map((message, index) => (
+                    <div key={index} className={cn("flex gap-2.5", message.role === "user" && "justify-end")}>
+                      {message.role === "assistant" && <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-ink-750 text-ink-300"><Bot size={14} /></span>}
+                      <p className={cn(
+                        "max-w-[min(88%,680px)] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed",
+                        message.role === "assistant" ? "rounded-tl-sm bg-ink-800 text-ink-200" : "rounded-tr-sm bg-signal/15 text-ink-100",
+                      )}>{message.text}</p>
+                    </div>
+                  ))}
+                  {krypBusy && <p className="ml-9 text-xs text-ink-500">Searching · {krypElapsed}s elapsed</p>}
+                </div>
+                <form className="flex gap-2 border-t border-ink-800 p-3" onSubmit={(event) => { event.preventDefault(); void runTracer(); }}>
+                  <input value={krypQ} onChange={(event) => setKrypQ(event.target.value)}
+                    placeholder="Username, full name, Telegram link, or IPv4 address"
+                    aria-label="Identifier to trace" spellCheck={false} autoComplete="off"
+                    className={cn(inputCls, "h-11 flex-1 bg-ink-950/70")} />
+                  <Btn kind="solid" className="h-11 px-4" disabled={!krypQ.trim() || krypBusy}>
+                    {krypBusy ? <><RefreshCw size={14} className="animate-spin" /> Searching</> : <><Send size={14} /> Trace</>}
+                  </Btn>
+                </form>
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3 text-xs text-ink-500">
+                  <label className="inline-flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={krypCreds} onChange={(event) => setKrypCreds(event.target.checked)} className="accent-[#cfc9b6]" />
+                    Show credential fields when returned
+                  </label>
+                  {krypCreds && <span className="text-amberish">Returned passwords are visible</span>}
+                </div>
+              </section>
+              <LiveTraceGraph data={krypData} target={krypQ} busy={krypBusy} />
+              {krypResult && (
+                <div className="space-y-3">
+                  {krypData?.groups?.length ? (
+                    <CorporaCards data={krypData} showCredentials={krypCreds} onPivot={(address) => { setTab("email"); void runEmail(address); }} />
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3"><BreachCard r={krypResult} /></div>
+                  )}
+                  {krypData?.groups?.length ? (
+                    <p className="text-xs text-ink-500">
+                      Showing all {krypData.groups.reduce((count, group) => count + group.records.length, 0).toLocaleString()} returned rows across {krypData.groups.length} sources.
+                      {krypData.groups.some((group) => (group.count ?? group.records.length) > group.records.length)
+                        ? ` Some sources reported ${krypData.groups.reduce((count, group) => count + Math.max(0, (group.count ?? group.records.length) - group.records.length), 0).toLocaleString()} more rows than they returned.`
+                        : ""}
+                    </p>
+                  ) : null}
+                </div>
+              )}
             </>
           ) : tab === "email" ? (
             <>
@@ -767,16 +745,6 @@ export function BreachView() {
                   </button>
                 ))}
               </div>
-              {krypEnabled && krypCreds && (
-                <p className="mt-3 rounded border border-danger/30 bg-danger/10 px-2 py-1.5 font-mono text-[10px] text-danger">
-                  Kryptonite may return plaintext credentials from matching stealer logs. Treat these results as sensitive.
-                </p>
-              )}
-              {emailKrypBusy && (
-                <p className="mt-3 font-mono text-[10.5px] text-ink-400">
-                  <RefreshCw size={11} className="inline animate-spin mr-1.5" />Kryptonite credential search is running; slow provider searches can take several minutes.
-                </p>
-              )}
             </>
           ) : (
             <>
@@ -801,67 +769,21 @@ export function BreachView() {
             </>
           )}
 
-          <div className="mt-6">
+          {tab !== "tracer" && <div className="mt-6">
             {results.length === 0 ? (
               <Empty
                 icon={tab === "email" ? <ShieldCheck size={26} /> : <KeyRound size={26} />}
                 title={busy ? "Querying sources…" : tab === "email" ? "No check run yet" : "No password checked yet"}
-                sub={tab === "email" ? "HIBP/XON provide breach metadata; Kryptonite can add matching stealer-log rows" : "k-anonymity: your password never leaves this device"}
+                sub={tab === "email" ? "HIBP and XposedOrNot provide breach metadata" : "k-anonymity: your password never leaves this device"}
               />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {results.map((r, i) => <BreachCard key={i} r={r} />)}
               </div>
             )}
-          </div>
+          </div>}
         </div>
 
-        <div className="space-y-4">
-          <Panel>
-            <PanelTitle right={<Tag tone="dim">{krypUsage?.remaining !== undefined ? `${krypUsage.remaining} left` : "key · server"}</Tag>}>
-              Kryptonite proxy
-            </PanelTitle>
-            <p className="text-[11.5px] text-ink-400 leading-relaxed mb-3">
-              Queries go to <code className="font-mono text-ink-300">api/kryptonite.ts</code>, which holds the
-              <code className="font-mono text-ink-300"> KRYP_API_KEY</code>. The licence key never reaches this browser or the bundle.
-            </p>
-            <label className="block">
-              <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-400">proxy url</span>
-              <input value={krypInput} onChange={(e) => setKrypInput(e.target.value)} spellCheck={false} autoComplete="off"
-                placeholder={DEFAULT_KRYPTONITE_PROXY}
-                className={cn(inputCls, "mt-1.5 font-mono", !/^https:\/\//i.test(krypInput.trim()) && "border-blood/60")} />
-            </label>
-            <div className="flex items-center gap-2 mt-3">
-              <Btn kind="line" disabled={!/^https:\/\//i.test(krypInput.trim())}
-                onClick={() => { saveKryptoniteProxy(krypInput.trim()); setKrypProxy(loadKryptoniteProxy()); toast("Kryptonite proxy saved", "ok"); }}>
-                Save
-              </Btn>
-              <Btn kind="line" onClick={() => { saveKryptoniteProxy(DEFAULT_KRYPTONITE_PROXY); setKrypInput(DEFAULT_KRYPTONITE_PROXY); setKrypProxy(DEFAULT_KRYPTONITE_PROXY); }}>
-                Default
-              </Btn>
-              <button onClick={() => setOpts({ ...opts, kryptonite: !krypEnabled })}
-                className="focusable ml-auto text-[11px] text-ink-400 hover:text-ink-200 cursor-pointer underline-offset-2 hover:underline">
-                {krypEnabled ? "disable module" : "enable module"}
-              </button>
-            </div>
-            {krypUsage && (
-              <p className="mt-3 pt-3 border-t border-ink-750 font-mono text-[10px] text-ink-500">
-                plan {krypUsage.plan ?? "—"} · used {krypUsage.used ?? "—"} · remaining {krypUsage.remaining ?? "—"} · {krypUsage.day ?? ""}
-              </p>
-            )}
-          </Panel>
-          <SettingsPanel cfg={cfg} onSave={setCfg} />
-          <Panel>
-            <PanelTitle>what this module does not do</PanelTitle>
-            <ul className="space-y-1.5 text-[11.5px] text-ink-400 leading-relaxed">
-              <li>· HIBP and XposedOrNot return breach metadata/names, not passwords</li>
-              <li>· Kryptonite may return credential fields when a matching stealer-log row includes them</li>
-              <li>· no password lookup by email — password checks use hash-prefix k-anonymity</li>
-              <li>· no data dumps are stored or redistributed by this app</li>
-              <li>· no automatic queries — each lookup starts with your click</li>
-            </ul>
-          </Panel>
-        </div>
       </div>
     </div>
   );

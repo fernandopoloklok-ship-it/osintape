@@ -4,7 +4,7 @@ import type { ModuleResult, SelType } from "../../lib/engine";
 import { DEFAULT_OPTS, TYPE_LABEL, planModules, runLookup, detectType, normalize } from "../../lib/engine";
 import { useStore } from "../../lib/store";
 import { Btn, Dot, Tag, Toggle } from "../ui";
-import { ModuleCard, PendingCard, ResultsHeader } from "./Results";
+import { ModuleCard, PendingCard, ResultsHeader, organizeResults } from "./Results";
 import { cn } from "../../utils/cn";
 
 const TYPE_ICONS: Record<string, React.ReactNode> = {
@@ -290,8 +290,8 @@ export default function SearchView() {
               onReset={() => { cancelRef.current = true; setMeta(null); setResults([]); setQ(""); setReplay(null); setTimeout(() => inputRef.current?.focus(), 50); }}
               onRerun={() => run(meta.q)}
             />
-            <div className="grid grid-cols-1 md:grid-cols-2 items-start gap-3">
-              {results.map((r, i) => <ModuleCard key={r.id} r={r} index={i} />)}
+            <div className="grid grid-cols-1 md:grid-cols-2 items-start gap-2">
+              {organizeResults(results).map((r, i) => <ModuleCard key={r.id} r={r} index={i} />)}
               {running && planNames[results.length] && <PendingCard name={planNames[results.length]} />}
             </div>
             {running && (
