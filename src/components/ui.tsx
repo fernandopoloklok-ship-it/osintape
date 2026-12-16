@@ -17,7 +17,7 @@ export function Btn({ children, onClick, kind = "ghost", className, disabled, ti
     <button
       type={type ?? "button"} title={title} disabled={disabled} onClick={onClick}
       className={cn(
-        "focusable inline-flex items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-medium transition-colors duration-150 select-none",
+        "intelz-control focusable inline-flex items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-medium transition-colors duration-150 select-none",
         "disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer",
         kind === "solid" && "bg-ink-100 text-ink-950 hover:bg-blood hover:text-ink-100 px-3.5 h-8",
         kind === "fed" && "bg-blood text-ink-100 hover:bg-blood-deep px-3.5 h-8 shadow-[0_0_0_1px_rgba(46,95,208,0.4)]",
@@ -36,7 +36,7 @@ export function Btn({ children, onClick, kind = "ghost", className, disabled, ti
 /* ---------- panel ---------- */
 export function Panel({ children, className, pad = true }: { children: ReactNode; className?: string; pad?: boolean }) {
   return (
-    <div className={cn("rounded-xl border border-ink-700 bg-ink-850/85 backdrop-blur-sm", pad && "p-4", className)}>
+    <div className={cn("intelz-panel rounded-xl border border-ink-700 bg-ink-850/85 backdrop-blur-sm", pad && "p-4", className)}>
       {children}
     </div>
   );
@@ -100,7 +100,7 @@ export function Toggle({ on, onChange, label }: { on: boolean; onChange: (b: boo
   return (
     <button
       type="button" onClick={() => onChange(!on)}
-      className="focusable flex items-center gap-2.5 cursor-pointer group"
+      className="intelz-control focusable flex items-center gap-2.5 cursor-pointer group"
     >
       <span className={cn(
         "relative w-8 h-[18px] rounded-full border transition-colors duration-150",
@@ -125,7 +125,7 @@ export function Seg<T extends string>({ value, onChange, options, size = "sm" }:
         <button
           key={o.v} type="button" onClick={() => onChange(o.v)}
           className={cn(
-            "focusable rounded-md font-medium transition-colors cursor-pointer",
+            "intelz-control focusable rounded-md font-medium transition-colors cursor-pointer",
             size === "sm" ? "px-2.5 h-7 text-[12px]" : "px-2 h-6 text-[11px]",
             value === o.v ? "bg-ink-700 text-ink-100" : "text-ink-400 hover:text-ink-200",
           )}
@@ -147,7 +147,7 @@ export function CopyBtn({ text, className }: { text: string; className?: string 
         setDone(true);
         setTimeout(() => setDone(false), 1200);
       }}
-      className={cn("focusable shrink-0 text-ink-500 hover:text-ink-200 transition-colors cursor-pointer", className)}
+      className={cn("intelz-control focusable shrink-0 text-ink-500 hover:text-ink-200 transition-colors cursor-pointer", className)}
     >
       {done ? <Check size={12} className="text-signal" /> : <Copy size={12} />}
     </button>

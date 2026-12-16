@@ -156,6 +156,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.25", date: "2026-12-11", items: ["Email exposure now renders source responses and explicit failures instead of an empty state", "Added live scan feedback, elapsed time, staggered source bars, and selectable result rows", "Motion and tactile hover/press feedback are now consistent across workspace views, with reduced-motion support"] },
   { v: "v2.24", date: "2026-12-11", items: ["Live source graph now appears across Tracer, Search, and Runner, with selectable source details", "Kryptonite is included in email Tracer lookups", "Removed HIBP and XposedOrNot email checks; privacy-preserving password hash-prefix check remains"] },
   { v: "v2.23", date: "2026-12-11", items: ["IntelZ visual identity across the landing page and workspace", "Tracer now exposes every enabled lookup mode with conversational routing and varied greetings", "All returned records and credential fields remain visible by default; concealment stays optional"] },
   { v: "v2.22", date: "2026-12-11", items: ["Trace results are grouped by source and sorted by returned record count", "A live source graph maps each response to its returned rows", "Expanded result limits while keeping every transport cap visible", "Credential values remain visible by default when returned"] },
@@ -319,7 +320,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
 
 export function ViewHead({ title, sub, right }: { title: string; sub?: string; right?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
+    <div className="intelz-view-head flex flex-wrap items-end justify-between gap-3 mb-5">
       <div>
         <h2 className="font-disp font-semibold text-[20px] tracking-tight text-ink-100">{title}</h2>
         {sub && <p className="font-mono text-[11px] text-ink-500 mt-1">{sub}</p>}
