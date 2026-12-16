@@ -20,7 +20,7 @@ export function Btn({ children, onClick, kind = "ghost", className, disabled, ti
         "intelz-control focusable inline-flex items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-medium transition-colors duration-150 select-none",
         "disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer",
         kind === "solid" && "bg-ink-100 text-ink-950 hover:bg-blood hover:text-ink-100 px-3.5 h-8",
-        kind === "fed" && "bg-blood text-ink-100 hover:bg-blood-deep px-3.5 h-8 shadow-[0_0_0_1px_rgba(46,95,208,0.4)]",
+        kind === "fed" && "bg-blood text-ink-100 hover:bg-blood-deep px-3.5 h-8 shadow-[0_0_0_1px_rgba(169,85,85,0.34)]",
         kind === "ghost" && "text-ink-300 hover:text-ink-100 hover:bg-ink-750 px-2.5 h-8",
         kind === "line" && "border border-ink-600 text-ink-200 hover:border-ink-500 hover:text-ink-100 bg-ink-850/60 px-3.5 h-8",
         kind === "danger" && "border border-danger/30 text-danger hover:bg-danger/10 px-3.5 h-8",

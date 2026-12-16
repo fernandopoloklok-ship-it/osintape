@@ -12,6 +12,7 @@ import { useStore } from "../../lib/store";
 import { Btn, CopyBtn, Empty, KV, Panel, Tag, inputCls } from "../ui";
 import { ViewHead } from "./Shell";
 import { cn } from "../../utils/cn";
+import EmailExposureDashboard from "./EmailExposureDashboard";
 
 /* ------------------------------ result card ------------------------------ */
 
@@ -52,10 +53,6 @@ function BreachCard({ r }: { r: BreachResult }) {
     </Panel>
   );
 }
-
-/** Visualize the count returned by the existing k-anonymity password check.
- * The password itself never leaves the device; only its hash prefix is sent. */
-type LookupGraphItem = { label: string; returned: number; reported?: number; records?: unknown[] };
 
 function GraphDisclosure({ title, summary, children, defaultOpen = false }: { title: string; summary: string; children: React.ReactNode; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
@@ -102,76 +99,6 @@ function EmailScanStatus({ seconds }: { seconds: number }) {
       </div>
     </section>
   );
-}
-
-function LookupCountsGraph({ title, items, emptyLabel, showCredentials }: { title: string; items: LookupGraphItem[]; emptyLabel: string; showCredentials: boolean }) {
-  const max = Math.max(1, ...items.map((item) => item.returned));
-  const [selected, setSelected] = useState<string | null>(null);
-  const active = items.find((item) => item.label === selected);
-  return (
-    <div aria-label={`${title} lookup counts graph`} className="space-y-2.5">
-      {items.length ? items.map((item, index) => (
-        <button key={item.label} type="button" onClick={() => setSelected((current) => current === item.label ? null : item.label)}
-          aria-expanded={selected === item.label} aria-label={`Open ${item.label} graph rows`}
-          style={{ animationDelay: `${Math.min(index, 8) * 70}ms` }}
-          className={cn("focusable animate-[intelz-enter_420ms_ease-out_both] grid w-full grid-cols-[minmax(100px,.6fr)_minmax(64px,1fr)_auto] items-center gap-3 rounded-md px-1 py-1 text-left transition-colors hover:bg-ink-800/50", selected === item.label && "bg-signal/[.08] ring-1 ring-signal/20")}>
-          <span className="truncate font-mono text-[9px] uppercase tracking-wide text-ink-400" title={item.label}>{item.label}</span>
-          <div className="h-2 overflow-hidden rounded-full bg-ink-800">
-            <div className="h-full origin-left rounded-full bg-gradient-to-r from-signal/70 to-signal animate-[intelz-bar-grow_750ms_cubic-bezier(.2,.8,.2,1)_both]"
-              style={{ width: item.returned ? `${Math.max(3, (item.returned / max) * 100)}%` : "0%", animationDelay: `${Math.min(index, 8) * 90}ms` }} />
-          </div>
-          <span className="inline-flex min-w-14 items-center justify-end gap-1.5 font-mono text-[10px] tabular-nums text-ink-200">
-            {item.returned.toLocaleString()}{item.reported !== undefined && item.reported > item.returned ? ` / ${item.reported.toLocaleString()}` : ""}
-            {selected === item.label ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
-          </span>
-        </button>
-      )) : <p className="py-4 text-center text-xs text-ink-500">{emptyLabel}</p>}
-      {active && (
-        <div className="animate-[intelz-enter_280ms_ease-out_both] space-y-2 rounded-lg border border-ink-800 bg-ink-950/70 p-3">
-          <div className="flex items-center justify-between gap-2">
-            <h5 className="text-[10px] font-semibold text-ink-200">Rows · {active.label}</h5>
-            <span className="font-mono text-[9px] text-ink-500">{active.records?.length ?? 0} returned</span>
-          </div>
-          {active.records?.length ? active.records.map((record, index) => (
-            <ExpandableGraphRecord key={`${active.label}:${index}`} record={record} index={index} source={active.label} showCredentials={showCredentials} />
-          )) : <p className="py-2 text-[10px] text-ink-500">This source returned a count only; no row details are available to open.</p>}
-        </div>
-      )}
-      <p className="border-t border-ink-800 pt-2 text-[9px] leading-relaxed text-ink-600">Counts show records returned by the selected sources; a zero or missing bar does not prove an identifier is absent elsewhere. Select a bar to open its returned rows.</p>
-    </div>
-  );
-}
-
-function emailLookupGraphItems(results: BreachResult[], data: KryptoniteLookupResult | null): LookupGraphItem[] {
-  const items: LookupGraphItem[] = [];
-  const hasKryptoniteDetails = (data?.groups?.length ?? 0) > 0 || (data?.extras?.length ?? 0) > 0;
-  for (const result of results) {
-    if (hasKryptoniteDetails && /kryptonite/i.test(result.source)) continue;
-    let found = false;
-    for (const row of result.rows) {
-      if (!/^(breaches?|breach count|pastes?|keyless corpus|seen in breaches)$/i.test(row.k.trim())) continue;
-      const numeric = row.v.replace(/,/g, "").match(/(?:^|[^\d])(~?\d+)(?=\D|$)/)?.[1];
-      if (!numeric) continue;
-      const count = Number(numeric.replace("~", ""));
-      if (!Number.isFinite(count)) continue;
-      const label = /keyless corpus/i.test(row.k) ? `${result.source} breaches` : `${result.source} · ${row.k}`;
-      items.push({ label, returned: count, records: result.list ?? [] });
-      found = true;
-    }
-    if (!found) items.push({ label: result.source, returned: 0, records: result.list ?? [] });
-  }
-  for (const group of data?.groups ?? []) {
-    items.push({
-      label: `Kryptonite · ${group.name}`,
-      returned: group.records.length,
-      reported: group.count,
-      records: group.records,
-    });
-  }
-  const accountCandidates = (data?.extras ?? []).filter((extra) => /account|platform|social/i.test(extra.name));
-  if (accountCandidates.length) items.push({ label: "Kryptonite · Possible Accounts", returned: accountCandidates.length });
-  if (!items.length && data) items.push({ label: "Kryptonite · returned records", returned: 0 });
-  return items;
 }
 
 function PasswordCountGraph({ result }: { result: BreachResult }) {
@@ -1281,11 +1208,9 @@ export function BreachView() {
                   />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {tab === "email" && (
+                {tab === "email" && emailKrypResult && (
                   <div className="md:col-span-2">
-                    <GraphDisclosure title="Email exposure lookup graph" summary="Select a source bar to inspect its returned rows." defaultOpen>
-                      <LookupCountsGraph title="Email exposure" items={emailLookupGraphItems(results, emailKrypData)} emptyLabel="The source replied without countable records. Open the result card for its status." showCredentials={krypCreds} />
-                    </GraphDisclosure>
+                    <EmailExposureDashboard data={emailKrypData} summary={emailKrypResult} target={email} showCredentials={krypCreds} />
                   </div>
                 )}
                 {tab === "password" && results.map((r, i) => <BreachCard key={i} r={r} />)}
@@ -1296,21 +1221,7 @@ export function BreachView() {
                     </GraphDisclosure>
                   </div>
                 )}
-                {tab === "email" && emailKrypBusy && (
-                  <Panel className="md:col-span-2 text-xs text-ink-400">
-                    <span className="inline-flex items-center gap-2"><RefreshCw size={12} className="animate-spin" /> Kryptonite email query in progress…</span>
-                  </Panel>
-                )}
-                {tab === "email" && emailKrypResult && (
-                  <div className="md:col-span-2 space-y-3">
-                    <div className="animate-[intelz-enter_420ms_ease-out_both]"><BreachCard r={emailKrypResult} /></div>
-                    {emailKrypData && ((emailKrypData.groups?.length ?? 0) > 0 || (emailKrypData.extras?.length ?? 0) > 0) && (
-                      <div className="animate-[intelz-enter_520ms_ease-out_both] [animation-delay:100ms]">
-                        <CorporaCards data={emailKrypData} showCredentials={krypCreds} onPivot={(address) => { setEmail(address); void runEmail(address); }} />
-                      </div>
-                    )}
-                  </div>
-                )}
+
               </div>
             )}
           </div>}

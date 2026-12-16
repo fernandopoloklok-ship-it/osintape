@@ -104,29 +104,29 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
                   const active = view === it.id || view.startsWith(it.id + ":");
                   const Ico = it.icon;
                   return (
-                    <div key={it.id}>
-                      <div
+                    <div key={it.id} className="flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        onClick={() => nav(it.children ? it.children[0].id : it.id)}
                         className={cn(
-                          "relative flex items-center gap-2.5 rounded-lg pr-1.5 h-[30px] text-[12.5px] transition-colors cursor-pointer group",
+                          "intelz-nav-link focusable relative flex min-w-0 flex-1 items-center gap-2.5 rounded-lg pr-1.5 h-[30px] text-left text-[12.5px] transition-colors group",
                           active ? "bg-ink-750 text-ink-100" : "text-ink-300 hover:text-ink-100 hover:bg-ink-850",
                         )}
-                        onClick={() => nav(it.children ? it.children[0].id : it.id)}
                       >
-                        {active && <span className="absolute -left-[9px] top-[7px] h-4 w-[2px] bg-ink-100" />}
-                        <span className="pl-2.5"><Ico size={13.5} className={active ? "text-ink-100" : "text-ink-400 group-hover:text-ink-200"} /></span>
+                        {active && <span className="absolute -left-[9px] top-[7px] h-4 w-[2px] rounded-full bg-blood" />}
+                        <span className="pl-2.5"><Ico size={13.5} className={active ? "text-blood" : "text-ink-400 group-hover:text-ink-200"} /></span>
                         <span className="flex-1 truncate">{it.label}</span>
-                        {it.id === "history" && history.length > 0 && (
-                          <span className="font-mono text-[9.5px] text-ink-500">{history.length}</span>
-                        )}
-                        {it.children && (
-                          <button
-                            onClick={(e) => { e.stopPropagation(); setOpen((o) => ({ ...o, [it.id]: !o[it.id] })); }}
-                            className="focusable p-0.5 text-ink-500 hover:text-ink-200 cursor-pointer"
-                          >
-                            <ChevronRight size={11} className={cn("transition-transform duration-150", open[it.id] && "rotate-90")} />
-                          </button>
-                        )}
-                      </div>
+                        {it.id === "history" && history.length > 0 && <span className="font-mono text-[9.5px] text-ink-500">{history.length}</span>}
+                      </button>
+                      {it.children && <button
+                        type="button"
+                        aria-label={`${open[it.id] ? "Collapse" : "Expand"} ${it.label} navigation`}
+                        aria-expanded={!!open[it.id]}
+                        onClick={() => setOpen((o) => ({ ...o, [it.id]: !o[it.id] }))}
+                        className="intelz-control focusable grid size-6 shrink-0 place-items-center rounded-md text-ink-500 hover:bg-ink-800 hover:text-ink-200"
+                      >
+                        <ChevronRight size={11} className={cn("transition-transform duration-200", open[it.id] && "rotate-90")} />
+                      </button>}
                       {it.children && open[it.id] && (
                         <div className="ml-[22px] border-l border-ink-750 pl-2 mt-px space-y-px">
                           {it.children.map((c) => (
@@ -156,6 +156,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.26", date: "2026-12-11", items: ["Reworked email exposure into a source relationship map with animated metrics and filterable, expandable record details", "Added a restrained IntelZ color system and motion-led interactions across landing, navigation, cards, and controls", "Keyboard access and reduced-motion preferences are preserved"] },
   { v: "v2.25", date: "2026-12-11", items: ["Email exposure now renders source responses and explicit failures instead of an empty state", "Added live scan feedback, elapsed time, staggered source bars, and selectable result rows", "Motion and tactile hover/press feedback are now consistent across workspace views, with reduced-motion support"] },
   { v: "v2.24", date: "2026-12-11", items: ["Live source graph now appears across Tracer, Search, and Runner, with selectable source details", "Kryptonite is included in email Tracer lookups", "Removed HIBP and XposedOrNot email checks; privacy-preserving password hash-prefix check remains"] },
   { v: "v2.23", date: "2026-12-11", items: ["IntelZ visual identity across the landing page and workspace", "Tracer now exposes every enabled lookup mode with conversational routing and varied greetings", "All returned records and credential fields remain visible by default; concealment stays optional"] },
