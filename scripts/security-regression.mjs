@@ -884,6 +884,8 @@ try {
     assert.ok(!/proxy url|HIBP api key|Advanced source settings|SettingsPanel/.test(view), 'proxy/key configuration controls are absent');
     assert.ok(!/HIBPConfig|loadHIBPConfig|saveHIBPConfig|X-HIBP-Key|localStorage.*hibp/i.test(breachClient), 'browser has no HIBP key/config flow');
     assert.ok(/KRYPTONITE_MODULES\.map/.test(view), 'Tracer visibly offers every supported lookup mode');
+    assert.ok(/function GraphDisclosure/.test(view) && /aria-expanded={open}/.test(view), 'lookup graphs are accessible and openable');
+    assert.ok(/traceModuleLabel \|\| "Tracer"/.test(view) && /Email exposure lookup graph/.test(view) && /Password exposure lookup graph/.test(view), 'Tracer, email, and password results each expose a graph');
     assert.ok(/const GREETINGS = \[/.test(view) && /pick\(GREETINGS\)/.test(view), 'Tracer uses varied conversational greetings');
     assert.ok(/openCorpora\[key\] !== false/.test(view), 'all returned corpus rows are expanded by default');
     assert.ok(/useState\(true\)/.test(view), 'returned credential fields are visible by default');
