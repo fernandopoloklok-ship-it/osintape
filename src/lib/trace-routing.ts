@@ -1,7 +1,8 @@
 import type { KryptoniteModule } from "./kryptonite";
+import { extractDiscordId } from "./engine";
 
-export type TraceMode = "auto" | KryptoniteModule;
-export type TraceRoute = { module: KryptoniteModule; query: string; label: string } | { error: string };
+export type TraceMode = "auto" | KryptoniteModule | "discordProfile";
+export type TraceRoute = { module: KryptoniteModule | "discordProfile"; query: string; label: string } | { error: string };
 
 const LABELS: Record<KryptoniteModule, string> = {
   email: "Email",
@@ -16,7 +17,7 @@ const LABELS: Record<KryptoniteModule, string> = {
 export function cleanTraceRequest(input: string): string {
   return input.trim()
     .replace(/^(?:(?:hey|hello|hi)[, ]+)?(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:trace|look\s*up|search(?:\s+for)?|investigate|find|check)\s+/i, "")
-    .replace(/^(?:(?:an?|my|the)\s+)?(?:email address|email|user name|username|handle|full name|name|ip address|ipv4|ip|telegram(?: username| account)?|footprint|social(?: profile)?)\s*(?::|=|\s+(?:is\s+)?)\s*/i, "")
+    .replace(/^(?:(?:an?|my|the)\s+)?(?:discord(?: user)?(?: id| profile)?|user id|email address|email|user name|username|handle|full name|name|ip address|ipv4|ip|telegram(?: username| account)?|footprint|social(?: profile)?)\s*(?::|=|\s+(?:is\s+)?)\s*/i, "")
     .trim();
 }
 
@@ -24,9 +25,12 @@ export function routeTraceQuery(input: string, selected: TraceMode = "auto"): Tr
   const query = cleanTraceRequest(input);
   const email = query.match(/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/i)?.[0];
   const labelFor = (module: KryptoniteModule) => LABELS[module];
+  const discordId = extractDiscordId(query);
+  const discordRoute = (id: string) => ({ module: "discordProfile" as const, query: id, label: "Discord public profile" });
 
-  if (/^\d{15,25}$/.test(query) || /^<@!?\d{15,25}>$/.test(query) || /discord(?:app)?\.com\/users?\/\d{15,25}/i.test(query)) {
-    return { error: "Discord IDs aren’t an enabled lookup mode here. Choose one of the supported modes instead." };
+  if (selected === "discordProfile") {
+    if (!discordId) return { error: "Enter a valid Discord user ID, mention, or profile URL for a public-profile lookup." };
+    return discordRoute(discordId);
   }
   if (selected !== "auto") {
     if (selected === "email") {
@@ -39,6 +43,10 @@ export function routeTraceQuery(input: string, selected: TraceMode = "auto"): Tr
     return { module: selected, query: normalized, label: labelFor(selected) };
   }
 
+  if (discordId) return discordRoute(discordId);
+  if (/^\d{15,25}$/.test(query) || /^<@!?\d{15,25}>$/.test(query) || /discord(?:app)?\.com\/users?\/\d{15,25}/i.test(query)) {
+    return { error: "That doesn’t look like a valid Discord snowflake. Use a current Discord user ID, mention, or profile URL." };
+  }
   if (email) return { module: "email", query: email.toLowerCase(), label: labelFor("email") };
   if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(query)) return { module: "ip", query, label: labelFor("ip") };
   const telegram = query.match(/^(?:https?:\/\/)?(?:www\.)?t\.me\/([a-z0-9_]{5,32})\/?$/i);

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BarChart3, Bot, ChevronDown, ChevronUp, Database, ExternalLink, KeyRound, Lock, MessageCircle, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, Skull, UserRound } from "lucide-react";
 import type { BreachResult } from "../../lib/breach";
 import type { KryptoniteLookupResult } from "../../lib/kryptonite";
+import { DEFAULT_OPTS, planModules } from "../../lib/engine";
 import { routeTraceQuery, type TraceMode } from "../../lib/trace-routing";
 import {
   KRYPTONITE_MODULES, kryptoniteLookup, loadKryptoniteProxy, setKryptoniteCredentials,
@@ -56,7 +57,7 @@ function BreachCard({ r }: { r: BreachResult }) {
 
 /** Visualize the count returned by the existing k-anonymity password check.
  * The password itself never leaves the device; only its hash prefix is sent. */
-type LookupGraphItem = { label: string; returned: number; reported?: number };
+type LookupGraphItem = { label: string; returned: number; reported?: number; records?: unknown[] };
 
 function GraphDisclosure({ title, summary, children }: { title: string; summary: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -78,23 +79,39 @@ function GraphDisclosure({ title, summary, children }: { title: string; summary:
   );
 }
 
-function LookupCountsGraph({ title, items, emptyLabel }: { title: string; items: LookupGraphItem[]; emptyLabel: string }) {
+function LookupCountsGraph({ title, items, emptyLabel, showCredentials }: { title: string; items: LookupGraphItem[]; emptyLabel: string; showCredentials: boolean }) {
   const max = Math.max(1, ...items.map((item) => item.returned));
+  const [selected, setSelected] = useState<string | null>(null);
+  const active = items.find((item) => item.label === selected);
   return (
-    <div role="img" aria-label={`${title} lookup counts graph`} className="space-y-2.5">
+    <div aria-label={`${title} lookup counts graph`} className="space-y-2.5">
       {items.length ? items.map((item) => (
-        <div key={item.label} className="grid grid-cols-[minmax(100px,.6fr)_minmax(64px,1fr)_auto] items-center gap-3">
+        <button key={item.label} type="button" onClick={() => setSelected((current) => current === item.label ? null : item.label)}
+          aria-expanded={selected === item.label} aria-label={`Open ${item.label} graph rows`}
+          className="focusable grid w-full grid-cols-[minmax(100px,.6fr)_minmax(64px,1fr)_auto] items-center gap-3 rounded-md px-1 py-1 text-left hover:bg-ink-800/50">
           <span className="truncate font-mono text-[9px] uppercase tracking-wide text-ink-400" title={item.label}>{item.label}</span>
           <div className="h-2 overflow-hidden rounded-full bg-ink-800">
             <div className="h-full rounded-full bg-gradient-to-r from-signal/70 to-signal transition-[width] duration-500"
               style={{ width: item.returned ? `${Math.max(3, (item.returned / max) * 100)}%` : "0%" }} />
           </div>
-          <span className="min-w-14 text-right font-mono text-[10px] tabular-nums text-ink-200">
+          <span className="inline-flex min-w-14 items-center justify-end gap-1.5 font-mono text-[10px] tabular-nums text-ink-200">
             {item.returned.toLocaleString()}{item.reported !== undefined && item.reported > item.returned ? ` / ${item.reported.toLocaleString()}` : ""}
+            {selected === item.label ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
           </span>
-        </div>
+        </button>
       )) : <p className="py-4 text-center text-xs text-ink-500">{emptyLabel}</p>}
-      <p className="border-t border-ink-800 pt-2 text-[9px] leading-relaxed text-ink-600">Counts show records returned by the selected sources; a zero or missing bar does not prove an identifier is absent elsewhere.</p>
+      {active && (
+        <div className="space-y-2 rounded-lg border border-ink-800 bg-ink-950/70 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <h5 className="text-[10px] font-semibold text-ink-200">Rows · {active.label}</h5>
+            <span className="font-mono text-[9px] text-ink-500">{active.records?.length ?? 0} returned</span>
+          </div>
+          {active.records?.length ? active.records.map((record, index) => (
+            <ExpandableGraphRecord key={`${active.label}:${index}`} record={record} index={index} source={active.label} showCredentials={showCredentials} />
+          )) : <p className="py-2 text-[10px] text-ink-500">This source returned a count only; no row details are available to open.</p>}
+        </div>
+      )}
+      <p className="border-t border-ink-800 pt-2 text-[9px] leading-relaxed text-ink-600">Counts show records returned by the selected sources; a zero or missing bar does not prove an identifier is absent elsewhere. Select a bar to open its returned rows.</p>
     </div>
   );
 }
@@ -110,16 +127,17 @@ function emailLookupGraphItems(results: BreachResult[], data: KryptoniteLookupRe
       const count = Number(numeric.replace("~", ""));
       if (!Number.isFinite(count)) continue;
       const label = /keyless corpus/i.test(row.k) ? `${result.source} breaches` : `${result.source} · ${row.k}`;
-      items.push({ label, returned: count });
+      items.push({ label, returned: count, records: result.list ?? [] });
       found = true;
     }
-    if (!found) items.push({ label: result.source, returned: 0 });
+    if (!found) items.push({ label: result.source, returned: 0, records: result.list ?? [] });
   }
   for (const group of data?.groups ?? []) {
     items.push({
       label: `Kryptonite · ${group.name}`,
       returned: group.records.length,
       reported: group.count,
+      records: group.records,
     });
   }
   const accountCandidates = (data?.extras ?? []).filter((extra) => /account|platform|social/i.test(extra.name));
@@ -331,6 +349,52 @@ function sensitiveFieldCount(value: unknown): number {
   if (!value || typeof value !== "object") return 0;
   return Object.entries(value as Record<string, unknown>).reduce((count, [key, nested]) =>
     count + (SENSITIVE_FIELD.test(key) ? 1 : sensitiveFieldCount(nested)), 0);
+}
+
+function ExpandableGraphRecord({ record, index, source, showCredentials }: { record: unknown; index: number; source: string; showCredentials: boolean }) {
+  const raw = record && typeof record === "object" && !Array.isArray(record)
+    ? record as Record<string, unknown>
+    : { value: record };
+  const primary = ["username", "email", "user", "id", "title", "name", "date"]
+    .map((key) => raw[key]).find((value) => value !== undefined && value !== null && value !== "");
+  const safe = credentialSafe(raw, showCredentials) as Record<string, unknown>;
+  const fields = Object.entries(safe).filter(([key, value]) =>
+    !["source", "source_name", "redacted", "links"].includes(key) && value !== null && value !== undefined && value !== "");
+  const redacted = Array.isArray(raw.redacted) ? raw.redacted.map(String) : [];
+  const links = Array.isArray(raw.links) ? raw.links.flatMap((link) => {
+    if (!link || typeof link !== "object") return [];
+    const item = link as Record<string, unknown>;
+    const url = safeHttpsUrl(item.url);
+    return url ? [{ label: String(item.label ?? "Open source"), url }] : [];
+  }) : [];
+  return (
+    <details className="group rounded-lg border border-ink-800 bg-ink-950/70">
+      <summary className="focusable flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-[11px] text-ink-200">
+        <span className="rounded bg-ink-800 px-1.5 py-0.5 font-mono text-[9px] text-ink-400">#{index + 1}</span>
+        <span className="min-w-0 flex-1 truncate">{primary === undefined ? `Record ${index + 1}` : readableValue(primary)}</span>
+        <span className="text-[9px] text-ink-500">{source}</span>
+        <ChevronDown size={13} className="shrink-0 text-ink-500 transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="border-t border-ink-800 px-3 py-3">
+        {redacted.length > 0 && <p className="mb-2 rounded-md border border-amberish/20 bg-amberish/5 px-2 py-1.5 text-[10px] text-amberish">Source marked these fields as withheld: {redacted.join(", ")}</p>}
+        {fields.length ? (
+          <dl className="grid grid-cols-[minmax(90px,.35fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5">
+            {fields.map(([key, value]) => (
+              <div key={key} className="contents">
+                <dt className="break-words font-mono text-[9px] uppercase tracking-wider text-ink-500">{key.replace(/[_-]+/g, " ")}</dt>
+                <dd className="min-w-0 break-words text-[11px] leading-relaxed text-ink-200">{readableValue(value)}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : <p className="text-[10px] text-ink-500">No row details were returned.</p>}
+        {!!links.length && (
+          <div className="mt-3 flex flex-wrap gap-2 border-t border-ink-800 pt-2">
+            {links.map((link, linkIndex) => <a key={`${link.url}:${linkIndex}`} href={link.url} target="_blank" rel="noreferrer" className="focusable rounded-md border border-ink-700 px-2 py-1 text-[9px] text-ink-300 hover:text-white">{link.label} <ExternalLink size={9} className="inline" /></a>)}
+          </div>
+        )}
+      </div>
+    </details>
+  );
 }
 
 function CorporaCards({ data, onPivot, showCredentials }: {
@@ -658,10 +722,21 @@ function CorporaCards({ data, onPivot, showCredentials }: {
 
 /* ------------------------------ tracer graph ------------------------------ */
 
-function LiveTraceGraph({ data, target, busy }: { data: KryptoniteLookupResult | null; target: string; busy: boolean }) {
-  const sources = [...(data?.groups ?? [])].sort((a, b) =>
+function LiveTraceGraph({ data, target, busy, showCredentials }: { data: KryptoniteLookupResult | null; target: string; busy: boolean; showCredentials: boolean }) {
+  const [selectedSource, setSelectedSource] = useState<string | null>(null);
+  const [visibleRows, setVisibleRows] = useState(100);
+  const baseSources = data?.groups ?? [];
+  const extraSources = (data?.extras ?? [])
+    .filter((extra) => !baseSources.some((group) => group.name === extra.name))
+    .map((extra) => ({
+      name: extra.name,
+      records: Array.isArray(extra.value) ? extra.value : [extra.value],
+      count: Array.isArray(extra.value) ? extra.value.length : 1,
+    }));
+  const sources = [...baseSources, ...extraSources].sort((a, b) =>
     b.records.length - a.records.length || (b.count ?? 0) - (a.count ?? 0) || a.name.localeCompare(b.name),
   );
+  const activeSource = sources.find((source) => source.name === selectedSource) ?? null;
   const rowHeight = 54;
   const height = Math.max(180, 72 + sources.length * rowHeight);
   const rootY = sources.length ? 36 + ((sources.length - 1) * rowHeight) / 2 : height / 2;
@@ -682,7 +757,7 @@ function LiveTraceGraph({ data, target, busy }: { data: KryptoniteLookupResult |
       </header>
       {sources.length ? (
         <div className="max-h-[420px] overflow-auto p-3">
-          <svg viewBox={`0 0 760 ${height}`} role="img" aria-label={`Trace graph for ${target}, sorted by returned record count`} className="w-full min-w-[640px]">
+          <svg viewBox={`0 0 760 ${height}`} role="group" aria-label={`Interactive trace graph for ${target}, sorted by returned record count`} className="w-full min-w-[640px]">
             <defs>
               <linearGradient id="trace-line" x1="0" x2="1">
                 <stop offset="0" stopColor="#64748b" stopOpacity=".55" />
@@ -695,13 +770,17 @@ function LiveTraceGraph({ data, target, busy }: { data: KryptoniteLookupResult |
               const reported = source.count ?? returned;
               const section = sectionOf(source.name, source.records);
               const color = section === "stealer" ? "#fb7185" : section === "breach" ? "#fbbf24" : section === "social" ? "#34d399" : "#94a3b8";
-              return <g key={`${source.name}:${index}`}>
-                <path d={`M 154 ${rootY} C 230 ${rootY}, 230 ${y}, 294 ${y}`} fill="none" stroke="url(#trace-line)" strokeWidth="1.5" />
-                <path d={`M 314 ${y} C 395 ${y}, 395 ${y}, 478 ${y}`} fill="none" stroke={color} strokeOpacity=".55" strokeWidth="1.5" />
-                <circle cx="300" cy={y} r="7" fill="#0f172a" stroke={color} strokeWidth="2" />
-                <circle cx="484" cy={y} r="7" fill={color} fillOpacity=".9" />
+              const selected = selectedSource === source.name;
+              const openSource = () => { setSelectedSource(selected ? null : source.name); setVisibleRows(100); };
+              return <g key={`${source.name}:${index}`} role="button" tabIndex={0} aria-label={`Open ${source.name}: ${returned} returned rows`} aria-pressed={selected}
+                className="cursor-pointer outline-none" onClick={openSource}
+                onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openSource(); } }}>
+                <path d={`M 154 ${rootY} C 230 ${rootY}, 230 ${y}, 294 ${y}`} fill="none" stroke="url(#trace-line)" strokeWidth={selected ? 3 : 1.5} />
+                <path d={`M 314 ${y} C 395 ${y}, 395 ${y}, 478 ${y}`} fill="none" stroke={color} strokeOpacity={selected ? 1 : .55} strokeWidth={selected ? 3 : 1.5} />
+                <circle cx="300" cy={y} r={selected ? 9 : 7} fill="#0f172a" stroke={color} strokeWidth={selected ? 3 : 2} />
+                <circle cx="484" cy={y} r={selected ? 9 : 7} fill={color} fillOpacity=".9" />
                 <text x="324" y={y - 3} fill="#e2e8f0" fontSize="12" fontWeight="600">{source.name.length > 26 ? `${source.name.slice(0, 24)}…` : source.name}</text>
-                <text x="324" y={y + 13} fill="#94a3b8" fontSize="10">{section === "other" ? "Public source" : section === "stealer" ? "Credential corpus" : section === "breach" ? "Breach corpus" : "Social source"}</text>
+                <text x="324" y={y + 13} fill="#94a3b8" fontSize="10">{section === "other" ? "Public source" : section === "stealer" ? "Credential corpus" : section === "breach" ? "Breach corpus" : "Social source"} · select to open rows</text>
                 <text x="504" y={y + 4} fill="#e2e8f0" fontSize="12" fontWeight="600">{returned.toLocaleString()} returned</text>
                 {reported > returned ? <text x="620" y={y + 4} fill="#fbbf24" fontSize="10">of {reported.toLocaleString()} reported</text> : null}
               </g>;
@@ -710,6 +789,30 @@ function LiveTraceGraph({ data, target, busy }: { data: KryptoniteLookupResult |
             <text x="132" y={rootY + 4} textAnchor="middle" fill="#e2e8f0" fontSize="10" fontWeight="700">Q</text>
             <text x="12" y={rootY + 40} fill="#94a3b8" fontSize="10">{target.length > 20 ? `${target.slice(0, 18)}…` : target}</text>
           </svg>
+          {activeSource && (
+            <div className="mt-3 space-y-2 rounded-xl border border-ink-700 bg-ink-950/70 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-semibold text-ink-100">{activeSource.name}</h4>
+                  <p className="mt-0.5 text-[10px] text-ink-500">{activeSource.records.length.toLocaleString()} returned rows · click a row to expand its fields</p>
+                </div>
+                <button type="button" onClick={() => setSelectedSource(null)} className="focusable rounded-md border border-ink-700 px-2 py-1 text-[9px] text-ink-400 hover:text-ink-100">Close rows</button>
+              </div>
+              {activeSource.records.length ? (
+                <div className="max-h-[420px] space-y-1.5 overflow-auto pr-1">
+                  {activeSource.records.slice(0, visibleRows).map((record, index) => (
+                    <ExpandableGraphRecord key={`${activeSource.name}:${index}`} record={record} index={index} source={activeSource.name} showCredentials={showCredentials} />
+                  ))}
+                  {visibleRows < activeSource.records.length && (
+                    <button type="button" onClick={() => setVisibleRows((count) => Math.min(activeSource.records.length, count + 100))}
+                      className="focusable mt-1 w-full rounded-lg border border-ink-700 py-2 text-[10px] text-ink-400 hover:text-ink-100">
+                      Load next {Math.min(100, activeSource.records.length - visibleRows)} rows
+                    </button>
+                  )}
+                </div>
+              ) : <p className="text-[10px] text-ink-500">This source returned a count but no row details.</p>}
+            </div>
+          )}
         </div>
       ) : data ? (
         <div className="space-y-3 px-4 py-5">
@@ -768,6 +871,40 @@ const ACKNOWLEDGEMENTS = [
   (label: string) => `Thanks, I have the ${label} identifier. Checking its supported sources now.`,
 ];
 const pick = <T,>(items: T[]): T => items[Math.floor(Math.random() * items.length)];
+
+/** Public Discord profile only. The Kryptonite Discord endpoint is intentionally
+ * excluded because its own description combines profiles with leaked tokens,
+ * IP/device data, and credential hits; this route calls IntelZ's existing
+ * public-profile module instead and never submits the ID to Kryptonite. */
+async function publicDiscordProfileLookup(id: string): Promise<KryptoniteLookupResult> {
+  const profileModule = planModules(id, "discord", { ...DEFAULT_OPTS, pivots: false }, ["discord profile"])[0];
+  if (!profileModule) {
+    return { result: { source: "Public Discord profile", status: "err", rows: [{ k: "status", v: "Public profile lookup is unavailable." }] }, groups: [] };
+  }
+  const profile = await profileModule.run();
+  const status = profile.status === "warn" || profile.status === "err" ? profile.status : "ok";
+  const source = `Public Discord profile · ${profile.source}`;
+  const profileFields = Object.fromEntries(profile.rows.map((row) => [row.k, row.v]));
+  const safeLinks = (profile.links ?? []).flatMap((link) => {
+    const url = safeHttpsUrl(link.url);
+    return url ? [{ label: link.label, url }] : [];
+  });
+  const safeImages = (profile.images ?? []).flatMap((image) => {
+    const url = safeHttpsUrl(image.url);
+    return url ? [{ label: image.label, url }] : [];
+  });
+  const record = {
+    source_name: source,
+    ...profileFields,
+    ...(safeLinks.length ? { links: safeLinks } : {}),
+    ...(safeImages.length ? { images: safeImages } : {}),
+  };
+  return {
+    result: { source, status, rows: profile.rows, links: safeLinks, note: profile.note, tags: profile.tags },
+    groups: [{ name: source, records: [record], count: 1 }],
+    stats: { breaches: 0, stealer: 0, social: 0, platforms: 0 },
+  };
+}
 
 
 export function BreachView() {
@@ -882,7 +1019,7 @@ export function BreachView() {
       return;
     }
     if (/^(?:help|what can you do|what can i search|show modes)[?!. ]*$/i.test(input)) {
-      const modes = KRYPTONITE_MODULES.map((mode) => mode.label).join(", ");
+      const modes = [...KRYPTONITE_MODULES.map((mode) => mode.label), "public Discord profile"].join(", ");
       setTraceMessages((messages) => [...messages, { role: "assistant", text: `I can route these enabled lookups: ${modes}. Choose a mode below or send an identifier directly.` }]);
       setKrypQ("");
       return;
@@ -909,7 +1046,9 @@ export function BreachView() {
       text: pick(ACKNOWLEDGEMENTS)(route.label),
     }]);
     try {
-      const data = await kryptoniteLookup(krypProxy, route.module, route.query);
+      const data = route.module === "discordProfile"
+        ? await publicDiscordProfileLookup(route.query)
+        : await kryptoniteLookup(krypProxy, route.module, route.query);
       const displayResult = { ...data.result, source: "Tracer" };
       setKrypData(data);
       setKrypResult(displayResult);
@@ -1008,7 +1147,7 @@ export function BreachView() {
                 <div className="border-t border-ink-800 p-3">
                   <p className="mb-2 px-1 font-mono text-[9px] uppercase tracking-[.16em] text-ink-500">Choose a lookup mode · or leave on auto</p>
                   <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Tracer lookup modes">
-                    {[{ id: "auto" as const, label: "Auto" }, ...KRYPTONITE_MODULES.map(({ id, label }) => ({ id, label }))].map(({ id, label }) => (
+                    {[{ id: "auto" as const, label: "Auto" }, ...KRYPTONITE_MODULES.map(({ id, label }) => ({ id, label })), { id: "discordProfile" as const, label: "Discord public profile" }].map(({ id, label }) => (
                       <button key={id} type="button" onClick={() => setTraceMode(id)} aria-pressed={traceMode === id}
                         className={cn("focusable rounded-lg border px-2.5 py-1.5 text-[10px] transition-colors", traceMode === id ? "border-blood/50 bg-blood/10 text-blood" : "border-ink-700 bg-ink-850 text-ink-400 hover:text-ink-200")}>
                         {label}
@@ -1017,7 +1156,7 @@ export function BreachView() {
                   </div>
                   <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => { event.preventDefault(); void runTracer(); }}>
                     <input value={krypQ} onChange={(event) => setKrypQ(event.target.value)}
-                      placeholder={traceMode === "auto" ? "Ask naturally or enter an email, username, name, Telegram link, or IPv4" : KRYPTONITE_MODULES.find((mode) => mode.id === traceMode)?.placeholder}
+                      placeholder={traceMode === "auto" ? "Ask naturally or enter an email, username, name, Telegram link, IPv4, or Discord user ID" : traceMode === "discordProfile" ? "Discord user ID, mention, or profile URL" : KRYPTONITE_MODULES.find((mode) => mode.id === traceMode)?.placeholder}
                       aria-label="Request or identifier to trace" spellCheck={false} autoComplete="off"
                       className={cn(inputCls, "h-11 flex-1 bg-ink-950/70")} />
                     <Btn kind="solid" className="h-11 px-4" disabled={!krypQ.trim() || krypBusy}>
@@ -1038,7 +1177,7 @@ export function BreachView() {
                   title={`${traceModuleLabel || "Tracer"} lookup graph`}
                   summary={krypBusy ? `Building the graph for ${traceModuleLabel || "this lookup"}…` : `${traceGroups.length} source groups · ${traceGroups.reduce((n, group) => n + group.records.length, 0).toLocaleString()} returned rows`}
                 >
-                  <LiveTraceGraph data={krypData} target={krypQ} busy={krypBusy} />
+                  <LiveTraceGraph data={krypData} target={krypQ} busy={krypBusy} showCredentials={krypCreds} />
                 </GraphDisclosure>
               )}
               {krypResult && (
@@ -1121,7 +1260,7 @@ export function BreachView() {
                 {tab === "email" && busy && (
                   <div className="mt-3">
                     <GraphDisclosure title="Email exposure lookup graph" summary="Lookup is running; source counts will populate as results arrive.">
-                      <LookupCountsGraph title="Email exposure" items={emailLookupGraphItems(results, emailKrypData)} emptyLabel="Waiting for HIBP, XposedOrNot, and Kryptonite to return counts…" />
+                      <LookupCountsGraph title="Email exposure" items={emailLookupGraphItems(results, emailKrypData)} emptyLabel="Waiting for HIBP, XposedOrNot, and Kryptonite to return counts…" showCredentials={krypCreds} />
                     </GraphDisclosure>
                   </div>
                 )}
@@ -1131,7 +1270,7 @@ export function BreachView() {
                 {tab === "email" && (
                   <div className="md:col-span-2">
                     <GraphDisclosure title="Email exposure lookup graph" summary="Open to compare breach, paste, and Kryptonite source counts for this email.">
-                      <LookupCountsGraph title="Email exposure" items={emailLookupGraphItems(results, emailKrypData)} emptyLabel="No source counts were returned for this lookup." />
+                      <LookupCountsGraph title="Email exposure" items={emailLookupGraphItems(results, emailKrypData)} emptyLabel="No source counts were returned for this lookup." showCredentials={krypCreds} />
                     </GraphDisclosure>
                   </div>
                 )}
