@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
-import emblemUrl from "../assets/intelz-mark.svg";
+import emblemUrl from "../assets/intelz-guardian.png";
 
-/** One shared, static emblem for the landing, app chrome and browser tab. */
+/** Shared IntelZ emblem used throughout the landing page and workspace. */
 export default function AllSeeingEye({ size = 300, className, style }: {
   size?: number;
   className?: string;

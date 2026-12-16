@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 import { Check, Copy, X } from "lucide-react";
 import { cn } from "../utils/cn";
 import { seedRand } from "../lib/engine";
-import intelzMarkUrl from "../assets/intelz-mark.svg";
+import intelzGuardianUrl from "../assets/intelz-guardian.png";
 
-export const seeingEyeLogoUrl = intelzMarkUrl;
+export const seeingEyeLogoUrl = intelzGuardianUrl;
 
 /* ---------- flat button, cut corners ---------- */
 export function Btn({ children, onClick, kind = "ghost", className, disabled, title, type }: {
@@ -274,8 +274,8 @@ export function GoogleGlyph({ size = 14, className }: { size?: number; className
 export function Wordmark({ className, compact }: { className?: string; compact?: boolean }) {
   return (
     <div className={cn("flex items-center gap-2.5 select-none", className)}>
-      <img src={intelzMarkUrl} alt="" aria-hidden="true" className="size-8 rounded-xl" />
-      {!compact && <span className="font-disp font-semibold tracking-tight text-[16px] text-ink-100">Intel<span className="text-blood">Z</span></span>}
+      <img src={intelzGuardianUrl} alt="" aria-hidden="true" className="intelz-mark-image size-9 shrink-0 rounded-lg object-cover" />
+      {!compact && <span className="font-disp font-semibold tracking-tight text-[15px] text-ink-100">IntelZ</span>}
     </div>
   );
 }
