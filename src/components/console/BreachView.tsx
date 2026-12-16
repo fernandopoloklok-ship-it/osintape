@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BarChart3, Bot, ChevronDown, ChevronUp, Database, ExternalLink, KeyRound, Lock, MessageCircle, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, Skull, UserRound } from "lucide-react";
+import { BarChart3, Bot, ChevronDown, ChevronUp, Database, ExternalLink, KeyRound, Lock, MessageCircle, Radar, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, Skull, UserRound } from "lucide-react";
 import type { BreachResult } from "../../lib/breach";
 import type { KryptoniteLookupResult } from "../../lib/kryptonite";
 import { DEFAULT_OPTS, planModules } from "../../lib/engine";
@@ -57,8 +57,8 @@ function BreachCard({ r }: { r: BreachResult }) {
  * The password itself never leaves the device; only its hash prefix is sent. */
 type LookupGraphItem = { label: string; returned: number; reported?: number; records?: unknown[] };
 
-function GraphDisclosure({ title, summary, children }: { title: string; summary: string; children: React.ReactNode }) {
-  const [open, setOpen] = useState(false);
+function GraphDisclosure({ title, summary, children, defaultOpen = false }: { title: string; summary: string; children: React.ReactNode; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
   return (
     <section className="overflow-hidden rounded-xl border border-ink-700 bg-ink-900/70">
       <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open}
@@ -77,20 +77,48 @@ function GraphDisclosure({ title, summary, children }: { title: string; summary:
   );
 }
 
+function EmailScanStatus({ seconds }: { seconds: number }) {
+  return (
+    <section className="anim-card relative overflow-hidden rounded-2xl border border-signal/20 bg-gradient-to-br from-signal/[.08] via-ink-900/80 to-ink-950 p-5 sm:p-6" aria-live="polite">
+      <div className="pointer-events-none absolute -right-8 -top-10 size-40 rounded-full bg-signal/[.06] blur-3xl" />
+      <div className="relative flex items-center gap-4 sm:gap-5">
+        <div className="relative grid size-16 shrink-0 place-items-center rounded-full border border-signal/20 bg-ink-950/80 text-signal">
+          <span className="absolute inset-0 rounded-full border border-signal/20 animate-ping [animation-duration:2.4s]" />
+          <span className="absolute inset-1 rounded-full border border-dashed border-signal/30 animate-[spin_12s_linear_infinite]" />
+          <span className="absolute inset-2 rounded-full bg-[conic-gradient(from_0deg,transparent_0deg,rgba(52,211,153,.22)_72deg,transparent_115deg)] animate-[spin_2.2s_linear_infinite]" />
+          <Radar size={21} className="relative z-10" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h3 className="text-sm font-semibold text-ink-100">Searching Kryptonite</h3>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-signal/20 bg-signal/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-signal"><span className="size-1.5 rounded-full bg-signal animate-pulse" />live</span>
+          </div>
+          <p className="mt-1 text-xs leading-relaxed text-ink-400">Waiting for the source response. A result or an explicit error will appear here; no reply is not treated as a clean result.</p>
+          <div className="mt-3 flex items-center gap-2 font-mono text-[10px] text-ink-500">
+            <span className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-ink-800"><span className="absolute inset-y-0 w-1/3 rounded-full bg-gradient-to-r from-transparent via-signal to-transparent animate-[scan-sweep_1.5s_ease-in-out_infinite]" /></span>
+            <span className="tabular-nums">{seconds}s</span>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function LookupCountsGraph({ title, items, emptyLabel, showCredentials }: { title: string; items: LookupGraphItem[]; emptyLabel: string; showCredentials: boolean }) {
   const max = Math.max(1, ...items.map((item) => item.returned));
   const [selected, setSelected] = useState<string | null>(null);
   const active = items.find((item) => item.label === selected);
   return (
     <div aria-label={`${title} lookup counts graph`} className="space-y-2.5">
-      {items.length ? items.map((item) => (
+      {items.length ? items.map((item, index) => (
         <button key={item.label} type="button" onClick={() => setSelected((current) => current === item.label ? null : item.label)}
           aria-expanded={selected === item.label} aria-label={`Open ${item.label} graph rows`}
-          className="focusable grid w-full grid-cols-[minmax(100px,.6fr)_minmax(64px,1fr)_auto] items-center gap-3 rounded-md px-1 py-1 text-left hover:bg-ink-800/50">
+          style={{ animationDelay: `${Math.min(index, 8) * 70}ms` }}
+          className={cn("focusable animate-[intelz-enter_420ms_ease-out_both] grid w-full grid-cols-[minmax(100px,.6fr)_minmax(64px,1fr)_auto] items-center gap-3 rounded-md px-1 py-1 text-left transition-colors hover:bg-ink-800/50", selected === item.label && "bg-signal/[.08] ring-1 ring-signal/20")}>
           <span className="truncate font-mono text-[9px] uppercase tracking-wide text-ink-400" title={item.label}>{item.label}</span>
           <div className="h-2 overflow-hidden rounded-full bg-ink-800">
-            <div className="h-full rounded-full bg-gradient-to-r from-signal/70 to-signal transition-[width] duration-500"
-              style={{ width: item.returned ? `${Math.max(3, (item.returned / max) * 100)}%` : "0%" }} />
+            <div className="h-full origin-left rounded-full bg-gradient-to-r from-signal/70 to-signal animate-[intelz-bar-grow_750ms_cubic-bezier(.2,.8,.2,1)_both]"
+              style={{ width: item.returned ? `${Math.max(3, (item.returned / max) * 100)}%` : "0%", animationDelay: `${Math.min(index, 8) * 90}ms` }} />
           </div>
           <span className="inline-flex min-w-14 items-center justify-end gap-1.5 font-mono text-[10px] tabular-nums text-ink-200">
             {item.returned.toLocaleString()}{item.reported !== undefined && item.reported > item.returned ? ` / ${item.reported.toLocaleString()}` : ""}
@@ -99,7 +127,7 @@ function LookupCountsGraph({ title, items, emptyLabel, showCredentials }: { titl
         </button>
       )) : <p className="py-4 text-center text-xs text-ink-500">{emptyLabel}</p>}
       {active && (
-        <div className="space-y-2 rounded-lg border border-ink-800 bg-ink-950/70 p-3">
+        <div className="animate-[intelz-enter_280ms_ease-out_both] space-y-2 rounded-lg border border-ink-800 bg-ink-950/70 p-3">
           <div className="flex items-center justify-between gap-2">
             <h5 className="text-[10px] font-semibold text-ink-200">Rows · {active.label}</h5>
             <span className="font-mono text-[9px] text-ink-500">{active.records?.length ?? 0} returned</span>
@@ -116,7 +144,9 @@ function LookupCountsGraph({ title, items, emptyLabel, showCredentials }: { titl
 
 function emailLookupGraphItems(results: BreachResult[], data: KryptoniteLookupResult | null): LookupGraphItem[] {
   const items: LookupGraphItem[] = [];
+  const hasKryptoniteDetails = (data?.groups?.length ?? 0) > 0 || (data?.extras?.length ?? 0) > 0;
   for (const result of results) {
+    if (hasKryptoniteDetails && /kryptonite/i.test(result.source)) continue;
     let found = false;
     for (const row of result.rows) {
       if (!/^(breaches?|breach count|pastes?|keyless corpus|seen in breaches)$/i.test(row.k.trim())) continue;
@@ -916,6 +946,7 @@ export function BreachView() {
   const [emailKrypData, setEmailKrypData] = useState<KryptoniteLookupResult | null>(null);
   const [emailKrypResult, setEmailKrypResult] = useState<BreachResult | null>(null);
   const [emailKrypBusy, setEmailKrypBusy] = useState(false);
+  const [emailElapsed, setEmailElapsed] = useState(0);
   const [krypQ, setKrypQ] = useState("");
   const [krypBusy, setKrypBusy] = useState(false);
   const [krypResult, setKrypResult] = useState<BreachResult | null>(null);
@@ -929,6 +960,14 @@ export function BreachView() {
   const [traceMode, setTraceMode] = useState<TraceMode>("auto");
   const krypProxy = loadKryptoniteProxy();
   const traceGroups = krypData?.groups ?? [];
+
+  useEffect(() => {
+    if (!emailKrypBusy) return;
+    const started = Date.now();
+    setEmailElapsed(0);
+    const timer = setInterval(() => setEmailElapsed(Math.round((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [emailKrypBusy]);
 
   // A slow module legitimately takes over a minute. A frozen "Querying" badge
   // is indistinguishable from a hung tab, so count the seconds out loud and
@@ -963,6 +1002,7 @@ export function BreachView() {
       const kryptoniteCard = { ...kryptonite.result, source: "Kryptonite · Email" };
       setEmailKrypData(kryptonite);
       setEmailKrypResult(kryptoniteCard);
+      setResults([kryptoniteCard]);
       pushEvent(
         kryptoniteCard.status === "ok" ? "ok" : kryptoniteCard.status === "warn" ? "warn" : "err",
         `Kryptonite email query → ${kryptoniteCard.status.toUpperCase()}`,
@@ -979,6 +1019,9 @@ export function BreachView() {
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Email exposure lookup failed.";
+      const failed: BreachResult = { source: "Kryptonite · Email", status: "err", rows: [{ k: "status", v: msg }], note: "The source did not return a usable result. This is not evidence that the address is absent from indexed records." };
+      setEmailKrypResult(failed);
+      setResults([failed]);
       pushEvent("err", `email exposure ${q} → ${msg}`);
       toast(msg, "err");
     } finally {
@@ -1229,30 +1272,23 @@ export function BreachView() {
 
           {tab !== "tracer" && <div className="mt-6">
             {results.length === 0 ? (
-              <>
-                <Empty
-                  icon={tab === "email" ? <ShieldCheck size={26} /> : <KeyRound size={26} />}
-                  title={busy ? "Querying sources…" : tab === "email" ? "No check run yet" : "No password checked yet"}
-                  sub={tab === "email" ? "Kryptonite email source is queried" : "k-anonymity: your password never leaves this device"}
-                />
-                {tab === "email" && busy && (
-                  <div className="mt-3">
-                    <GraphDisclosure title="Email exposure lookup graph" summary="Lookup is running; source counts will populate as results arrive.">
-                      <LookupCountsGraph title="Email exposure" items={emailLookupGraphItems(results, emailKrypData)} emptyLabel="Waiting for Kryptonite to return counts…" showCredentials={krypCreds} />
-                    </GraphDisclosure>
-                  </div>
-                )}
-              </>
+              tab === "email" && busy
+                ? <EmailScanStatus seconds={emailElapsed} />
+                : <Empty
+                    icon={tab === "email" ? <ShieldCheck size={26} /> : <KeyRound size={26} />}
+                    title={tab === "email" ? "No check run yet" : "No password checked yet"}
+                    sub={tab === "email" ? "Run a Kryptonite email lookup to see its source result and records" : "k-anonymity: your password never leaves this device"}
+                  />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {tab === "email" && (
                   <div className="md:col-span-2">
-                    <GraphDisclosure title="Email exposure lookup graph" summary="Open to compare breach, paste, and Kryptonite source counts for this email.">
-                      <LookupCountsGraph title="Email exposure" items={emailLookupGraphItems(results, emailKrypData)} emptyLabel="No source counts were returned for this lookup." showCredentials={krypCreds} />
+                    <GraphDisclosure title="Email exposure lookup graph" summary="Select a source bar to inspect its returned rows." defaultOpen>
+                      <LookupCountsGraph title="Email exposure" items={emailLookupGraphItems(results, emailKrypData)} emptyLabel="The source replied without countable records. Open the result card for its status." showCredentials={krypCreds} />
                     </GraphDisclosure>
                   </div>
                 )}
-                {results.map((r, i) => <BreachCard key={i} r={r} />)}
+                {tab === "password" && results.map((r, i) => <BreachCard key={i} r={r} />)}
                 {tab === "password" && results[0] && (
                   <div className="md:col-span-2">
                     <GraphDisclosure title="Password exposure lookup graph" summary="Open to view the corpus frequency returned for the locally hashed password.">
@@ -1267,10 +1303,11 @@ export function BreachView() {
                 )}
                 {tab === "email" && emailKrypResult && (
                   <div className="md:col-span-2 space-y-3">
-                    {emailKrypData && ((emailKrypData.groups?.length ?? 0) > 0 || (emailKrypData.extras?.length ?? 0) > 0) ? (
-                      <CorporaCards data={emailKrypData} showCredentials={krypCreds} onPivot={(address) => { setEmail(address); void runEmail(address); }} />
-                    ) : (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3"><BreachCard r={emailKrypResult} /></div>
+                    <div className="animate-[intelz-enter_420ms_ease-out_both]"><BreachCard r={emailKrypResult} /></div>
+                    {emailKrypData && ((emailKrypData.groups?.length ?? 0) > 0 || (emailKrypData.extras?.length ?? 0) > 0) && (
+                      <div className="animate-[intelz-enter_520ms_ease-out_both] [animation-delay:100ms]">
+                        <CorporaCards data={emailKrypData} showCredentials={krypCreds} onPivot={(address) => { setEmail(address); void runEmail(address); }} />
+                      </div>
                     )}
                   </div>
                 )}

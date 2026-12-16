@@ -125,6 +125,29 @@ input:focus, textarea:focus, select:focus, button:focus { outline: none; }
 @keyframes intelz-art-sheen { 0%, 22% { transform: translateX(-120%); } 45%, 100% { transform: translateX(120%); } }
 @keyframes intelz-enter { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes intelz-message { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes intelz-bar-grow { from { opacity: .35; transform: scaleX(0); } to { opacity: 1; transform: scaleX(1); } }
+@keyframes scan-sweep { 0% { transform: translateX(-120%); } 100% { transform: translateX(360%); } }
+@keyframes intelz-card-in { from { opacity: 0; filter: blur(3px); } to { opacity: 1; filter: blur(0); } }
+@keyframes intelz-heading-in { from { opacity: 0; transform: translateY(5px); letter-spacing: .025em; } to { opacity: 1; transform: translateY(0); letter-spacing: 0; } }
+
+/* The shared motion tokens used throughout the console. */
+.anim-fade { animation: intelz-enter 380ms cubic-bezier(.2,.7,.2,1) both; }
+.anim-card { animation: intelz-card-in 430ms cubic-bezier(.18,.72,.25,1) both; }
+.intelz-view-head h2 { animation: intelz-heading-in 420ms cubic-bezier(.2,.7,.2,1) both; }
+.intelz-view-head p { animation: intelz-enter 480ms cubic-bezier(.2,.7,.2,1) 55ms both; }
+.intelz-panel { transition: border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease; }
+.intelz-panel:focus-within { border-color: #414141; box-shadow: 0 0 0 1px #ffffff08; }
+.intelz-control { transition: transform 160ms cubic-bezier(.2,.7,.2,1), filter 160ms ease, box-shadow 160ms ease; }
+button:not(:disabled) { -webkit-tap-highlight-color: transparent; transition-property: filter, transform; transition-duration: 160ms; }
+button:not(:disabled):active { filter: brightness(.94); transform: scale(.985); }
+a[href]:hover { filter: brightness(1.12); }
+a[href] { transition: color 150ms ease, filter 150ms ease; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .intelz-panel:hover { transform: translateY(-1px); border-color: #3a3a3a; box-shadow: 0 12px 34px -25px #ffffff28; }
+  .intelz-control:hover { transform: translateY(-1px); filter: brightness(1.06); }
+  .intelz-control:active { transform: translateY(0) scale(.985); }
+  button:not(:disabled):hover { filter: brightness(1.045); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
