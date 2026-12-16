@@ -68,12 +68,12 @@ export function AgentView() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <ViewHead title="Chatbot Tracer" sub="One prompt. Automatic target detection. Every enabled public-source check." />
+      <ViewHead title="Intel Agent" sub="One prompt. Automatic target detection. Every enabled public-source check." />
       <section className="rounded-2xl border border-ink-750 bg-ink-900/75 overflow-hidden">
         <header className="flex items-center gap-3 px-4 py-3 border-b border-ink-800">
           <div className="grid size-9 place-items-center rounded-xl bg-signal/10 text-signal"><Bot size={18} /></div>
           <div className="min-w-0 flex-1">
-            <h2 className="text-sm font-semibold text-ink-100">Tracer assistant</h2>
+            <h2 className="text-sm font-semibold text-ink-100">Intel Agent</h2>
             <p className="text-xs text-ink-500">Runs all enabled checks for the detected identifier type</p>
           </div>
           {running && <span className="inline-flex items-center gap-2 text-xs text-ink-400"><span className="size-1.5 rounded-full bg-signal animate-pulse" />{results.length}/{names.length} checks</span>}

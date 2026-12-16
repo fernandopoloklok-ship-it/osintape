@@ -997,7 +997,7 @@ export function BreachView() {
       const data = route.module === "discordProfile"
         ? await publicDiscordProfileLookup(route.query)
         : await kryptoniteLookup(krypProxy, route.module, route.query);
-      const displayResult = { ...data.result, source: "Tracer" };
+      const displayResult = { ...data.result, source: "Intel Agent" };
       setKrypData(data);
       setKrypResult(displayResult);
       const status = data.result.status;
@@ -1016,7 +1016,7 @@ export function BreachView() {
       setTraceMessages((messages) => [...messages, { role: "assistant", text: summary }]);
     } catch (error) {
       const message = error instanceof Error ? error.message : "The search could not be completed.";
-      const failed: BreachResult = { source: "Tracer", status: "err", rows: [{ k: "status", v: message }] };
+      const failed: BreachResult = { source: "Intel Agent", status: "err", rows: [{ k: "status", v: message }] };
       setKrypData(null);
       setKrypResult(failed);
       pushEvent("err", `trace ${route.label} → failed`);
@@ -1042,7 +1042,7 @@ export function BreachView() {
   return (
     <div>
       <ViewHead
-        title="Exposure & Tracer"
+        title="Exposure & Intel Agent"
         sub="Guided public-source research and privacy-preserving password checks"
         right={
           <label className="flex items-center gap-2 cursor-pointer">
@@ -1056,7 +1056,7 @@ export function BreachView() {
 
       {/* tabs */}
       <div className="inline-flex flex-wrap items-center rounded-xl border border-ink-700 bg-ink-900/70 p-1 gap-1 mb-5">
-        {([["tracer", "Tracer", <Bot key="b" size={14} />], ["email", "Email exposure", <Database key="d" size={14} />], ["password", "Password check", <KeyRound key="k" size={14} />]] as const).map(([v, label, icon]) => (
+        {([["tracer", "Intel Agent", <Bot key="b" size={14} />], ["email", "Email exposure", <Database key="d" size={14} />], ["password", "Password check", <KeyRound key="k" size={14} />]] as const).map(([v, label, icon]) => (
           <button key={v} onClick={() => { setTab(v as Tab); setResults([]); }}
             className={cn(
               "focusable rounded-lg font-medium px-3 h-9 text-[13px] inline-flex items-center gap-2 transition-colors cursor-pointer",
@@ -1075,7 +1075,7 @@ export function BreachView() {
                 <header className="flex items-center gap-3 px-4 py-3 border-b border-ink-800">
                   <div className="grid size-9 place-items-center rounded-xl bg-signal/10 text-signal"><Bot size={18} /></div>
                   <div className="min-w-0 flex-1">
-                    <h2 className="text-sm font-semibold text-ink-100">Tracer assistant</h2>
+                    <h2 className="text-sm font-semibold text-ink-100">Intel Agent</h2>
                     <p className="text-xs text-ink-500">Conversational lookup · {KRYPTONITE_MODULES.length} enabled modes · source-labeled results</p>
                   </div>
                   {traceModuleLabel && <Tag tone="blue">{traceModuleLabel}</Tag>}
@@ -1094,7 +1094,7 @@ export function BreachView() {
                 </div>
                 <div className="border-t border-ink-800 p-3">
                   <p className="mb-2 px-1 font-mono text-[9px] uppercase tracking-[.16em] text-ink-500">Choose a lookup mode · or leave on auto</p>
-                  <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Tracer lookup modes">
+                  <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Intel Agent lookup modes">
                     {[{ id: "auto" as const, label: "Auto" }, ...KRYPTONITE_MODULES.map(({ id, label }) => ({ id, label })), { id: "discordProfile" as const, label: "Discord public profile" }].map(({ id, label }) => (
                       <button key={id} type="button" onClick={() => setTraceMode(id)} aria-pressed={traceMode === id}
                         className={cn("focusable rounded-lg border px-2.5 py-1.5 text-[10px] transition-colors", traceMode === id ? "border-blood/50 bg-blood/10 text-blood" : "border-ink-700 bg-ink-850 text-ink-400 hover:text-ink-200")}>
@@ -1122,7 +1122,7 @@ export function BreachView() {
               </section>
               {(krypBusy || krypResult) && (
                 <GraphDisclosure
-                  title={`${traceModuleLabel || "Tracer"} lookup graph`}
+                  title={`${traceModuleLabel || "Intel Agent"} lookup graph`}
                   summary={krypBusy ? `Building the graph for ${traceModuleLabel || "this lookup"}…` : `${traceGroups.length} source groups · ${traceGroups.reduce((n, group) => n + group.records.length, 0).toLocaleString()} returned rows`}
                 >
                   <LiveTraceGraph data={krypData} target={krypQ} busy={krypBusy} showCredentials={krypCreds} />
