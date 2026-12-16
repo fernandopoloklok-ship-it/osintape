@@ -54,6 +54,37 @@ function BreachCard({ r }: { r: BreachResult }) {
   );
 }
 
+/** Visualize the count returned by the existing k-anonymity password check.
+ * The password itself never leaves the device; only its hash prefix is sent. */
+function PasswordCountGraph({ result }: { result: BreachResult }) {
+  const text = result.rows.find((row) => row.k === "seen in breaches")?.v ?? "";
+  const match = /([\d,]+)/.exec(text);
+  if (!match) return null;
+  const count = Number(match[1].replace(/,/g, ""));
+  if (!Number.isFinite(count)) return null;
+  const width = count === 0 ? 0 : Math.max(2, Math.min(100, (Math.log10(count + 1) / 9) * 100));
+  const tone = count > 0 ? "bg-danger" : "bg-signal";
+  return (
+    <section className="rounded-xl border border-ink-700 bg-ink-950/70 p-4" aria-label="Password corpus frequency graph">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h4 className="text-xs font-semibold text-ink-100">Password corpus frequency</h4>
+          <p className="mt-1 text-[10px] text-ink-500">Logarithmic view · k-anonymity hash-prefix check</p>
+        </div>
+        <span className={cn("font-mono text-sm font-semibold tabular-nums", count > 0 ? "text-danger" : "text-signal")}>
+          {count.toLocaleString()} {count === 1 ? "match" : "matches"}
+        </span>
+      </div>
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-ink-800" role="img" aria-label={`${count.toLocaleString()} password corpus matches`}>
+        <div className={`h-full rounded-full transition-[width] duration-500 ${tone}`} style={{ width: `${width}%` }} />
+      </div>
+      <p className="mt-2 text-[10px] leading-relaxed text-ink-500">
+        Only the first 10 characters of the locally computed password hash are sent; the plaintext password is not queried against Kryptonite.
+      </p>
+    </section>
+  );
+}
+
 /* --------------------------- Kryptonite corpora --------------------------- */
 
 /**
@@ -668,6 +699,7 @@ export function BreachView() {
   const [traceModuleLabel, setTraceModuleLabel] = useState("");
   const [traceMode, setTraceMode] = useState<TraceMode>("auto");
   const krypProxy = loadKryptoniteProxy();
+  const traceGroups = krypData?.groups ?? [];
 
   // A slow module legitimately takes over a minute. A frozen "Querying" badge
   // is indistinguishable from a hung tab, so count the seconds out loud and
@@ -910,16 +942,16 @@ export function BreachView() {
               <LiveTraceGraph data={krypData} target={krypQ} busy={krypBusy} />
               {krypResult && (
                 <div className="space-y-3">
-                  {krypData?.groups?.length ? (
-                    <CorporaCards data={krypData} showCredentials={krypCreds} onPivot={(address) => { setTab("email"); void runEmail(address); }} />
+                  {(krypData?.groups?.length ?? 0) > 0 || (krypData?.extras?.length ?? 0) > 0 ? (
+                    <CorporaCards data={krypData!} showCredentials={krypCreds} onPivot={(address) => { setTab("email"); void runEmail(address); }} />
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3"><BreachCard r={krypResult} /></div>
                   )}
-                  {krypData?.groups?.length ? (
+                  {traceGroups.length > 0 ? (
                     <p className="text-xs text-ink-500">
-                      Showing all {krypData.groups.reduce((count, group) => count + group.records.length, 0).toLocaleString()} returned rows across {krypData.groups.length} sources.
-                      {krypData.groups.some((group) => (group.count ?? group.records.length) > group.records.length)
-                        ? ` Some sources reported ${krypData.groups.reduce((count, group) => count + Math.max(0, (group.count ?? group.records.length) - group.records.length), 0).toLocaleString()} more rows than they returned.`
+                      Showing all {traceGroups.reduce((count, group) => count + group.records.length, 0).toLocaleString()} returned rows across {traceGroups.length} sources.
+                      {traceGroups.some((group) => (group.count ?? group.records.length) > group.records.length)
+                        ? ` Some sources reported ${traceGroups.reduce((count, group) => count + Math.max(0, (group.count ?? group.records.length) - group.records.length), 0).toLocaleString()} more rows than they returned.`
                         : ""}
                     </p>
                   ) : null}
@@ -987,6 +1019,9 @@ export function BreachView() {
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {results.map((r, i) => <BreachCard key={i} r={r} />)}
+                {tab === "password" && results[0] && (
+                  <div className="md:col-span-2"><PasswordCountGraph result={results[0]} /></div>
+                )}
                 {tab === "email" && emailKrypBusy && (
                   <Panel className="md:col-span-2 text-xs text-ink-400">
                     <span className="inline-flex items-center gap-2"><RefreshCw size={12} className="animate-spin" /> Kryptonite email query in progress…</span>
