@@ -503,16 +503,16 @@ try {
       'a huge nested list is capped instead of forwarded whole');
     assert.equal(bigRes.body.sources[0].count, 900,
       'the corpus count still reports the true size even when rows are capped');
-    assert.equal(bigRes.body.sources[0].records.length, 400,
+    assert.equal(bigRes.body.sources[0].records.length, 600,
       'expanded nested source cap returns more rows while staying bounded');
-    assert.equal(bigRes.body.sources[0].truncated, 500,
+    assert.equal(bigRes.body.sources[0].truncated, 300,
       'nested source truncation is explicitly disclosed, never silent');
-    assert.equal(bigRes.body.extra.ip.leaks_truncated, 500,
+    assert.equal(bigRes.body.extra.ip.leaks_truncated, 300,
       'the nested passthrough array also carries a JSON-visible truncation count');
 
     // The expanded response budget is shared across sources, with every omitted
     // row disclosed on both the per-source and flat compatibility payloads.
-    const multiSourceRows = Array.from({ length: 2000 }, (_, i) => ({
+    const multiSourceRows = Array.from({ length: 3000 }, (_, i) => ({
       source_name: `SOURCE ${Math.floor(i / 500) + 1}`, email: `u${i}@x.com`,
     }));
     globalThis.fetch = async () => ({
@@ -520,12 +520,12 @@ try {
       json: async () => ({ ok: true, module: 'email', found: true, count: 2000, records: multiSourceRows }),
     });
     const budgetRes = await call({ module: 'email', q: 'a@b.co', creds: '0' });
-    assert.equal(budgetRes.body.sources.reduce((sum, source) => sum + source.records.length, 0), 1500,
+    assert.equal(budgetRes.body.sources.reduce((sum, source) => sum + source.records.length, 0), 2000,
       'the source breakdown honors the expanded shared row budget');
-    assert.equal(budgetRes.body.sources.reduce((sum, source) => sum + (source.truncated ?? 0), 0), 500,
+    assert.equal(budgetRes.body.sources.reduce((sum, source) => sum + (source.truncated ?? 0), 0), 1000,
       'every source row omitted by the shared budget is disclosed');
-    assert.equal(budgetRes.body.records.length, 1500, 'the flat result also returns the expanded budget');
-    assert.equal(budgetRes.body.records_truncated, 500, 'the flat result discloses its omitted rows');
+    assert.equal(budgetRes.body.records.length, 2000, 'the flat result also returns the expanded budget');
+    assert.equal(budgetRes.body.records_truncated, 1000, 'the flat result discloses its omitted rows');
 
     // Upstream error codes map to honest proxy responses, not raw text.
     globalThis.fetch = async () => ({ ok: false, status: 401, json: async () => ({ error: 'Invalid API key' }) });
@@ -889,7 +889,7 @@ try {
     assert.ok(/useState\(true\)/.test(view), 'returned credential fields are visible by default');
     assert.ok(!/g\.records\.slice\(0, 8\)/.test(view), 'corpus rows must not be hard-capped at 8');
     assert.ok(/show all \$\{g\.records\.length\} rows/.test(view), 'a capped corpus offers the remaining rows');
-    assert.ok(/reported but not returned/.test(view), 'a corpus larger than the returned sample is disclosed');
+    assert.ok(/not included in this response/.test(view), 'a corpus larger than the returned sample is disclosed');
     assert.ok(/show credential fields|include credentials/i.test(view), 'the credential visibility control is labeled clearly');
     assert.ok(/visible by default/.test(view), 'the UI says returned credentials are visible by default');
 

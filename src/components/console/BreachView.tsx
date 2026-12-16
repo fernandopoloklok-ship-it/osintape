@@ -173,6 +173,7 @@ function SectionCountGraph({ title, items, tone }: { title: string; items: Secti
 
 function readableValue(value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
+  if (typeof value === "string" && /^hidden:\d+$/i.test(value.trim())) return `${value.trim()} · placeholder returned by source`;
   if (Array.isArray(value)) return value.map(readableValue).join(" · ");
   if (typeof value === "object") {
     return Object.entries(value as Record<string, unknown>).map(([key, nested]) => `${key}: ${readableValue(nested)}`).join(" · ");
@@ -486,7 +487,7 @@ function CorporaCards({ data, onPivot, showCredentials }: {
                     </span>
                     {!!g.truncated && (
                       <span className="font-mono text-[9.5px] text-amberish">
-                        {`${g.truncated} row${g.truncated === 1 ? "" : "s"} reported but not returned by the source`}
+                        {`${g.truncated.toLocaleString()} row${g.truncated === 1 ? "" : "s"} not included in this response (transport limit)`}
                       </span>
                     )}
                   </div>
@@ -501,7 +502,7 @@ function CorporaCards({ data, onPivot, showCredentials }: {
                     <>
                       {discrepancy > 0 && (
                         <p className="mb-2 font-mono text-[9.5px] text-amberish">
-                          {discrepancy} additional row{discrepancy === 1 ? " was" : "s were"} reported but not returned by the source; no credential details are available for those rows.
+                          {discrepancy.toLocaleString()} additional row{discrepancy === 1 ? " was" : "s were"} counted by the response, but no row details were included; their credential details are unavailable here.
                         </p>
                       )}
                       {footer}
@@ -538,7 +539,7 @@ function CorporaCards({ data, onPivot, showCredentials }: {
                   <>
                     {(g.count ?? g.records.length) > g.records.length && (
                       <p className="mb-2 text-xs text-amberish">
-                        {((g.count ?? g.records.length) - g.records.length).toLocaleString()} additional rows were reported but not returned by the source.
+                        {((g.count ?? g.records.length) - g.records.length).toLocaleString()} additional rows were counted but not included in the returned details.
                       </p>
                     )}
                     {(hidden > 0 || open) && (
@@ -882,7 +883,7 @@ export function BreachView() {
       const summary = status === "err"
         ? displayResult.rows.find((row) => row.k === "status")?.v ?? "The search could not be completed."
         : returned
-          ? `Found ${returned.toLocaleString()} returned record${returned === 1 ? "" : "s"} across ${sourceCount} source${sourceCount === 1 ? "" : "s"}${omitted ? `; ${omitted.toLocaleString()} additional rows were reported but not returned` : ""}. The graph and complete returned rows are below.`
+          ? `Found ${returned.toLocaleString()} returned record${returned === 1 ? "" : "s"} across ${sourceCount} source${sourceCount === 1 ? "" : "s"}${omitted ? `; ${omitted.toLocaleString()} additional rows were counted but their details are not in this response` : ""}. The graph and returned rows are below.`
           : reported
             ? `Sources reported ${reported.toLocaleString()} matching rows, but no record details were returned. Nothing has been filled in or guessed.`
             : "No matching rows were returned. That does not prove the identifier is absent from every source.";
