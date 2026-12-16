@@ -156,6 +156,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.24", date: "2026-12-11", items: ["Live source graph now appears across Tracer, Search, and Runner, with selectable source details", "Kryptonite is included in email Tracer lookups", "Removed HIBP and XposedOrNot email checks; privacy-preserving password hash-prefix check remains"] },
   { v: "v2.23", date: "2026-12-11", items: ["IntelZ visual identity across the landing page and workspace", "Tracer now exposes every enabled lookup mode with conversational routing and varied greetings", "All returned records and credential fields remain visible by default; concealment stays optional"] },
   { v: "v2.22", date: "2026-12-11", items: ["Trace results are grouped by source and sorted by returned record count", "A live source graph maps each response to its returned rows", "Expanded result limits while keeping every transport cap visible", "Credential values remain visible by default when returned"] },
   { v: "v2.21", date: "2026-12-11", items: ["Public-source searches now return source counts and usage details", "Search and sign-in services consolidated under the current app domain", "Browser requests are limited to approved origins"] },

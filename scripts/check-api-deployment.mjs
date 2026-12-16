@@ -26,7 +26,7 @@ const PROBES = [
   { name: "oauth readiness", path: "/api/oauth", method: "GET", expect: [200] },
   { name: "oauth preflight", path: "/api/oauth", method: "OPTIONS", expect: [200, 204] },
   { name: "kryptonite gate", path: "/api/kryptonite?module=password&q=x", method: "GET", expect: [400] },
-  { name: "breach gate", path: "/api/breach?email=not-an-email", method: "GET", expect: [400, 501] },
+  { name: "removed legacy email breach endpoint", path: "/api/breach?email=not-an-email", method: "GET", expect: [404] },
   { name: "diagnostics", path: "/api/diag?format=json", method: "GET", expect: [200] },
 ];
 

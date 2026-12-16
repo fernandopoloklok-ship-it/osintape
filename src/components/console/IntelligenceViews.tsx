@@ -9,59 +9,9 @@ import { ModuleCard, PendingCard, organizeResults } from "./Results";
 import { ViewHead } from "./Shell";
 import Runner from "./Runner";
 import { cn } from "../../utils/cn";
+import LookupTraceGraph from "./LookupTraceGraph";
 
 /* ============================= AGENT ============================= */
-
-function LookupTraceGraph({ target, names, results, running }: {
-  target: string; names: string[]; results: ModuleResult[]; running: boolean;
-}) {
-  const steps = names.map((name, index) => ({
-    name,
-    result: results[index],
-    index,
-    items: results[index]?.list?.length ?? 0,
-  })).sort((a, b) => b.items - a.items || a.name.localeCompare(b.name) || a.index - b.index);
-  const rowHeight = 44;
-  const height = Math.max(150, 70 + steps.length * rowHeight);
-  const rootY = steps.length ? 35 + (steps.length - 1) * rowHeight / 2 : height / 2;
-
-  return (
-    <section className="mb-4 overflow-hidden rounded-2xl border border-ink-800 bg-ink-900/60">
-      <header className="flex items-center gap-3 border-b border-ink-800 px-4 py-3">
-        <div className="grid size-8 place-items-center rounded-xl bg-signal/10 text-signal"><Radar size={15} /></div>
-        <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-semibold text-ink-100">Live source graph</h3>
-          <p className="text-xs text-ink-500">Checks with more returned items are listed first</p>
-        </div>
-        <span className="inline-flex items-center gap-2 text-xs text-ink-400">
-          <span className={cn("size-1.5 rounded-full", running ? "animate-pulse bg-signal" : "bg-ink-500")} />
-          {running ? `${results.length}/${names.length} complete` : `${results.length} checks`}
-        </span>
-      </header>
-      <div className="max-h-[380px] overflow-auto p-3">
-        <svg viewBox={`0 0 760 ${height}`} role="img" aria-label={`Live lookup graph for ${target}`} className="w-full min-w-[620px]">
-          {steps.map((step, index) => {
-            const y = 35 + index * rowHeight;
-            const status = step.result?.status ?? (running && step.index === results.length ? "run" : "idle");
-            const color = status === "ok" ? "#34d399" : status === "warn" ? "#fbbf24" : status === "err" ? "#fb7185" : status === "run" ? "#60a5fa" : "#64748b";
-            const title = step.name.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
-            return <g key={`${step.name}:${step.index}`}>
-              <path d={`M 135 ${rootY} C 210 ${rootY}, 210 ${y}, 276 ${y}`} fill="none" stroke={color} strokeOpacity=".38" strokeWidth="1.5" />
-              <circle cx="282" cy={y} r="6" fill="#0f172a" stroke={color} strokeWidth="2" />
-              <text x="302" y={y + 4} fill="#e2e8f0" fontSize="12" fontWeight="600">{title.length > 34 ? `${title.slice(0, 32)}…` : title}</text>
-              <text x="560" y={y + 4} fill={color} fontSize="10">{status === "run" ? "searching" : status}</text>
-              <text x="625" y={y + 4} fill="#94a3b8" fontSize="10">{step.result ? `${step.result.rows.length} fields · ${step.items} items` : "waiting"}</text>
-            </g>;
-          })}
-          <circle cx="112" cy={rootY} r="18" fill="#0f172a" stroke="#94a3b8" strokeOpacity=".7" />
-          <text x="112" y={rootY + 4} textAnchor="middle" fill="#e2e8f0" fontSize="11" fontWeight="700">Q</text>
-          <text x="10" y={rootY + 38} fill="#94a3b8" fontSize="10">{target.length > 16 ? `${target.slice(0, 14)}…` : target}</text>
-        </svg>
-      </div>
-      <p className="border-t border-ink-800 px-4 py-2 text-xs text-ink-500">Counts include returned fields and list items; some lists are suggestions, not findings. Nothing here verifies identity.</p>
-    </section>
-  );
-}
 
 export function AgentView() {
   const { opts, pushEvent, addHistory, bumpSession } = useStore();

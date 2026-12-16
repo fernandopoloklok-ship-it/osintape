@@ -6,6 +6,7 @@ import { useStore } from "../../lib/store";
 import { Btn, Dot, Tag, Toggle } from "../ui";
 import { ModuleCard, PendingCard, ResultsHeader, organizeResults } from "./Results";
 import { cn } from "../../utils/cn";
+import LookupTraceGraph from "./LookupTraceGraph";
 
 const TYPE_ICONS: Record<string, React.ReactNode> = {
   auto: <Crosshair size={12} />, email: <AtSign size={12} />, username: <User size={12} />,
@@ -232,7 +233,7 @@ export default function SearchView() {
                   <Toggle on={opts.live} onChange={(b) => setOpts({ ...opts, live: b })} label="Live public sources" />
                   <Toggle on={opts.index} onChange={(b) => setOpts({ ...opts, index: b })} label="Presence pattern index" />
                   <Toggle on={opts.pivots} onChange={(b) => setOpts({ ...opts, pivots: b })} label="Dorks & pivot hand-offs" />
-                  <Toggle on={opts.breach !== false} onChange={(b) => setOpts({ ...opts, breach: b })} label="Breach exposure (HIBP + XON)" />
+                  <Toggle on={opts.breach !== false} onChange={(b) => setOpts({ ...opts, breach: b })} label="Kryptonite email source" />
                 </div>
                 <div className="mt-4 pt-3 border-t border-ink-750 flex items-center justify-between">
                   <span className="font-mono text-[9.5px] text-ink-500">zero-contact enforced</span>
@@ -290,6 +291,7 @@ export default function SearchView() {
               onReset={() => { cancelRef.current = true; setMeta(null); setResults([]); setQ(""); setReplay(null); setTimeout(() => inputRef.current?.focus(), 50); }}
               onRerun={() => run(meta.q)}
             />
+            <LookupTraceGraph target={meta.q} names={planNames} results={results} running={running} />
             <div className="grid grid-cols-1 md:grid-cols-2 items-start gap-2">
               {organizeResults(results).map((r, i) => <ModuleCard key={r.id} r={r} index={i} />)}
               {running && planNames[results.length] && <PendingCard name={planNames[results.length]} />}

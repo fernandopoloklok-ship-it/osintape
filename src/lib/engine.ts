@@ -1,6 +1,5 @@
 import { md5 } from "js-md5";
-import { hibpBreachCheck, xonEmailCheck } from "./breach";
-import type { BreachResult } from "./breach";
+import { kryptoniteLookup, DEFAULT_KRYPTONITE_PROXY } from "./kryptonite";
 /* ============================= types ============================= */
 
 export type SelType = "auto" | "username" | "email" | "ip" | "domain" | "discord" | "invite" | "crypto";
@@ -707,11 +706,10 @@ function emailPivotMod(email: string): ModuleResult {
   return {
     id: uid(), title: "Exposure pivots", source: "external", status: "ok",
     rows: [
-      { k: "breach corpora", v: "HIBP · IntelX · DeHashed" },
+      { k: "breach corpora", v: "Kryptonite · IntelX · DeHashed" },
       { k: "account probing", v: "Epieos (Google / Skype / Spotify)" },
     ],
     links: [
-      { label: "HaveIBeenPwned", url: `https://haveibeenpwned.com/unifiedsearch/${e(email)}` },
       { label: "Epieos", url: `https://epieos.com/?q=${e(email)}&t=email` },
       { label: "IntelX", url: `https://intelx.io/?s=${e(email)}` },
       { label: "DeHashed", url: `https://dehashed.com/search?query=${e(email)}` },
@@ -721,75 +719,27 @@ function emailPivotMod(email: string): ModuleResult {
   };
 }
 
-function breachMod(email: string): Mod {
+function kryptoniteEmailMod(email: string): Mod {
   return async () => {
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), 9000);
     try {
-      const res = await fetch(`https://api.xposedornot.com/v1/check-email/${encodeURIComponent(email)}`, { signal: ctl.signal });
-      if (res.status === 404) {
-        return {
-          id: uid(), title: "Breach corpus", source: "breach corpus", status: "ok", conf: 90,
-          rows: [{ k: "known breaches", v: "0 — address absent from corpus" }],
-          links: [{ label: "HIBP", url: `https://haveibeenpwned.com/account/${encodeURIComponent(email)}` }],
-          tags: ["clean"],
-        };
+      const data = await kryptoniteLookup(DEFAULT_KRYPTONITE_PROXY, "email", email);
+      const rows = data.result.rows.map(({ k, v, mono }) => ({ k, v, ...(mono ? { mono } : {}) }));
+      for (const extra of data.extras ?? []) {
+        const value = typeof extra.value === "string" ? extra.value : JSON.stringify(extra.value);
+        rows.push({ k: extra.name, v: String(value).slice(0, 1200) });
       }
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const j = await res.json();
-      const list: string[] = (j.breaches ?? []).flat().map(String);
-      if (!list.length) {
-        return {
-          id: uid(), title: "Breach corpus", source: "breach corpus", status: "ok", conf: 88,
-          rows: [{ k: "known breaches", v: "0 on record" }], tags: ["clean"],
-        };
-      }
+      const list = (data.groups ?? []).flatMap((group) => group.records.map((record) => ({
+        a: `${group.name}: ${typeof record === "string" ? record : JSON.stringify(record)}`.slice(0, 1800),
+      })));
       return {
-        id: uid(), title: "Breach corpus", source: "breach corpus", status: "warn", conf: 96,
-        rows: [
-          { k: "breach count", v: String(list.length), mono: true },
-        ],
-        list: list.map((corpus) => ({ a: corpus })),
-        links: [
-          { label: "XposedOrNot", url: `https://xposedornot.com/?email=${encodeURIComponent(email)}` },
-          { label: "HIBP", url: `https://haveibeenpwned.com/account/${encodeURIComponent(email)}` },
-          { label: "IntelX", url: `https://intelx.io/?s=${encodeURIComponent(email)}` },
-        ],
-        tags: [`exposed ×${list.length}`],
+        id: uid(), title: "Kryptonite · Email", source: "Kryptonite", status: data.result.status,
+        rows, list, note: data.result.note, tags: data.result.tags,
       };
-    } catch {
-      return {
-        id: uid(), title: "Breach corpus", source: "breach corpus", status: "warn",
-        rows: [{ k: "status", v: "corpus rate-limited — pivot manually" }],
-        links: [{ label: "HIBP", url: `https://haveibeenpwned.com/account/${encodeURIComponent(email)}` }],
-      };
-    } finally {
-      clearTimeout(timer);
+    } catch (error) {
+      return { id: uid(), title: "Kryptonite · Email", source: "Kryptonite", status: "err",
+        rows: [{ k: "status", v: error instanceof Error ? error.message : "Kryptonite lookup failed." }] };
     }
   };
-}
-
-/** Breach card → engine ModuleResult (title prefix drives the dedicated card). */
-function fromBreach(r: BreachResult): ModuleResult {
-  return {
-    id: uid(),
-    title: `Breach — ${r.source}`,
-    source: r.source,
-    status: r.status,
-    rows: r.rows,
-    links: r.links,
-    list: r.list,
-    note: r.note,
-    tags: r.tags,
-  };
-}
-
-function breachHibpModule(email: string): Mod {
-  return async () => fromBreach(await hibpBreachCheck(email));
-}
-
-function breachXonModule(email: string): Mod {
-  return async () => fromBreach(await xonEmailCheck(email));
 }
 
 export async function tiktokRelay(handle: string): Promise<ModuleResult | null> {
@@ -2095,11 +2045,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       break;
     case "email":
       live("anatomy + mx", emailCoreMod(q));
-      if (opts.breach !== false) {
-        live("breach: hibp", breachHibpModule(q));
-        live("breach: xposedornot", breachXonModule(q));
-      }
-      live("breach corpus", breachMod(q));
+      if (opts.breach !== false) live("Kryptonite · Email", kryptoniteEmailMod(q));
       live("emailrep", emailrepMod(q));
       live("gravatar", gravatarMod(q));
       pivot("exposure pivots", () => emailPivotMod(q));

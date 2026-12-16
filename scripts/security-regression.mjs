@@ -571,12 +571,14 @@ try {
   assert.ok(!consoleSource.includes('seeing-bypass'));
   const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels, isPublicLookupIPv4 } = await import(engineFile.href);
   for (const [query, type] of [
-    ['a@b.co', 'email'], ['sample', 'username'], ['8.8.8.8', 'ip'],
-    ['123456789012345678', 'discord'],
+    ['sample', 'username'], ['8.8.8.8', 'ip'], ['123456789012345678', 'discord'],
   ]) {
     assert.ok(!planModules(query, type, DEFAULT_OPTS).some((m) => /kryptonite/i.test(m.name)),
       `${type} lookup does not automatically call Kryptonite`);
   }
+  const plannedEmailSources = planModules('a@b.co', 'email', DEFAULT_OPTS).map((m) => m.name);
+  assert.ok(plannedEmailSources.some((name) => /kryptonite/i.test(name)), 'email Tracer includes Kryptonite');
+  assert.ok(!plannedEmailSources.some((name) => /hibp|xposedornot/i.test(name)), 'email lookups do not query HIBP or XposedOrNot');
   assert.ok(KRYPTONITE_MODULES.some(({ id }) => id === 'email') && !KRYPTONITE_MODULES.some(({ id }) => id === 'discord'),
     'Discord public profiles remain separate from Kryptonite lookup modules');
   globalThis.fetch = originalFetch;
@@ -690,38 +692,10 @@ try {
   assert.equal(attempts, 1, 'rate limits must not be retried');
 
   /* ---------------- breach module ---------------- */
-  const {
-    passwordPrefix, passwordCheck, xonEmailCheck, hibpBreachCheck,
-  } = await import(breachFile.href);
+  globalThis.localStorage = { getItem: key => legacyBrowserSettings.get(key) ?? null, removeItem: key => legacyBrowserSettings.delete(key) };
+  const { passwordPrefix, passwordCheck } = await import(breachFile.href);
   assert.equal(legacyBrowserSettings.has('seeing_eye_hibp_v1'), false, 'legacy browser-stored HIBP keys and proxy URLs are removed');
   assert.equal(passwordPrefix('password'), 'a6818b8188', 'only the 10-char SHA3-512 prefix is transmitted');
-
-  // XposedOrNot keyless: direct fetch first, read relays only if it fails.
-  const xonResponse = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
-  let directCalls = 0;
-  globalThis.fetch = async (url) => {
-    directCalls++;
-    assert.ok(String(url).startsWith('https://api.xposedornot.com/v1/check-email/'), 'direct first, no relay');
-    return xonResponse({ breaches: [['Adobe', 'LinkedIn']], email: 'a@b.co', status: 'success' });
-  };
-  const xonHit = await xonEmailCheck('a@b.co');
-  assert.equal(directCalls, 1, 'a working direct response must not fan out to relays');
-  assert.equal(xonHit.status, 'warn');
-  assert.ok(xonHit.rows.some(r => r.k === 'breach count' && r.v === '2'));
-  globalThis.fetch = async () => xonResponse({ Error: 'Not found', email: null });
-  assert.equal((await xonEmailCheck('clean@b.co')).status, 'ok');
-  globalThis.fetch = async () => xonResponse({ breaches: [[1, null]] });
-  const junk = await xonEmailCheck('junk-shape@b.co');
-  assert.equal(junk.status, 'ok', 'non-string breach names are dropped, not rendered');
-  assert.ok(!junk.rows.some(r => r.v === '0'), 'no junk breach name is rendered');
-  // Direct path blocked (CORS-style failure) → relay fallback still resolves.
-  globalThis.fetch = async (url) => {
-    if (String(url).startsWith('https://api.xposedornot.com/')) throw new TypeError('Failed to fetch');
-    return { ok: true, text: async () => JSON.stringify({ breaches: [['Relayed']] }) };
-  };
-  const relayedXon = await xonEmailCheck('relayed@b.co');
-  assert.equal(relayedXon.status, 'warn');
-  assert.ok(relayedXon.list.some(item => item.a === 'Relayed'));
 
   // Password exposure: only the 10-char hash prefix ever leaves the device.
   let passwordUrls = [];
@@ -742,62 +716,12 @@ try {
   assert.equal((await passwordCheck('zz-unique-phrase')).status, 'ok');
   assert.equal((await passwordCheck('a')).status, 'err');
 
-  // HIBP uses a fixed trusted endpoint, and browser requests carry no credentials.
-  let proxyUrl = '', proxyHeaders = {};
-  globalThis.fetch = async (url, init) => {
-    proxyUrl = String(url);
-    proxyHeaders = init?.headers ?? {};
-    return {
-      ok: true, status: 200, json: async () => ({
-        breaches: [
-          { Name: 'Adobe', Title: 'Adobe', BreachDate: '2013-10-04', PwnCount: 152000000, DataClasses: ['Emails', 'Passwords'], IsVerified: true, IsSensitive: false },
-          { Name: 'Old', BreachDate: '2011-01-01', PwnCount: 10, DataClasses: ['Emails'], IsVerified: false },
-        ],
-        pastes: [{ Source: 'Pastebin', Id: 'x' }],
-      }),
-    };
-  };
-  const hibpHit = await hibpBreachCheck('A@B.co');
-  assert.equal(hibpHit.status, 'warn');
-  assert.equal(proxyUrl, 'https://osintape-api.vercel.app/api/breach?email=a%40b.co', 'email is lowercased and URL-encoded to the fixed trusted API endpoint');
-  assert.equal(Object.keys(proxyHeaders).some(k => k.toLowerCase() === 'x-hibp-key'), false, 'browser never supplies HIBP credentials');
-  assert.ok(!proxyUrl.toLowerCase().includes('key='), 'no key appears in the URL');
-  assert.ok(hibpHit.rows.some(r => r.k === 'breaches' && r.v === '2'));
-  assert.ok(hibpHit.rows.some(r => r.k === 'pastes' && r.v === '1'));
-  assert.ok(hibpHit.rows.some(r => r.k === 'unverified' && r.v === '1 not yet confirmed'));
-  assert.equal(hibpHit.list.length, 2);
-  assert.ok(hibpHit.list[0].a.startsWith('Adobe'), 'most recent breach listed first');
-  assert.ok(hibpHit.list[0].b.includes('152M records'), `expected record count, got: ${hibpHit.list[0].b}`);
-  assert.ok(hibpHit.note.includes('haveibeenpwned.com'), 'HIBP attribution required by its CC BY licence');
-  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ breaches: [], pastes: [] }) });
-  assert.equal((await hibpBreachCheck('a@b.co')).status, 'ok');
-  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ breaches: [{ noName: true }], pastes: [{}, null] }) });
-  const shapeless = await hibpBreachCheck('a@b.co');
-  assert.equal(shapeless.status, 'warn', 'a paste row still counts as exposure');
-  assert.ok(!shapeless.list.some(item => typeof item.a !== 'string'), 'malformed breach entries never render');
-  globalThis.fetch = async () => ({ ok: false, status: 501, json: async () => ({}) });
-  const noKey = await hibpBreachCheck('a@b.co');
-  assert.equal(noKey.status, 'err');
-  assert.ok(noKey.rows[0].v.includes('not configured'));
-  globalThis.fetch = async () => { throw new Error('dns'); };
-  const down = await hibpBreachCheck('a@b.co');
-  assert.equal(down.status, 'err');
-  assert.ok(down.rows[0].v.includes('unavailable'));
-
-  // Engine wiring: breach modules ride along on email lookups and can be turned off.
+  // Email source wiring: Kryptonite remains enabled, legacy email breach checks are absent.
   const emailMods = planModules('a@b.co', 'email', DEFAULT_OPTS).map(m => m.name);
-  assert.ok(emailMods.includes('breach: hibp') && emailMods.includes('breach: xposedornot'));
+  assert.ok(emailMods.some(name => /kryptonite/i.test(name)));
+  assert.ok(!emailMods.some(name => /hibp|xposedornot/i.test(name)));
   const noBreach = planModules('a@b.co', 'email', { ...DEFAULT_OPTS, breach: false }).map(m => m.name);
-  assert.ok(!noBreach.includes('breach: hibp') && !noBreach.includes('breach: xposedornot'));
-  globalThis.fetch = async () => ({ ok: false, status: 404 });
-  const emailRun = await planModules('a@b.co', 'email', DEFAULT_OPTS, ['breach: hibp'])[0].run();
-  assert.equal(emailRun.title, 'Breach — Have I Been Pwned');
-  const corpusNames = Array.from({ length: 12 }, (_, i) => `Corpus ${i + 1}`);
-  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ breaches: corpusNames }) });
-  const corpusJob = planModules('a@b.co', 'email', DEFAULT_OPTS, ['breach corpus']).find((job) => job.name === 'breach corpus');
-  const corpusResult = await corpusJob.run();
-  assert.equal(corpusResult.list.length, 12, 'all returned corpus entries reach the section card');
-  assert.equal(corpusResult.list[11].a, 'Corpus 12', 'the final returned corpus is not dropped');
+  assert.ok(!noBreach.some(name => /kryptonite|hibp|xposedornot/i.test(name)));
 
   // The module must never grow a credential/stealer-log surface. Code only —
   // the header comments explain the exclusion and would trip a raw grep.
@@ -805,12 +729,7 @@ try {
   const breachModuleCode = codeOnly(await readFile('src/lib/breach.ts', 'utf8'));
   for (const forbidden of ['stealer', 'cookie', 'dehashed', 'password?q=', 'autofill', 'credentials: "include"'])
     assert.ok(!breachModuleCode.includes(forbidden), `breach module must not reference ${forbidden}`);
-  const proxyCode = codeOnly(await readFile('api/breach.ts', 'utf8'));
-  // "password" is legitimate as a data-class *label* in HIBP metadata. What
-  // must never happen is returning a credential *value*, so the assertions
-  // below target the request/response shapes rather than the bare word.
-  for (const forbidden of ['stealer', 'cookie', 'autofill', 'passwords?q=', 'hibp-api-key:', '[a-z]password:'])
-    assert.ok(!proxyCode.includes(forbidden), `breach proxy must not reference ${forbidden}`);
+
 
   const memory = new Map();
   globalThis.localStorage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
@@ -823,64 +742,6 @@ try {
   assert.deepEqual(loadCases(), []);
   saveCases([]);
   assert.deepEqual(loadCases(), []);
-  /* ---------------- breach proxy: multi-source envelope ---------------- */
-  {
-    const { default: breachProxy } = await load('api/breach.ts');
-    const mkRes = () => {
-      const r = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(n) { this.code = n; return this; }, json(j) { this.body = j; }, end() {} };
-      return r;
-    };
-    const call = (query, headers = {}) => {
-      const r = mkRes();
-      return breachProxy({ method: 'GET', headers, query }, r).then(() => r);
-    };
-
-    const saved = globalThis.fetch;
-    // XposedOrNot answers with its real nested-list shape.
-    globalThis.fetch = async (url) => {
-      const u = String(url);
-      if (u.includes('xposedornot.com')) {
-        return { ok: true, status: 200, json: async () => ({ breaches: [['Adobe', 'LinkedIn']], status: 'success' }) };
-      }
-      return { ok: true, status: 200, json: async () => [] };
-    };
-
-    // No HIBP key must NOT be a hard failure: the keyless corpus still answers,
-    // and the missing key is reported as a configuration state.
-    delete process.env.HIBP_API_KEY;
-    const noKey = await call({ email: 'a@b.co' }, { 'x-hibp-key': 'a'.repeat(32) });
-    assert.equal(noKey.code, 200, 'a missing HIBP key must not fail the whole lookup');
-    assert.equal(noKey.body.ok, true, 'the keyless source still makes the lookup useful');
-    const byId = Object.fromEntries(noKey.body.sources.map(s => [s.id, s]));
-    assert.equal(byId.hibp.status, 'unavailable', 'a missing server key is unavailable even when a browser supplies one');
-    assert.ok(/server/i.test(byId.hibp.how ?? ''), 'the unavailable source explains configuration is server-side');
-    assert.equal(byId.xon.status, 'ok');
-    assert.deepEqual(byId.xon.breaches, ['Adobe', 'LinkedIn'], 'the keyless corpus is flattened from nested lists');
-
-    // With a key, both sources answer.
-    process.env.HIBP_API_KEY = 'a'.repeat(32);
-    const keyed = await call({ email: 'a@b.co' });
-    const k = Object.fromEntries(keyed.body.sources.map(s => [s.id, s]));
-    assert.equal(k.hibp.status, 'ok');
-    assert.equal(k.xon.status, 'ok');
-    assert.ok(Array.isArray(keyed.body.breaches), 'flat HIBP fields survive for older bundles');
-
-    // One dead provider must not blank the other.
-    globalThis.fetch = async (url) => {
-      if (String(url).includes('xposedornot.com')) return { ok: false, status: 500, json: async () => ({}) };
-      return { ok: true, status: 200, json: async () => [] };
-    };
-    const oneDown = await call({ email: 'a@b.co' });
-    assert.equal(oneDown.code, 200);
-    const d = Object.fromEntries(oneDown.body.sources.map(s => [s.id, s]));
-    assert.equal(d.hibp.status, 'ok', 'HIBP still answers when the keyless source is down');
-    assert.equal(d.xon.status, 'error');
-    assert.ok(/responded 500/.test(d.xon.reason), 'the dead source names why');
-
-    assert.equal((await call({ email: 'not-an-email' })).code, 400, 'a bad email is still rejected');
-    globalThis.fetch = saved;
-  }
-
   /* ---------------- credential visibility ---------------- */
   {
     // Rows must not be silently dropped in render: the card has to know the
@@ -888,7 +749,7 @@ try {
     const view = await readFile('src/components/console/BreachView.tsx', 'utf8');
     const breachClient = await readFile('src/lib/breach.ts', 'utf8');
     assert.ok(!/proxy url|HIBP api key|Advanced source settings|SettingsPanel/.test(view), 'proxy/key configuration controls are absent');
-    assert.ok(!/HIBPConfig|loadHIBPConfig|saveHIBPConfig|X-HIBP-Key|localStorage.*hibp/i.test(breachClient), 'browser has no HIBP key/config flow');
+    assert.ok(!/HIBPConfig|loadHIBPConfig|saveHIBPConfig|X-HIBP-Key|hibpBreachCheck|xonEmailCheck/i.test(breachClient), 'email breach-check client code is absent');
     assert.ok(/KRYPTONITE_MODULES\.map/.test(view), 'Tracer visibly offers every supported lookup mode');
     assert.ok(/function GraphDisclosure/.test(view) && /aria-expanded={open}/.test(view), 'lookup graphs are accessible and openable');
     assert.ok(/function ExpandableGraphRecord/.test(view) && /setSelectedSource/.test(view), 'Tracer graph source nodes open individual returned rows');
