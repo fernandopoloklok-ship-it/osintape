@@ -760,6 +760,8 @@ try {
     const ui = await readFile('src/components/ui.tsx', 'utf8');
     const styles = await readFile('src/index.css', 'utf8');
     assert.ok(/intelz-panel/.test(ui) && /intelz-control/.test(ui) && /\.anim-card/.test(styles) && /prefers-reduced-motion/.test(styles), 'shared UI motion stays consistent and honors reduced-motion preferences');
+    const landing = await readFile('src/components/Landing.tsx', 'utf8');
+    assert.ok(/role="tablist"/.test(landing) && /activeSource/.test(landing) && /setModuleQuery/.test(landing) && /go\(moduleViews\[name\]/.test(landing), 'the landing demo supports tabs, selectable map nodes, module filtering, and direct workspace links');
     assert.ok(/function ExpandableGraphRecord/.test(view) && /setSelectedSource/.test(view), 'Tracer graph source nodes open individual returned rows');
     assert.ok(/<ExpandableGraphRecord/.test(await readFile('src/components/console/EmailExposureDashboard.tsx', 'utf8')), 'selected email graph nodes reveal returned row details');
     assert.ok(/publicDiscordProfileLookup/.test(view) && /planModules\(id, "discord"/.test(view), 'Discord trace uses the existing public-profile module instead of Kryptonite leak search');
