@@ -232,3 +232,15 @@ a[href] { transition: color 150ms ease, filter 150ms ease; }
   .intelz-scroll-reveal,.intelz-scroll-reveal.is-visible { opacity:1 !important; transform:none !important; transition:none !important; }
   .intelz-capability-extra,.intelz-capability-extra.is-open { transition:none !important; }
 }
+
+/* The signed-in Search home gets its own scroll-triggered feature rail. */
+.intelz-home-scroll-reveal { opacity:0; transform:translate3d(0,-16px,0); transition:opacity 560ms cubic-bezier(.2,.7,.2,1),transform 660ms cubic-bezier(.18,.72,.25,1); }
+.intelz-home-scroll-reveal.is-visible { opacity:1; transform:translate3d(0,0,0); }
+.intelz-home-feature summary { list-style:none; }
+.intelz-home-feature summary::-webkit-details-marker { display:none; }
+.intelz-home-feature[open] .intelz-home-feature-content { animation:intelz-home-dropdown 360ms cubic-bezier(.2,.7,.2,1) both; }
+@keyframes intelz-home-dropdown { from { opacity:0; transform:translateY(-7px); clip-path:inset(0 0 100% 0); } to { opacity:1; transform:translateY(0); clip-path:inset(0 0 0 0); } }
+@media (prefers-reduced-motion: reduce) {
+  .intelz-home-scroll-reveal,.intelz-home-scroll-reveal.is-visible { opacity:1 !important; transform:none !important; transition:none !important; }
+  .intelz-home-feature[open] .intelz-home-feature-content { animation:none !important; }
+}

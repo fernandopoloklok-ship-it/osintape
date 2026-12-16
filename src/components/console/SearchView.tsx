@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, AtSign, FolderClosed, SlidersHorizontal, Crosshair, User, ChevronDown, Globe, Server, MessageCircle, Bitcoin, Link2 } from "lucide-react";
+import type { ReactNode } from "react";
+import { ArrowUp, ArrowRight, AtSign, FolderClosed, SlidersHorizontal, Crosshair, User, ChevronDown, Globe, Server, MessageCircle, Bitcoin, Link2, Bot, Network, Fingerprint } from "lucide-react";
 import type { ModuleResult, SelType } from "../../lib/engine";
 import { DEFAULT_OPTS, TYPE_LABEL, planModules, runLookup, detectType, normalize } from "../../lib/engine";
 import { useStore } from "../../lib/store";
@@ -15,6 +16,27 @@ const TYPE_ICONS: Record<string, React.ReactNode> = {
 };
 const ALL_TYPES: SelType[] = ["auto", "username", "email", "ip", "domain", "discord", "invite", "crypto"];
 const EXAMPLES = ["torvalds", "8.8.8.8", "github.com", "175928847299117063"];
+const HOME_FEATURES = [
+  { icon: Bot, title: "Intel Agent", subtitle: "Route a query conversationally", detail: "Send an identifier and the agent selects a supported lookup type, runs enabled public-source checks, and keeps returned evidence grouped by source.", view: "agent" },
+  { icon: Network, title: "Email footprint", subtitle: "Inspect address anchors and hand-offs", detail: "Review the email lookup flow for address anatomy, MX records, Gravatar anchors, and available exposure hand-offs.", view: "email" },
+  { icon: Globe, title: "Domain research", subtitle: "Inspect public domain context", detail: "Review supported DNS, registration, and related public-source information in a dedicated view.", view: "domain" },
+  { icon: Fingerprint, title: "Breach & password tools", subtitle: "Explore exposure and local hash checks", detail: "The breach workspace includes the interactive email source graph and password hash-prefix check. The full password hash stays in the browser; only the comparison prefix is sent to the public source.", view: "breach" }
+];
+
+function HomeScrollReveal({ children, delay = 0 }: { children: ReactNode; delay?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!ref.current) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) { setVisible(true); return; }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) { setVisible(true); observer.disconnect(); }
+    }, { threshold: 0.14, rootMargin: "0px 0px -28px 0px" });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={ref} className={`intelz-home-scroll-reveal ${visible ? "is-visible" : ""}`} style={{ transitionDelay: `${delay}ms` }}>{children}</div>;
+}
 
 export default function SearchView() {
   const store = useStore();
@@ -279,6 +301,31 @@ export default function SearchView() {
                 >{ex}</button>
               ))}
             </div>
+            <section aria-labelledby="home-features-heading" className="mt-20 pb-12">
+              <HomeScrollReveal>
+                <div className="mb-5 flex items-end justify-between gap-4">
+                  <div><p className="font-mono text-[9px] uppercase tracking-[.18em] text-violet-300/80">Workspace guide</p><h2 id="home-features-heading" className="mt-2 text-lg font-medium tracking-tight text-ink-100">Explore IntelZ</h2></div>
+                  <span className="pb-0.5 font-mono text-[8px] uppercase tracking-wider text-ink-600">Scroll to reveal</span>
+                </div>
+              </HomeScrollReveal>
+              <div className="space-y-2.5">
+                {HOME_FEATURES.map(({ icon: Icon, title, subtitle, detail, view }, index) => (
+                  <HomeScrollReveal key={title} delay={index * 75}>
+                    <details className="intelz-home-feature group overflow-hidden rounded-xl border border-white/[.08] bg-gradient-to-br from-white/[.035] to-white/[.012] shadow-[inset_0_1px_#ffffff08] backdrop-blur-xl transition-colors open:border-violet-300/30 open:shadow-[0_0_28px_#b89bff12]">
+                      <summary className="focusable flex cursor-pointer list-none items-center gap-3 px-4 py-3.5 marker:hidden [&::-webkit-details-marker]:hidden">
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-violet-300/15 bg-violet-300/[.06] text-violet-200"><Icon size={15}/></span>
+                        <span className="min-w-0 flex-1"><span className="block text-xs font-medium text-ink-100">{title}</span><span className="mt-1 block text-[10px] text-ink-500">{subtitle}</span></span>
+                        <ChevronDown size={14} className="shrink-0 text-ink-500 transition-transform duration-300 group-open:rotate-180 group-open:text-violet-200"/>
+                      </summary>
+                      <div className="intelz-home-feature-content px-4 pb-4 pl-16">
+                        <p className="max-w-lg text-[11px] leading-5 text-ink-400">{detail}</p>
+                        <button type="button" onClick={() => go(view)} className="focusable mt-3 inline-flex items-center gap-1.5 text-[10px] font-medium text-violet-200 transition-colors hover:text-white">Open {title}<ArrowRight size={12}/></button>
+                      </div>
+                    </details>
+                  </HomeScrollReveal>
+                ))}
+              </div>
+            </section>
           </>
         )}
 
