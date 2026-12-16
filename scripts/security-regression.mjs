@@ -55,7 +55,7 @@ try {
   assert.equal(loadKryptoniteProxy(), DEFAULT_KRYPTONITE_PROXY, 'custom browser proxy settings are ignored');
   assert.equal(legacyBrowserSettings.has('seeing_eye_kryp_proxy_v1'), false, 'legacy custom proxy settings are removed');
   assert.ok(KRYPTONITE_MODULES.some(({ id }) => id === 'email') && !KRYPTONITE_MODULES.some(({ id }) => id === 'discord'),
-    'all supported lookup modes, including email, are offered while unsupported Discord-ID lookup stays excluded');
+    'Kryptonite offers its supported metadata modes but never its Discord leak-search module');
   let emailLookupUrl = '';
   globalThis.fetch = async url => {
     emailLookupUrl = String(url);
@@ -64,7 +64,9 @@ try {
   const emailTrace = await kryptoniteLookup('https://example.test/api/kryptonite', 'email', 'a@b.co');
   assert.ok(emailLookupUrl.includes('module=email') && emailLookupUrl.includes('q=a%40b.co'), 'explicit email mode reaches the allowlisted email endpoint');
   assert.equal(emailTrace.result.status, 'ok');
-  const { routeTraceQuery } = await load('src/lib/trace-routing.ts');
+  const { routeTraceQuery } = await load('src/lib/trace-routing.ts', [[
+    'from "./engine"', `from "${engineFile.href}"`,
+  ]]);
   for (const [input, expected, mode] of [
     ['trace email: Researcher@Example.org', 'email', 'auto'],
     ['look up username @northstar', 'social', 'auto'],
@@ -78,7 +80,11 @@ try {
     const routed = routeTraceQuery(input, mode);
     assert.equal(routed.module, expected, `${input} routes to the selected supported module`);
   }
-  assert.ok('error' in routeTraceQuery('123456789012345678', 'auto'), 'Discord IDs stay excluded');
+  const discordProfileRoute = routeTraceQuery('Discord profile: 1493732069170479196', 'auto');
+  assert.equal(discordProfileRoute.module, 'discordProfile', 'valid Discord IDs route only to the public-profile module');
+  assert.equal(discordProfileRoute.query, '1493732069170479196');
+  assert.equal(routeTraceQuery('1493732069170479196', 'discordProfile').module, 'discordProfile', 'explicit public Discord profile mode accepts a valid ID');
+  assert.ok('error' in routeTraceQuery('99999999999999999999', 'auto'), 'invalid Discord snowflakes are rejected');
   globalThis.fetch = async () => ({
     ok: true, status: 200,
     json: async () => ({
@@ -572,7 +578,7 @@ try {
       `${type} lookup does not automatically call Kryptonite`);
   }
   assert.ok(KRYPTONITE_MODULES.some(({ id }) => id === 'email') && !KRYPTONITE_MODULES.some(({ id }) => id === 'discord'),
-    'email is exposed while unsupported Discord-ID stays excluded');
+    'Discord public profiles remain separate from Kryptonite lookup modules');
   globalThis.fetch = originalFetch;
   delete globalThis.localStorage;
   const mods = planModules('sample', 'username', DEFAULT_OPTS, ['codeberg', 'stackoverflow']);
@@ -885,6 +891,9 @@ try {
     assert.ok(!/HIBPConfig|loadHIBPConfig|saveHIBPConfig|X-HIBP-Key|localStorage.*hibp/i.test(breachClient), 'browser has no HIBP key/config flow');
     assert.ok(/KRYPTONITE_MODULES\.map/.test(view), 'Tracer visibly offers every supported lookup mode');
     assert.ok(/function GraphDisclosure/.test(view) && /aria-expanded={open}/.test(view), 'lookup graphs are accessible and openable');
+    assert.ok(/function ExpandableGraphRecord/.test(view) && /setSelectedSource/.test(view), 'Tracer graph source nodes open individual returned rows');
+    assert.ok(view.includes('source={active.label}'), 'email graph bars open their returned row details');
+    assert.ok(/publicDiscordProfileLookup/.test(view) && /planModules\(id, "discord"/.test(view), 'Discord trace uses the existing public-profile module instead of Kryptonite leak search');
     assert.ok(/traceModuleLabel \|\| "Tracer"/.test(view) && /Email exposure lookup graph/.test(view) && /Password exposure lookup graph/.test(view), 'Tracer, email, and password results each expose a graph');
     assert.ok(/const GREETINGS = \[/.test(view) && /pick\(GREETINGS\)/.test(view), 'Tracer uses varied conversational greetings');
     assert.ok(/openCorpora\[key\] !== false/.test(view), 'all returned corpus rows are expanded by default');
