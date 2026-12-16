@@ -156,6 +156,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.27", date: "2026-12-11", items: ["Replaced generic blur pops with a calmer hand-drawn orbit and flowing source paths", "Metrics count into place and source nodes respond to hover, focus, and selection", "Ambient light drifts slowly through landing and workspace surfaces"] },
   { v: "v2.26", date: "2026-12-11", items: ["Reworked email exposure into a source relationship map with animated metrics and filterable, expandable record details", "Added a restrained IntelZ color system and motion-led interactions across landing, navigation, cards, and controls", "Keyboard access and reduced-motion preferences are preserved"] },
   { v: "v2.25", date: "2026-12-11", items: ["Email exposure now renders source responses and explicit failures instead of an empty state", "Added live scan feedback, elapsed time, staggered source bars, and selectable result rows", "Motion and tactile hover/press feedback are now consistent across workspace views, with reduced-motion support"] },
   { v: "v2.24", date: "2026-12-11", items: ["Live source graph now appears across Tracer, Search, and Runner, with selectable source details", "Kryptonite is included in email Tracer lookups", "Removed HIBP and XposedOrNot email checks; privacy-preserving password hash-prefix check remains"] },

@@ -13,6 +13,24 @@ function safeSearch(value: unknown): string {
   try { return JSON.stringify(value).toLowerCase(); } catch { return String(value).toLowerCase(); }
 }
 
+function AnimatedCount({ value }: { value: number }) {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { setCount(value); return; }
+    const started = performance.now();
+    let frame = 0;
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - started) / 820);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setCount(value * eased);
+      if (progress < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  return <span aria-label={value.toLocaleString()}>{Math.round(count).toLocaleString()}</span>;
+}
+
 export default function EmailExposureDashboard({ data, summary, target, showCredentials }: {
   data: KryptoniteLookupResult | null; summary: BreachResult; target: string; showCredentials: boolean;
 }) {
@@ -97,7 +115,7 @@ export default function EmailExposureDashboard({ data, summary, target, showCred
           const Icon = metric.icon;
           return <article key={metric.label} style={{ animationDelay: `${index * 70}ms` }} className="intelz-panel animate-[intelz-enter_420ms_ease-out_both] rounded-xl border border-ink-700 bg-gradient-to-br from-ink-850/80 to-ink-950 p-3 sm:p-4">
             <div className="flex items-center justify-between gap-2"><span className="font-mono text-[9px] uppercase tracking-[.14em] text-ink-500">{metric.label}</span><Icon size={14} className="text-ink-400" /></div>
-            <div className="mt-2 font-mono text-2xl font-semibold tabular-nums tracking-tight text-ink-100">{metric.value.toLocaleString()}</div>
+            <div className="mt-2 font-mono text-2xl font-semibold tabular-nums tracking-tight text-ink-100"><AnimatedCount value={metric.value} /></div>
             <p className="mt-1 text-[9px] text-ink-600">{metric.note}</p>
           </article>;
         })}
@@ -123,8 +141,8 @@ export default function EmailExposureDashboard({ data, summary, target, showCred
                 const rowPct = node.records.length ? Math.max(3, node.records.length / maxNode * 100) : 0;
                 const activate = () => setSelectedId(node.id);
                 return <g key={node.id} role="button" tabIndex={0} aria-label={`${node.name}, ${node.records.length} returned rows`} aria-pressed={selectedNode}
-                  onClick={activate} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); } }} className="cursor-pointer outline-none">
-                  <path d={`M 148 ${rootY} C 226 ${rootY}, 226 ${y}, 294 ${y}`} fill="none" stroke="url(#email-graph-line)" strokeWidth={selectedNode ? 2.5 : 1.25} strokeDasharray={status === "err" ? "3 6" : "5 6"} className="motion-safe:animate-[email-path_1.1s_ease-out_both]" style={{ animationDelay: `${index * 90}ms` }} />
+                  onClick={activate} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); } }} className="email-source-node cursor-pointer outline-none">
+                  <path d={`M 148 ${rootY} C 226 ${rootY}, 226 ${y}, 294 ${y}`} fill="none" stroke="url(#email-graph-line)" strokeWidth={selectedNode ? 2.5 : 1.25} strokeDasharray={status === "err" ? "3 6" : "5 6"} className="email-branch" style={{ animationDelay: `${index * 90}ms` }} />
                   <circle cx="300" cy={y} r={selectedNode ? 9 : 7} fill="#070707" stroke={color} strokeWidth={selectedNode ? 3 : 2} filter={selectedNode ? "url(#email-node-glow)" : undefined} />
                   <text x="322" y={y - 3} fill="#f2f2f2" fontSize="12" fontWeight="600">{node.name.length > 31 ? `${node.name.slice(0, 29)}…` : node.name}</text>
                   <text x="322" y={y + 13} fill="#777" fontSize="9">{sectionTitle[node.section]} · click to inspect</text>
