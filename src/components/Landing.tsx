@@ -46,6 +46,11 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
         <div className="intelz-enter order-1 mx-auto w-full max-w-[470px] lg:order-2" aria-label="IntelZ eye emblem">
           <div className="intelz-portrait-shell">
             <div className="intelz-portrait-aura" aria-hidden="true" />
+            <svg className="intelz-portrait-orbit" viewBox="0 0 520 520" aria-hidden="true">
+              <ellipse className="intelz-orbit-line" cx="260" cy="260" rx="242" ry="218" transform="rotate(-17 260 260)" fill="none" stroke="currentColor" strokeOpacity=".23" strokeWidth="1" strokeDasharray="2 9" />
+              <ellipse cx="260" cy="260" rx="225" ry="240" transform="rotate(19 260 260)" fill="none" stroke="currentColor" strokeOpacity=".08" strokeWidth="1" />
+              <g className="intelz-orbit-marker"><circle cx="260" cy="28" r="3" fill="#c97878"/><circle cx="260" cy="28" r="7" fill="#c97878" fillOpacity=".14"/></g>
+            </svg>
             <div className="intelz-portrait-frame">
               <img className="intelz-portrait-image" src={seeingEyeLogoUrl} alt="A red eye framed by two hands" />
             </div>
