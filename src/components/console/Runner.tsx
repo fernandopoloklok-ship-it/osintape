@@ -5,6 +5,7 @@ import { detectType, extractDiscordId, inviteCode, normalize, planModules, runLo
 import { useStore } from "../../lib/store";
 import { ModuleCard, PendingCard, ResultsHeader, organizeResults } from "./Results";
 import { cn } from "../../utils/cn";
+import LookupTraceGraph from "./LookupTraceGraph";
 
 export default function Runner({ type, placeholder, examples, only, label }: {
   type: SelType;
@@ -111,6 +112,7 @@ export default function Runner({ type, placeholder, examples, only, label }: {
             onReset={() => { cancelRef.current = true; setMeta(null); setResults([]); setQ(""); }}
             onRerun={() => run(meta.q)}
           />
+          <LookupTraceGraph target={meta.q} names={planNames} results={results} running={running} />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             {organizeResults(results).map((r, i) => <ModuleCard key={r.id} r={r} index={i} />)}
             {running && planNames[results.length] && <PendingCard name={planNames[results.length]} />}
