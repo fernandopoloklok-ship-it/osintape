@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bot, Database, ExternalLink, KeyRound, Lock, MessageCircle, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, Skull, UserRound } from "lucide-react";
+import { BarChart3, Bot, ChevronDown, ChevronUp, Database, ExternalLink, KeyRound, Lock, MessageCircle, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, Skull, UserRound } from "lucide-react";
 import type { BreachResult } from "../../lib/breach";
 import type { KryptoniteLookupResult } from "../../lib/kryptonite";
 import { routeTraceQuery, type TraceMode } from "../../lib/trace-routing";
@@ -56,46 +56,85 @@ function BreachCard({ r }: { r: BreachResult }) {
 
 /** Visualize the count returned by the existing k-anonymity password check.
  * The password itself never leaves the device; only its hash prefix is sent. */
-function BreachResultGraph({ result }: { result: BreachResult }) {
-  const counts = result.rows.flatMap((row) => {
-    const key = row.k.toLowerCase();
-    if (!/^(breaches?|breach count|pastes?|keyless corpus|seen in breaches|records)$/.test(key)) return [];
-    const match = row.v.replace(/,/g, "").match(/(?:^|[^\d])(~?\d+)(?=\D|$)/);
-    if (!match) return [];
-    const value = Number(match[1].replace("~", ""));
-    return Number.isFinite(value) ? [{ label: row.k, value }] : [];
-  });
-  if (!counts.length) return null;
-  const max = Math.max(1, ...counts.map((item) => item.value));
+type LookupGraphItem = { label: string; returned: number; reported?: number };
+
+function GraphDisclosure({ title, summary, children }: { title: string; summary: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
   return (
-    <section className="mt-3 rounded-lg border border-ink-800 bg-ink-950/60 p-3" aria-label={`${result.source} count graph`}>
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h4 className="text-[10px] font-semibold text-ink-300">{result.source} · returned counts</h4>
-        <span className="font-mono text-[9px] text-ink-600">scaled to this result</span>
-      </div>
-      <div className="space-y-2">
-        {counts.map(({ label, value }) => (
-          <div key={label} className="grid grid-cols-[minmax(72px,.45fr)_minmax(48px,1fr)_auto] items-center gap-2">
-            <span className="truncate font-mono text-[9px] uppercase text-ink-500">{label}</span>
-            <div className="h-1.5 overflow-hidden rounded-full bg-ink-800" role="img" aria-label={`${label}: ${value}`}>
-              <div className="h-full rounded-full bg-amberish" style={{ width: `${value ? Math.max(3, (value / max) * 100) : 0}%` }} />
-            </div>
-            <span className="min-w-6 text-right font-mono text-[10px] tabular-nums text-ink-200">{value.toLocaleString()}</span>
-          </div>
-        ))}
-      </div>
+    <section className="overflow-hidden rounded-xl border border-ink-700 bg-ink-900/70">
+      <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open}
+        className="focusable flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-ink-800/60">
+        <span className="grid size-8 shrink-0 place-items-center rounded-lg border border-signal/20 bg-signal/10 text-signal"><BarChart3 size={15} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs font-semibold text-ink-100">{title}</span>
+          <span className="mt-0.5 block truncate text-[10px] text-ink-500">{summary}</span>
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-ink-700 px-2.5 py-1.5 font-mono text-[9px] uppercase tracking-wider text-ink-300">
+          {open ? "Close graph" : "Open graph"}{open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+        </span>
+      </button>
+      {open && <div className="border-t border-ink-800 p-3">{children}</div>}
     </section>
   );
+}
+
+function LookupCountsGraph({ title, items, emptyLabel }: { title: string; items: LookupGraphItem[]; emptyLabel: string }) {
+  const max = Math.max(1, ...items.map((item) => item.returned));
+  return (
+    <div role="img" aria-label={`${title} lookup counts graph`} className="space-y-2.5">
+      {items.length ? items.map((item) => (
+        <div key={item.label} className="grid grid-cols-[minmax(100px,.6fr)_minmax(64px,1fr)_auto] items-center gap-3">
+          <span className="truncate font-mono text-[9px] uppercase tracking-wide text-ink-400" title={item.label}>{item.label}</span>
+          <div className="h-2 overflow-hidden rounded-full bg-ink-800">
+            <div className="h-full rounded-full bg-gradient-to-r from-signal/70 to-signal transition-[width] duration-500"
+              style={{ width: item.returned ? `${Math.max(3, (item.returned / max) * 100)}%` : "0%" }} />
+          </div>
+          <span className="min-w-14 text-right font-mono text-[10px] tabular-nums text-ink-200">
+            {item.returned.toLocaleString()}{item.reported !== undefined && item.reported > item.returned ? ` / ${item.reported.toLocaleString()}` : ""}
+          </span>
+        </div>
+      )) : <p className="py-4 text-center text-xs text-ink-500">{emptyLabel}</p>}
+      <p className="border-t border-ink-800 pt-2 text-[9px] leading-relaxed text-ink-600">Counts show records returned by the selected sources; a zero or missing bar does not prove an identifier is absent elsewhere.</p>
+    </div>
+  );
+}
+
+function emailLookupGraphItems(results: BreachResult[], data: KryptoniteLookupResult | null): LookupGraphItem[] {
+  const items: LookupGraphItem[] = [];
+  for (const result of results) {
+    let found = false;
+    for (const row of result.rows) {
+      if (!/^(breaches?|breach count|pastes?|keyless corpus|seen in breaches)$/i.test(row.k.trim())) continue;
+      const numeric = row.v.replace(/,/g, "").match(/(?:^|[^\d])(~?\d+)(?=\D|$)/)?.[1];
+      if (!numeric) continue;
+      const count = Number(numeric.replace("~", ""));
+      if (!Number.isFinite(count)) continue;
+      const label = /keyless corpus/i.test(row.k) ? `${result.source} breaches` : `${result.source} · ${row.k}`;
+      items.push({ label, returned: count });
+      found = true;
+    }
+    if (!found) items.push({ label: result.source, returned: 0 });
+  }
+  for (const group of data?.groups ?? []) {
+    items.push({
+      label: `Kryptonite · ${group.name}`,
+      returned: group.records.length,
+      reported: group.count,
+    });
+  }
+  const accountCandidates = (data?.extras ?? []).filter((extra) => /account|platform|social/i.test(extra.name));
+  if (accountCandidates.length) items.push({ label: "Kryptonite · Possible Accounts", returned: accountCandidates.length });
+  if (!items.length && data) items.push({ label: "Kryptonite · returned records", returned: 0 });
+  return items;
 }
 
 function PasswordCountGraph({ result }: { result: BreachResult }) {
   const text = result.rows.find((row) => row.k === "seen in breaches")?.v ?? "";
   const match = /([\d,]+)/.exec(text);
-  if (!match) return null;
-  const count = Number(match[1].replace(/,/g, ""));
-  if (!Number.isFinite(count)) return null;
-  const width = count === 0 ? 0 : Math.max(2, Math.min(100, (Math.log10(count + 1) / 9) * 100));
-  const tone = count > 0 ? "bg-danger" : "bg-signal";
+  const parsed = match ? Number(match[1].replace(/,/g, "")) : null;
+  const count = parsed !== null && Number.isFinite(parsed) ? parsed : null;
+  const width = count === null || count === 0 ? 0 : Math.max(2, Math.min(100, (Math.log10(count + 1) / 9) * 100));
+  const tone = count === null ? "bg-ink-500" : count > 0 ? "bg-danger" : "bg-signal";
   return (
     <section className="rounded-xl border border-ink-700 bg-ink-950/70 p-4" aria-label="Password corpus frequency graph">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -103,11 +142,11 @@ function PasswordCountGraph({ result }: { result: BreachResult }) {
           <h4 className="text-xs font-semibold text-ink-100">Password corpus frequency</h4>
           <p className="mt-1 text-[10px] text-ink-500">Logarithmic view · k-anonymity hash-prefix check</p>
         </div>
-        <span className={cn("font-mono text-sm font-semibold tabular-nums", count > 0 ? "text-danger" : "text-signal")}>
-          {count.toLocaleString()} {count === 1 ? "match" : "matches"}
+        <span className={cn("font-mono text-sm font-semibold tabular-nums", count === null ? "text-ink-400" : count > 0 ? "text-danger" : "text-signal")}>
+          {count === null ? "no count returned" : `${count.toLocaleString()} ${count === 1 ? "match" : "matches"}`}
         </span>
       </div>
-      <div className="mt-3 h-2 overflow-hidden rounded-full bg-ink-800" role="img" aria-label={`${count.toLocaleString()} password corpus matches`}>
+      <div className="mt-3 h-2 overflow-hidden rounded-full bg-ink-800" role="img" aria-label={count === null ? "No password corpus count returned" : `${count.toLocaleString()} password corpus matches`}>
         <div className={`h-full rounded-full transition-[width] duration-500 ${tone}`} style={{ width: `${width}%` }} />
       </div>
       <p className="mt-2 text-[10px] leading-relaxed text-ink-500">
@@ -994,7 +1033,14 @@ export function BreachView() {
                   {krypCreds && <span className="text-amberish">Returned credential fields are visible</span>}
                 </div>
               </section>
-              <LiveTraceGraph data={krypData} target={krypQ} busy={krypBusy} />
+              {(krypBusy || krypResult) && (
+                <GraphDisclosure
+                  title={`${traceModuleLabel || "Tracer"} lookup graph`}
+                  summary={krypBusy ? `Building the graph for ${traceModuleLabel || "this lookup"}…` : `${traceGroups.length} source groups · ${traceGroups.reduce((n, group) => n + group.records.length, 0).toLocaleString()} returned rows`}
+                >
+                  <LiveTraceGraph data={krypData} target={krypQ} busy={krypBusy} />
+                </GraphDisclosure>
+              )}
               {krypResult && (
                 <div className="space-y-3">
                   {(krypData?.groups?.length ?? 0) > 0 || (krypData?.extras?.length ?? 0) > 0 ? (
@@ -1066,21 +1112,36 @@ export function BreachView() {
 
           {tab !== "tracer" && <div className="mt-6">
             {results.length === 0 ? (
-              <Empty
-                icon={tab === "email" ? <ShieldCheck size={26} /> : <KeyRound size={26} />}
-                title={busy ? "Querying sources…" : tab === "email" ? "No check run yet" : "No password checked yet"}
-                sub={tab === "email" ? "HIBP, XposedOrNot, and Kryptonite email sources are queried" : "k-anonymity: your password never leaves this device"}
-              />
+              <>
+                <Empty
+                  icon={tab === "email" ? <ShieldCheck size={26} /> : <KeyRound size={26} />}
+                  title={busy ? "Querying sources…" : tab === "email" ? "No check run yet" : "No password checked yet"}
+                  sub={tab === "email" ? "HIBP, XposedOrNot, and Kryptonite email sources are queried" : "k-anonymity: your password never leaves this device"}
+                />
+                {tab === "email" && busy && (
+                  <div className="mt-3">
+                    <GraphDisclosure title="Email exposure lookup graph" summary="Lookup is running; source counts will populate as results arrive.">
+                      <LookupCountsGraph title="Email exposure" items={emailLookupGraphItems(results, emailKrypData)} emptyLabel="Waiting for HIBP, XposedOrNot, and Kryptonite to return counts…" />
+                    </GraphDisclosure>
+                  </div>
+                )}
+              </>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {results.map((r, i) => (
-                  <div key={i}>
-                    <BreachCard r={r} />
-                    {tab === "email" && <BreachResultGraph result={r} />}
+                {tab === "email" && (
+                  <div className="md:col-span-2">
+                    <GraphDisclosure title="Email exposure lookup graph" summary="Open to compare breach, paste, and Kryptonite source counts for this email.">
+                      <LookupCountsGraph title="Email exposure" items={emailLookupGraphItems(results, emailKrypData)} emptyLabel="No source counts were returned for this lookup." />
+                    </GraphDisclosure>
                   </div>
-                ))}
+                )}
+                {results.map((r, i) => <BreachCard key={i} r={r} />)}
                 {tab === "password" && results[0] && (
-                  <div className="md:col-span-2"><PasswordCountGraph result={results[0]} /></div>
+                  <div className="md:col-span-2">
+                    <GraphDisclosure title="Password exposure lookup graph" summary="Open to view the corpus frequency returned for the locally hashed password.">
+                      <PasswordCountGraph result={results[0]} />
+                    </GraphDisclosure>
+                  </div>
                 )}
                 {tab === "email" && emailKrypBusy && (
                   <Panel className="md:col-span-2 text-xs text-ink-400">
