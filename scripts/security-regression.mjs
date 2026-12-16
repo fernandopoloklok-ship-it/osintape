@@ -763,7 +763,7 @@ try {
     assert.ok(/function ExpandableGraphRecord/.test(view) && /setSelectedSource/.test(view), 'Tracer graph source nodes open individual returned rows');
     assert.ok(/<ExpandableGraphRecord/.test(await readFile('src/components/console/EmailExposureDashboard.tsx', 'utf8')), 'selected email graph nodes reveal returned row details');
     assert.ok(/publicDiscordProfileLookup/.test(view) && /planModules\(id, "discord"/.test(view), 'Discord trace uses the existing public-profile module instead of Kryptonite leak search');
-    assert.ok(/traceModuleLabel \|\| "Tracer"/.test(view) && /EmailExposureDashboard/.test(view) && /Password exposure lookup graph/.test(view), 'Tracer, email, and password results each expose a graph');
+    assert.ok(/traceModuleLabel \|\| "Intel Agent"/.test(view) && /EmailExposureDashboard/.test(view) && /Password exposure lookup graph/.test(view), 'Intel Agent, email, and password results each expose a graph');
     assert.ok(/const GREETINGS = \[/.test(view) && /pick\(GREETINGS\)/.test(view), 'Tracer uses varied conversational greetings');
     assert.ok(/openCorpora\[key\] !== false/.test(view), 'all returned corpus rows are expanded by default');
     assert.ok(/useState\(true\)/.test(view), 'returned credential fields are visible by default');
