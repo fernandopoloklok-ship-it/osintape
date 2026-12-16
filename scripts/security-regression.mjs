@@ -570,6 +570,22 @@ try {
   assert.ok(!consoleSource.includes('proxy_gate_bypass'));
   assert.ok(!consoleSource.includes('seeing-bypass'));
   const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels, isPublicLookupIPv4 } = await import(engineFile.href);
+  const { agentConversationReply, extractAgentTarget, isAmbiguousBareUsername } = await load('src/lib/agent-language.ts', [
+    ['from "./engine"', `from "${engineFile.href}"`],
+  ]);
+  assert.ok(agentConversationReply('Nothing') && extractAgentTarget('Nothing') === null,
+    'casual “Nothing” is answered as conversation and never interpreted as a username');
+  assert.equal(isAmbiguousBareUsername('Nothing'), false);
+  assert.equal(isAmbiguousBareUsername('torvalds'), true,
+    'an unknown bare word asks before spending a username lookup');
+  assert.equal(isAmbiguousBareUsername('@torvalds'), false,
+    'an explicit @handle may go directly to username lookup');
+  assert.equal(extractAgentTarget('look up username: torvalds'), 'torvalds',
+    'natural-language username commands extract their identifier');
+  assert.equal(extractAgentTarget('Hey, could you please search for the username @northstar on GitHub?'), '@northstar',
+    'polite conversational wrappers and platform qualifiers do not contaminate the extracted handle');
+  assert.ok(agentConversationReply('THANK YOU SO MUCH!') && agentConversationReply('how are you today?'),
+    'the local conversation matcher normalizes casing, punctuation, and common phrase variants');
   const usernamePlan = planModules('sample', 'username', DEFAULT_OPTS);
   assert.deepEqual(usernamePlan.map((module) => module.name), ['Kryptonite · Username'],
     'username lookups call Kryptonite only, with no platform probes, web pivots, or presence sweep');
@@ -604,10 +620,14 @@ try {
     'username lookup makes a single request to the Kryptonite username module');
   assert.equal(usernameResult.title, 'Kryptonite · Username');
   assert.equal(usernameResult.source, 'Kryptonite');
-  assert.ok(usernameResult.list.some((row) => row.a.includes('Leak corpus') && row.a.includes('sample@example.org')),
-    'Kryptonite leak/corpus records are rendered in the username result');
-  assert.ok(usernameResult.rows.some((row) => row.k === 'profile' && row.v.includes('Sample profile')),
-    'Kryptonite profile objects are rendered in the username result');
+  assert.equal(usernameResult.list.length, 0, 'username evidence avoids dumping raw JSON strings into the generic list renderer');
+  const leakEvidence = usernameResult.kryptoniteEvidence.groups.find((group) => group.name === 'Leak corpus');
+  assert.ok(leakEvidence?.records[0].fields.some((field) => field.label === 'Email' && field.value === 'sample@example.org'),
+    'Kryptonite leak/corpus records are rendered as readable fields');
+  assert.deepEqual(leakEvidence?.records[0].fields.map((field) => field.label).slice(0, 2), ['Username', 'Email'],
+    'record fields are normalized, deduplicated, and sorted for scanning');
+  assert.ok(usernameResult.kryptoniteEvidence.profiles.some((profile) => profile.fields.some((field) => field.value === 'Sample profile')),
+    'Kryptonite profile objects are rendered as structured profile details');
   globalThis.fetch = originalFetch;
   assert.deepEqual(discordBadgeLabels({ badges: [{ id: 'premium', description: 'Nitro' }, { name: 'Server Booster' }] }), ['Nitro', 'Server Booster']);
   assert.deepEqual(discordBadgeLabels({ public_flags: (1 << 22) | (1 << 9) }), ['Early Supporter', 'Active Developer']);
@@ -785,9 +805,11 @@ try {
     const searchHome = await readFile('src/components/console/SearchView.tsx', 'utf8');
     assert.ok(/function HomeScrollReveal/.test(searchHome) && /HOME_FEATURES\.map/.test(searchHome) && /intelz-home-feature/.test(searchHome) && /go\(view\)/.test(searchHome), 'signed-in Search home includes scroll-revealed, expandable feature links');
     const agentView = await readFile('src/components/console/IntelligenceViews.tsx', 'utf8');
-    assert.ok(/function extractAgentTarget/.test(agentView) && /runLookup\(targetQuery/.test(agentView) && /intelz-typing-dots/.test(agentView) && /aria-busy=\{running \|\| responding\}/.test(agentView), 'Intel Agent accepts natural lookup phrasing and exposes accessible progress grounded in actual source checks');
-    assert.ok(/function agentConversationReply/.test(agentView) && /Thinking…/.test(agentView) && /Matching your message to supported actions/.test(agentView), 'conversation replies have a brief visible composing state and broader scripted intent vocabulary');
-    assert.ok(/if \(!targetQuery\)/.test(agentView) && /agentConversationReply\(query\)/.test(agentView) && /I don’t invent results/.test(agentView), 'greetings and vague messages receive grounded replies rather than becoming username scans or fake AI claims');
+    const agentLanguage = await readFile('src/lib/agent-language.ts', 'utf8');
+    assert.ok(/extractAgentTarget\(lookupText\)/.test(agentView) && /runLookup\(targetQuery/.test(agentView) && /intelz-typing-dots/.test(agentView) && /aria-busy=\{running \|\| responding\}/.test(agentView), 'Intel Agent accepts natural lookup phrasing and exposes accessible progress grounded in actual source checks');
+    assert.ok(/export function extractAgentTarget/.test(agentLanguage) && /export function agentConversationReply/.test(agentLanguage) && /Thinking…/.test(agentView) && /Matching your message to supported actions/.test(agentView), 'conversation replies have a visible composing state and a broader local intent vocabulary');
+    assert.ok(/isAmbiguousBareUsername\(query\)/.test(agentView) && /Search username/.test(agentView) && /No, just chatting/.test(agentView) && /nothing\|nothing else/.test(agentLanguage), 'a bare word is confirmed before lookup and “Nothing” is treated conversationally');
+    assert.ok(/agentConversationReply\(query\)/.test(agentView) && /I don’t invent results/.test(agentLanguage), 'small-talk replies stay grounded and do not claim genuine AI reasoning');
     assert.ok(/Recent lookups/.test(searchHome) && /setReplay\(record\)/.test(searchHome), 'Search home can replay real recent lookups instead of relying only on promotional panels');
     assert.ok(/function ExpandableGraphRecord/.test(view) && /setSelectedSource/.test(view), 'Tracer graph source nodes open individual returned rows');
     assert.ok(/<ExpandableGraphRecord/.test(await readFile('src/components/console/EmailExposureDashboard.tsx', 'utf8')), 'selected email graph nodes reveal returned row details');
@@ -808,6 +830,8 @@ try {
     assert.ok(!/r\.list\.slice\(0,\s*[36]\)/.test(results), 'result record lists are not capped to a preview');
     assert.ok(!/More details/.test(results), 'credential records do not require opening a details disclosure');
     assert.ok(/Discord evidence/.test(results), 'Discord results use a dedicated evidence-first card');
+    assert.ok(/KryptoniteUsernameCard/.test(results) && /Profile details/.test(results) && /Leak & corpus records/.test(results), 'username results use readable profile and source-grouped record cards instead of raw JSON dumps');
+    assert.ok(/group\.records\.map/.test(results) && /group\.count > group\.returned/.test(results), 'all returned source rows are rendered and unreturned counts are disclosed');
     assert.ok(/organizeResults/.test(results), 'shared result ordering keeps primary evidence ahead of search pivots');
     for (const file of ['Runner.tsx', 'SearchView.tsx', 'PlatformViews.tsx', 'IntelligenceViews.tsx']) {
       const view = await readFile(`src/components/console/${file}`, 'utf8');

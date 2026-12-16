@@ -9,6 +9,19 @@ export type EvKind = "cmd" | "info" | "ok" | "warn" | "err";
 
 export interface PivotLink { label: string; url: string }
 export interface Row { k: string; v: string; mono?: boolean }
+export interface KryptoniteDisplayField { label: string; value: string }
+export interface KryptoniteDisplayRecord { fields: KryptoniteDisplayField[] }
+export interface KryptoniteDisplayGroup {
+  name: string;
+  count: number;
+  returned: number;
+  records: KryptoniteDisplayRecord[];
+}
+export interface KryptoniteEvidence {
+  profiles: Array<{ name: string; fields: KryptoniteDisplayField[] }>;
+  groups: KryptoniteDisplayGroup[];
+}
+
 export interface ModuleResult {
   id: string;
   title: string;
@@ -22,6 +35,7 @@ export interface ModuleResult {
   list?: Array<{ a: string; b?: string }>;
   note?: string;
   tags?: string[];
+  kryptoniteEvidence?: KryptoniteEvidence;
 }
 export interface LookupRecord {
   id: string;
@@ -720,21 +734,100 @@ function emailPivotMod(email: string): ModuleResult {
   };
 }
 
+function evidenceLabel(key: string, prefix = ""): string {
+  const canonical: Record<string, string> = {
+    username: "Username", usernames: "Username", handle: "Username", login: "Username",
+    display_name: "Display name", global_name: "Display name", email: "Email", email_address: "Email",
+    password: "Password", passwd: "Password", pwd: "Password", domain: "Domain",
+    user_id: "User ID", account_id: "Account ID", created_at: "Created", created: "Created",
+    first_seen: "First seen", last_seen: "Last seen", url: "URL", profile_url: "Profile URL",
+  };
+  const normalized = key.toLowerCase().replace(/[ -]/g, "_");
+  const label = canonical[normalized] ?? key.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  return prefix ? `${prefix} · ${label}` : label;
+}
+
+function evidenceFields(value: unknown, sourceName?: string): Array<{ label: string; value: string }> {
+  const fields: Array<{ label: string; value: string }> = [];
+  const seen = new Set<string>();
+  const add = (label: string, raw: unknown) => {
+    if (raw === null || raw === undefined || raw === "") return;
+    const display = Array.isArray(raw)
+      ? raw.map((item) => typeof item === "object" && item !== null ? "" : String(item)).filter(Boolean).slice(0, 12).join(" · ") || `${raw.length} entries`
+      : typeof raw === "string" || typeof raw === "number" || typeof raw === "boolean"
+        ? String(raw)
+        : "";
+    if (!display) return;
+    const fingerprint = `${label.toLowerCase()}\u0000${display.trim().toLowerCase()}`;
+    if (seen.has(fingerprint)) return;
+    seen.add(fingerprint);
+    fields.push({ label, value: display });
+  };
+  const walk = (record: unknown, prefix = "", depth = 0) => {
+    if (!record || typeof record !== "object" || Array.isArray(record)) {
+      add(prefix || "Record", record);
+      return;
+    }
+    for (const [key, child] of Object.entries(record as Record<string, unknown>)) {
+      const lower = key.toLowerCase();
+      const provenance = /^(?:source|source_name|origin|breach)$/.test(lower);
+      if (sourceName && provenance) continue;
+      if (child === null || child === undefined || child === "") continue;
+      if (child && typeof child === "object" && !Array.isArray(child) && depth < 2) {
+        walk(child, evidenceLabel(key, prefix), depth + 1);
+      } else {
+        add(evidenceLabel(key, prefix), child);
+      }
+      if (fields.length >= 80) return;
+    }
+  };
+  if (typeof value === "string") {
+    try { walk(JSON.parse(value)); } catch { add("Record", value); }
+  } else walk(value);
+  const priority = (label: string) => {
+    const key = label.toLowerCase();
+    if (key === "username") return 0;
+    if (key === "display name" || key === "name") return 1;
+    if (key === "email") return 2;
+    if (key === "password") return 3;
+    if (key === "domain") return 4;
+    if (/created|seen|date/.test(key)) return 5;
+    return 6;
+  };
+  return fields.sort((a, b) => priority(a.label) - priority(b.label) || a.label.localeCompare(b.label));
+}
+
+function kryptoniteEvidence(data: Awaited<ReturnType<typeof kryptoniteLookup>>): KryptoniteEvidence {
+  return {
+    profiles: (data.extras ?? []).map((extra) => ({ name: extra.name, fields: evidenceFields(extra.value) }))
+      .filter((profile) => profile.fields.length > 0),
+    groups: (data.groups ?? []).map((group) => ({
+      name: group.name,
+      count: group.count ?? group.records.length,
+      returned: group.records.length,
+      records: group.records.map((record) => ({ fields: evidenceFields(record, group.name) })),
+    })),
+  };
+}
+
 function kryptoniteModuleMod(query: string, module: KryptoniteModule): Mod {
   return async () => {
     try {
       const data = await kryptoniteLookup(DEFAULT_KRYPTONITE_PROXY, module, query);
       const rows = data.result.rows.map(({ k, v, mono }) => ({ k, v, ...(mono ? { mono } : {}) }));
-      for (const extra of data.extras ?? []) {
-        const value = typeof extra.value === "string" ? extra.value : JSON.stringify(extra.value);
-        rows.push({ k: extra.name, v: String(value) });
+      if (module !== "username") {
+        for (const extra of data.extras ?? []) {
+          const value = typeof extra.value === "string" ? extra.value : JSON.stringify(extra.value);
+          rows.push({ k: extra.name, v: String(value) });
+        }
       }
-      const list = (data.groups ?? []).flatMap((group) => group.records.map((record) => ({
+      const list = module === "username" ? [] : (data.groups ?? []).flatMap((group) => group.records.map((record) => ({
         a: `${group.name}: ${typeof record === "string" ? record : JSON.stringify(record)}`,
       })));
       return {
         id: uid(), title: `Kryptonite · ${module[0].toUpperCase()}${module.slice(1)}`, source: "Kryptonite", status: data.result.status,
         rows, list, note: data.result.note, tags: data.result.tags,
+        ...(module === "username" ? { kryptoniteEvidence: kryptoniteEvidence(data) } : {}),
       };
     } catch (error) {
       return { id: uid(), title: `Kryptonite · ${module[0].toUpperCase()}${module.slice(1)}`, source: "Kryptonite", status: "err",

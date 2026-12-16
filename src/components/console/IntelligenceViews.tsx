@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, Bot, Send, Plus, RefreshCw, Search as SearchIcon, Trash2, ExternalLink, Fingerprint, Hash, Eye, Radar } from "lucide-react";
 import type { ModuleResult } from "../../lib/engine";
+import { agentConversationReply, extractAgentTarget, isAmbiguousBareUsername } from "../../lib/agent-language";
 import { TYPE_LABEL, detectType, dns, normalize, planModules, runLookup, parseUA, identifyHash, snowflakeRows, inviteCode } from "../../lib/engine";
 import { useStore } from "../../lib/store";
 import type { WatchItem } from "../../lib/store";
@@ -13,66 +14,6 @@ import LookupTraceGraph from "./LookupTraceGraph";
 
 /* ============================= AGENT ============================= */
 
-function chooseAgentReply(options: string[]): string {
-  return options[Math.floor(Math.random() * options.length)];
-}
-
-function agentConversationReply(message: string): string | null {
-  const text = message.trim().toLowerCase().replace(/[.!?]+$/g, "").replace(/\s+/g, " ");
-  if (/^(?:hi|hello|hey(?: there)?|hiya|yo|howdy|good (?:morning|afternoon|evening)|what'?s up|how are you|how are you doing|how'?s it going)$/.test(text)) {
-    return chooseAgentReply([
-      "Hey! I’m here. What would you like to look up? Send a username, email, domain, IP address, or platform ID.",
-      "Hi there. Give me an identifier or tell me what to check, and I’ll show which enabled sources actually reply.",
-      "Hey! Ready when you are. What target should I check?",
-    ]);
-  }
-  if (/^(?:thanks?|thank you|thx|ty|appreciate it|much appreciated|that helps|perfect thanks)$/.test(text)) {
-    return chooseAgentReply(["You’re welcome. Send another target whenever you’re ready.", "Glad to help. I’m here if you want to check something else.", "Anytime—what would you like to look up next?"]);
-  }
-  if (/^(?:bye|goodbye|see you|later|gotta go|talk later)$/.test(text)) {
-    return chooseAgentReply(["Take care. I’ll be here when you want to run another source-backed lookup.", "See you. Come back anytime with a username, email, domain, IP, or platform ID."]);
-  }
-  if (/^(?:sorry|my bad|oops|never mind|nevermind)$/.test(text)) {
-    return chooseAgentReply(["No worries. We can start fresh whenever you’re ready.", "All good. What would you like to check instead?"]);
-  }
-  if (/^(?:yes|yeah|yep|sure|ok|okay|got it|understood|sounds good|right)$/.test(text)) {
-    return chooseAgentReply(["Got it. Send the identifier when you’re ready, and I’ll run only the checks enabled for it.", "Okay. What target should I look up?", "Whenever you’re ready, paste a username, email, domain, IP address, or platform ID."]);
-  }
-  if (/^(?:help|what can you do|what can i search|what do you support|what do you search|show modes|how does this work)$/.test(text)) {
-    return "I can run source-backed lookups for usernames, emails, domains, IP addresses, and supported platform IDs. For a username, I query Kryptonite only; other lookup types use their enabled sources. Try ‘look up torvalds’ or paste a target. I don’t invent matches or claim AI analysis.";
-  }
-  if (/^(?:are you there|you there|are you working|status|what are you doing)$/.test(text)) {
-    return "I’m here and ready. No lookup is running right now—send a target or tell me what you want to check.";
-  }
-  if (/^(?:are you ai|are you a bot|are you real|do you use ai|are you human|who are you|what is your name)$/.test(text)) {
-    return "I’m Intel Agent, a lookup assistant—not a general-purpose AI model. I can recognize common requests, route supported identifiers, and report what the enabled public sources return; I don’t invent results.";
-  }
-  if (/^(?:what is kryptonite|what does kryptonite do|what do you mean by kryptonite)$/.test(text)) {
-    return "Kryptonite is the configured public-source lookup used for usernames here. The result can include profile details and corpus records when the source returns them; it may return no match or incomplete data, and I’ll show that plainly.";
-  }
-  if (/^(?:no|nope|not really|hmm|hmmm|maybe|lol|haha|cool|interesting|i see|makes sense)$/.test(text)) {
-    return chooseAgentReply(["Got it. Want to check a specific username, email, domain, IP address, or supported platform ID?", "Understood. If you have a target in mind, send it over and I’ll show the actual source responses.", "I’m listening. Tell me what you’d like to look up, or ask what kinds of checks are supported."]);
-  }
-  return null;
-}
-
-function extractAgentTarget(message: string): string | null {
-  const raw = message.trim();
-  if (agentConversationReply(raw)) return null;
-  const typedTarget = raw.match(/https?:\/\/[^\s,;]+|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:\d{1,3}\.){3}\d{1,3}|(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}/i)?.[0];
-  if (typedTarget) return typedTarget.replace(/[.,!?;:)\]}]+$/, "") || null;
-  const cleaned = raw
-    .replace(/^(?:(?:hey\s+)?intel agent[, :]?\s*)?(?:(?:can|could|would) you\s+|i(?:'d| would) like to\s+|i want to\s+)?(?:please\s+)?(?:look\s*up|lookup|search(?:\s+for)?|check|trace|investigate|find|analyze|research)\s+/i, "")
-    .replace(/^(?:this\s+)?(?:username|email|domain|ip(?:\s+address)?|handle)\s*(?:is|:)?\s*/i, "")
-    .replace(/\s+(?:on|from|in)\s+(?:discord|github|reddit|instagram|tiktok|roblox|steam|youtube)\s*$/i, "")
-    .replace(/\s+(?:please|for me|thanks)[.!?]*$/i, "")
-    .trim().replace(/^[,;:]+|[,;:!?]+$/g, "");
-  if (!cleaned) return null;
-  const hasLookupIntent = /\b(?:look\s*up|lookup|search|check|trace|investigate|find|analyze|research)\b/i.test(raw);
-  if (!hasLookupIntent && cleaned.split(/\s+/).length > 1) return null;
-  return cleaned;
-}
-
 export function AgentView() {
   const { opts, pushEvent, addHistory, bumpSession } = useStore();
   const [q, setQ] = useState("");
@@ -80,9 +21,10 @@ export function AgentView() {
   const [names, setNames] = useState<string[]>([]);
   const [running, setRunning] = useState(false);
   const [responding, setResponding] = useState(false);
+  const [pendingUsername, setPendingUsername] = useState<string | null>(null);
   const [meta, setMeta] = useState<{ q: string; type: string; ms: number } | null>(null);
   const [chat, setChat] = useState<Array<{ role: "assistant" | "user"; text: string }>>([
-    { role: "assistant", text: "Hi, I’m Intel Agent. Tell me what to check in plain language, or paste a username, email, domain, IP address, or platform ID. I’ll pull out the identifier, show which enabled sources reply, and call out any gaps." }
+    { role: "assistant", text: "Hi, I’m Intel Agent. Tell me what to check in plain language, or paste an @username, email, domain, IP address, or platform ID. A bare single word could be conversation or a handle, so I’ll confirm before searching it." }
   ]);
   const [agentStage, setAgentStage] = useState("");
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -94,22 +36,47 @@ export function AgentView() {
     chatEndRef.current?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "end" });
   }, [chat, running, responding, results.length]);
 
-  const run = useCallback(async (target?: string) => {
+  const run = useCallback(async (target?: string, userMessage?: string) => {
     const query = (target ?? q).trim();
     if (!query || running || responding) return;
-    setQ(query);
+    let lookupText = query;
+    const displayedMessage = userMessage ?? query;
+    setQ(displayedMessage);
     cancelRef.current = false;
-    const targetQuery = extractAgentTarget(query);
+    if (pendingUsername && /^(?:yes|yeah|yea|yep|yup|sure|ok|okay|alright|go ahead|do it|search it|check it|please do)[!. ]*$/i.test(query)) {
+      lookupText = `look up username: ${pendingUsername}`;
+      setPendingUsername(null);
+    } else if (pendingUsername && /^(?:no|nope|nah|cancel|not that|just chatting|no thanks)[!. ]*$/i.test(query)) {
+      setPendingUsername(null);
+      setQ("");
+      setChat((messages) => [...messages,
+        { role: "user", text: displayedMessage },
+        { role: "assistant", text: "Okay, I won’t run a lookup. What would you like to talk about or check instead?" },
+      ]);
+      return;
+    }
+    const targetQuery = extractAgentTarget(lookupText);
+    if (targetQuery && isAmbiguousBareUsername(query)) {
+      setChat((messages) => [...messages,
+        { role: "user", text: query },
+        { role: "assistant", text: `“${targetQuery}” could be a username or just a word in the conversation. I won’t start a lookup unless you confirm.` },
+      ]);
+      setPendingUsername(targetQuery);
+      setQ("");
+      return;
+    }
+    setPendingUsername(null);
     if (!targetQuery) {
-      setChat((messages) => [...messages, { role: "user", text: query }]);
+      setChat((messages) => [...messages, { role: "user", text: displayedMessage }]);
       setResponding(true);
       setQ("");
       // A short, accessible composing cue makes conversational turns legible;
-      // the response itself is local intent routing, not hidden AI reasoning.
-      await new Promise((resolve) => window.setTimeout(resolve, 450));
-      if (!mounted.current) return;
+      // timing follows response length, while routing remains local and rule-based.
       const response = agentConversationReply(query)
         ?? "I can help with source-backed lookups, but I need a target or a clearer request. Try a username, email, domain, IP address, or supported platform ID.";
+      const composeMs = Math.min(1100, Math.max(480, response.split(/\s+/).length * 32));
+      await new Promise((resolve) => window.setTimeout(resolve, composeMs));
+      if (!mounted.current) return;
       setChat((messages) => [...messages, { role: "assistant", text: response }]);
       setResponding(false);
       setAgentStage("");
@@ -119,7 +86,7 @@ export function AgentView() {
     const nq = normalize(targetQuery, t);
     const planned = planModules(nq, t, opts).map((module) => module.name);
     setChat((messages) => [...messages,
-      { role: "user", text: query },
+      { role: "user", text: displayedMessage },
       { role: "assistant", text: `I read that as ${TYPE_LABEL[t]}. I’m checking ${planned.length} enabled source${planned.length === 1 ? "" : "s"} now. I’ll keep each reply tied to its source so we can separate evidence from gaps.` },
     ]);
     setNames(planned);
@@ -158,7 +125,7 @@ export function AgentView() {
           : `That’s the lookup. All ${rec.results.length} enabled source checks replied, and I’ve organized them below. A match is a lead to review—not proof of identity.`;
     setChat((messages) => [...messages, { role: "assistant", text: ending }]);
     pushEvent("cmd", "trace complete");
-  }, [q, running, responding, opts, pushEvent, addHistory, bumpSession]);
+  }, [q, running, responding, pendingUsername, opts, pushEvent, addHistory, bumpSession]);
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -184,6 +151,18 @@ export function AgentView() {
               )}>{message.text}</p>
             </div>
           ))}
+          {pendingUsername && <div className="intelz-agent-message ml-10 flex flex-wrap items-center gap-2 rounded-2xl border border-violet-200/10 bg-violet-300/[.035] px-3.5 py-3" role="group" aria-label={`Confirm username lookup for ${pendingUsername}`}>
+            <span className="mr-auto text-[11px] text-ink-400">Search <span className="font-mono text-violet-100">@{pendingUsername}</span> with Kryptonite?</span>
+            <Btn kind="solid" className="h-8 px-3 text-[10px]" onClick={() => {
+              const target = pendingUsername;
+              setPendingUsername(null);
+              void run(`look up username: ${target}`, `Yes, search @${target} as a username`);
+            }}>Search username</Btn>
+            <Btn kind="ghost" className="h-8 px-3 text-[10px]" onClick={() => {
+              setPendingUsername(null);
+              setChat((messages) => [...messages, { role: "assistant", text: "Got it—I won’t search that. What would you like to talk about or check instead?" }]);
+            }}>No, just chatting</Btn>
+          </div>}
           {responding && <div className="intelz-agent-message ml-10 flex max-w-[390px] items-start gap-3 rounded-2xl border border-violet-200/10 bg-violet-300/[.04] px-3.5 py-3" role="status">
             <span className="intelz-typing-dots mt-1 flex items-center gap-1"><i/><i/><i/></span>
             <div className="min-w-0 flex-1"><div className="text-[11px] font-medium text-violet-100">Thinking…</div><div className="mt-1 text-[10px] text-ink-500">Matching your message to supported actions</div></div>
@@ -196,7 +175,7 @@ export function AgentView() {
         </div>
         <form className="intelz-agent-composer flex gap-2 border-t border-white/[.07] p-3 sm:p-4" onSubmit={(event) => { event.preventDefault(); void run(); }}>
           <input value={q} onChange={(event) => setQ(event.target.value)}
-            placeholder="Try ‘look up github.com’ or paste an identifier…"
+            placeholder="Try ‘look up username: torvalds’ or paste an @handle…"
             aria-label="Identifier to investigate" spellCheck={false} autoComplete="off"
             className={cn(inputCls, "h-12 flex-1 rounded-full border-white/[.09] bg-black/25 px-5 placeholder:text-ink-600 focus:border-violet-300/40 focus:ring-violet-300/10")} />
           <Btn kind="solid" className="h-12 rounded-full px-5 shadow-[0_0_24px_#b89bff20]" disabled={running || responding || !q.trim()}>
