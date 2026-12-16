@@ -1,5 +1,6 @@
 import { md5 } from "js-md5";
 import { kryptoniteLookup, DEFAULT_KRYPTONITE_PROXY } from "./kryptonite";
+import type { KryptoniteModule } from "./kryptonite";
 /* ============================= types ============================= */
 
 export type SelType = "auto" | "username" | "email" | "ip" | "domain" | "discord" | "invite" | "crypto";
@@ -719,27 +720,31 @@ function emailPivotMod(email: string): ModuleResult {
   };
 }
 
-function kryptoniteEmailMod(email: string): Mod {
+function kryptoniteModuleMod(query: string, module: KryptoniteModule): Mod {
   return async () => {
     try {
-      const data = await kryptoniteLookup(DEFAULT_KRYPTONITE_PROXY, "email", email);
+      const data = await kryptoniteLookup(DEFAULT_KRYPTONITE_PROXY, module, query);
       const rows = data.result.rows.map(({ k, v, mono }) => ({ k, v, ...(mono ? { mono } : {}) }));
       for (const extra of data.extras ?? []) {
         const value = typeof extra.value === "string" ? extra.value : JSON.stringify(extra.value);
-        rows.push({ k: extra.name, v: String(value).slice(0, 1200) });
+        rows.push({ k: extra.name, v: String(value) });
       }
       const list = (data.groups ?? []).flatMap((group) => group.records.map((record) => ({
-        a: `${group.name}: ${typeof record === "string" ? record : JSON.stringify(record)}`.slice(0, 1800),
+        a: `${group.name}: ${typeof record === "string" ? record : JSON.stringify(record)}`,
       })));
       return {
-        id: uid(), title: "Kryptonite · Email", source: "Kryptonite", status: data.result.status,
+        id: uid(), title: `Kryptonite · ${module[0].toUpperCase()}${module.slice(1)}`, source: "Kryptonite", status: data.result.status,
         rows, list, note: data.result.note, tags: data.result.tags,
       };
     } catch (error) {
-      return { id: uid(), title: "Kryptonite · Email", source: "Kryptonite", status: "err",
+      return { id: uid(), title: `Kryptonite · ${module[0].toUpperCase()}${module.slice(1)}`, source: "Kryptonite", status: "err",
         rows: [{ k: "status", v: error instanceof Error ? error.message : "Kryptonite lookup failed." }] };
     }
   };
+}
+
+function kryptoniteEmailMod(email: string): Mod {
+  return kryptoniteModuleMod(email, "email");
 }
 
 export async function tiktokRelay(handle: string): Promise<ModuleResult | null> {
@@ -2012,6 +2017,15 @@ function passiveInfrastructureMod(ip: string, provider: "internetdb" | "ripe"): 
   };
 }
 
+// Retain these existing provider adapters as dormant implementations while
+// username mode is narrowed to Kryptonite-only. They are not scheduled or run.
+void [
+  githubMod, hnMod, redditMod, robloxLookup, gitlabMod, keybaseMod, chessMod,
+  lichessMod, minecraftMod, steamMod, blueskyMod, twitchMod, youtubeChannelMod,
+  telegramMod, linktreeMod, soundcloudMod, tiktokLiveMod, npmMod, devtoMod,
+  codebergMod, stackoverflowMod,
+];
+
 export function planModules(q: string, type: Exclude<SelType, "auto">, opts: EngineOpts, only?: string[]): Array<{ name: string; run: Mod }> {
   const mods: Array<{ name: string; run: Mod }> = [];
   const live = (name: string, fn: Mod) => { if (opts.live) mods.push({ name, run: fn }); };
@@ -2019,29 +2033,11 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
 
   switch (type) {
     case "username":
-      live("github", githubMod(q));
-      live("codeberg", codebergMod(q));
-      live("stackoverflow", stackoverflowMod(q));
-      live("gitlab", gitlabMod(q));
-      live("keybase", keybaseMod(q));
-      live("hackernews", hnMod(q));
-      live("reddit", redditMod(q));
-      live("roblox", () => robloxLookup(q));
-      live("tiktok", tiktokLiveMod(q));
-      live("steam", steamMod(q));
-      live("chess.com", chessMod(q));
-      live("lichess", lichessMod(q));
-      live("minecraft", minecraftMod(q));
-      live("npm", npmMod(q));
-      live("dev.to", devtoMod(q));
-      live("bluesky", blueskyMod(q));
-      live("twitch", twitchMod(q));
-      live("youtube channel", youtubeChannelMod(q));
-      live("telegram", telegramMod(q));
-      live("linktree", linktreeMod(q));
-      live("soundcloud", soundcloudMod(q));
-      if (opts.index) mods.push({ name: "presence sweep", run: async () => sweepModule(q) });
-      pivot("dorks", () => dorkModule(q, "username"));
+      // Username searches are intentionally a single, source-bounded request.
+      // Kryptonite's username response can include both profile objects and
+      // leak/corpus records; the adapter renders both without adding other
+      // platform probes, search-engine pivots, or presence sweeps.
+      live("Kryptonite · Username", kryptoniteModuleMod(q, "username"));
       break;
     case "email":
       live("anatomy + mx", emailCoreMod(q));

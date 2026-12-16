@@ -13,9 +13,52 @@ import LookupTraceGraph from "./LookupTraceGraph";
 
 /* ============================= AGENT ============================= */
 
+function chooseAgentReply(options: string[]): string {
+  return options[Math.floor(Math.random() * options.length)];
+}
+
+function agentConversationReply(message: string): string | null {
+  const text = message.trim().toLowerCase().replace(/[.!?]+$/g, "").replace(/\s+/g, " ");
+  if (/^(?:hi|hello|hey(?: there)?|hiya|yo|howdy|good (?:morning|afternoon|evening)|what'?s up|how are you|how are you doing|how'?s it going)$/.test(text)) {
+    return chooseAgentReply([
+      "Hey! I’m here. What would you like to look up? Send a username, email, domain, IP address, or platform ID.",
+      "Hi there. Give me an identifier or tell me what to check, and I’ll show which enabled sources actually reply.",
+      "Hey! Ready when you are. What target should I check?",
+    ]);
+  }
+  if (/^(?:thanks?|thank you|thx|ty|appreciate it|much appreciated|that helps|perfect thanks)$/.test(text)) {
+    return chooseAgentReply(["You’re welcome. Send another target whenever you’re ready.", "Glad to help. I’m here if you want to check something else.", "Anytime—what would you like to look up next?"]);
+  }
+  if (/^(?:bye|goodbye|see you|later|gotta go|talk later)$/.test(text)) {
+    return chooseAgentReply(["Take care. I’ll be here when you want to run another source-backed lookup.", "See you. Come back anytime with a username, email, domain, IP, or platform ID."]);
+  }
+  if (/^(?:sorry|my bad|oops|never mind|nevermind)$/.test(text)) {
+    return chooseAgentReply(["No worries. We can start fresh whenever you’re ready.", "All good. What would you like to check instead?"]);
+  }
+  if (/^(?:yes|yeah|yep|sure|ok|okay|got it|understood|sounds good|right)$/.test(text)) {
+    return chooseAgentReply(["Got it. Send the identifier when you’re ready, and I’ll run only the checks enabled for it.", "Okay. What target should I look up?", "Whenever you’re ready, paste a username, email, domain, IP address, or platform ID."]);
+  }
+  if (/^(?:help|what can you do|what can i search|what do you support|what do you search|show modes|how does this work)$/.test(text)) {
+    return "I can run source-backed lookups for usernames, emails, domains, IP addresses, and supported platform IDs. For a username, I query Kryptonite only; other lookup types use their enabled sources. Try ‘look up torvalds’ or paste a target. I don’t invent matches or claim AI analysis.";
+  }
+  if (/^(?:are you there|you there|are you working|status|what are you doing)$/.test(text)) {
+    return "I’m here and ready. No lookup is running right now—send a target or tell me what you want to check.";
+  }
+  if (/^(?:are you ai|are you a bot|are you real|do you use ai|are you human|who are you|what is your name)$/.test(text)) {
+    return "I’m Intel Agent, a lookup assistant—not a general-purpose AI model. I can recognize common requests, route supported identifiers, and report what the enabled public sources return; I don’t invent results.";
+  }
+  if (/^(?:what is kryptonite|what does kryptonite do|what do you mean by kryptonite)$/.test(text)) {
+    return "Kryptonite is the configured public-source lookup used for usernames here. The result can include profile details and corpus records when the source returns them; it may return no match or incomplete data, and I’ll show that plainly.";
+  }
+  if (/^(?:no|nope|not really|hmm|hmmm|maybe|lol|haha|cool|interesting|i see|makes sense)$/.test(text)) {
+    return chooseAgentReply(["Got it. Want to check a specific username, email, domain, IP address, or supported platform ID?", "Understood. If you have a target in mind, send it over and I’ll show the actual source responses.", "I’m listening. Tell me what you’d like to look up, or ask what kinds of checks are supported."]);
+  }
+  return null;
+}
+
 function extractAgentTarget(message: string): string | null {
   const raw = message.trim();
-  if (/^(?:hi|hello|hey(?: there)?|hiya|yo|good (?:morning|afternoon|evening)|how are you|what can you do|help|thanks?)[!. ]*$/i.test(raw)) return null;
+  if (agentConversationReply(raw)) return null;
   const typedTarget = raw.match(/https?:\/\/[^\s,;]+|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:\d{1,3}\.){3}\d{1,3}|(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}/i)?.[0];
   if (typedTarget) return typedTarget.replace(/[.,!?;:)\]}]+$/, "") || null;
   const cleaned = raw
@@ -36,6 +79,7 @@ export function AgentView() {
   const [results, setResults] = useState<ModuleResult[]>([]);
   const [names, setNames] = useState<string[]>([]);
   const [running, setRunning] = useState(false);
+  const [responding, setResponding] = useState(false);
   const [meta, setMeta] = useState<{ q: string; type: string; ms: number } | null>(null);
   const [chat, setChat] = useState<Array<{ role: "assistant" | "user"; text: string }>>([
     { role: "assistant", text: "Hi, I’m Intel Agent. Tell me what to check in plain language, or paste a username, email, domain, IP address, or platform ID. I’ll pull out the identifier, show which enabled sources reply, and call out any gaps." }
@@ -48,22 +92,27 @@ export function AgentView() {
   useEffect(() => {
     const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     chatEndRef.current?.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "end" });
-  }, [chat, running, results.length]);
+  }, [chat, running, responding, results.length]);
 
   const run = useCallback(async (target?: string) => {
     const query = (target ?? q).trim();
-    if (!query || running) return;
+    if (!query || running || responding) return;
     setQ(query);
     cancelRef.current = false;
     const targetQuery = extractAgentTarget(query);
     if (!targetQuery) {
-      const greeting = /^(?:hi|hello|hey(?: there)?|hiya|yo|good (?:morning|afternoon|evening))[!. ]*$/i.test(query);
-      const response = greeting
-        ? "Hey! I’m here. What would you like to look up? Send a username, email, domain, IP address, or platform ID, and I’ll start with the enabled sources."
-        : "I can run source-backed lookups for usernames, emails, domains, IP addresses, and platform IDs. Tell me which one you want to check, for example: ‘look up github.com’.";
-      setChat((messages) => [...messages, { role: "user", text: query }, { role: "assistant", text: response }]);
-      setAgentStage("");
+      setChat((messages) => [...messages, { role: "user", text: query }]);
+      setResponding(true);
       setQ("");
+      // A short, accessible composing cue makes conversational turns legible;
+      // the response itself is local intent routing, not hidden AI reasoning.
+      await new Promise((resolve) => window.setTimeout(resolve, 450));
+      if (!mounted.current) return;
+      const response = agentConversationReply(query)
+        ?? "I can help with source-backed lookups, but I need a target or a clearer request. Try a username, email, domain, IP address, or supported platform ID.";
+      setChat((messages) => [...messages, { role: "assistant", text: response }]);
+      setResponding(false);
+      setAgentStage("");
       return;
     }
     const t = detectType(targetQuery);
@@ -109,7 +158,7 @@ export function AgentView() {
           : `That’s the lookup. All ${rec.results.length} enabled source checks replied, and I’ve organized them below. A match is a lead to review—not proof of identity.`;
     setChat((messages) => [...messages, { role: "assistant", text: ending }]);
     pushEvent("cmd", "trace complete");
-  }, [q, running, opts, pushEvent, addHistory, bumpSession]);
+  }, [q, running, responding, opts, pushEvent, addHistory, bumpSession]);
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -121,11 +170,11 @@ export function AgentView() {
             <h2 className="text-sm font-semibold text-ink-100">Intel Agent</h2>
             <p className="mt-0.5 text-[11px] text-ink-500">Conversational lookup · source-backed results</p>
           </div>
-          <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider", running ? "border-violet-200/25 bg-violet-300/[.08] text-violet-100" : "border-white/[.08] bg-white/[.025] text-ink-500")}>
-            <Activity size={11} className={running ? "animate-pulse" : ""}/>{running ? `${results.length}/${names.length} live` : "Ready"}
+          <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider", (running || responding) ? "border-violet-200/25 bg-violet-300/[.08] text-violet-100" : "border-white/[.08] bg-white/[.025] text-ink-500")}>
+            <Activity size={11} className={(running || responding) ? "animate-pulse" : ""}/>{responding ? "Thinking…" : running ? `${results.length}/${names.length} live` : "Ready"}
           </span>
         </header>
-        <div className="intelz-agent-transcript max-h-[380px] min-h-[215px] space-y-4 overflow-y-auto px-4 py-5 sm:px-5" aria-live="polite" aria-busy={running}>
+        <div className="intelz-agent-transcript max-h-[380px] min-h-[215px] space-y-4 overflow-y-auto px-4 py-5 sm:px-5" aria-live="polite" aria-busy={running || responding}>
           {chat.map((message, index) => (
             <div key={index} className={cn("intelz-agent-message flex gap-2.5", message.role === "user" && "justify-end")}>
               {message.role === "assistant" && <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full border border-white/[.08] bg-white/[.035] text-violet-100"><Bot size={14} /></span>}
@@ -135,6 +184,10 @@ export function AgentView() {
               )}>{message.text}</p>
             </div>
           ))}
+          {responding && <div className="intelz-agent-message ml-10 flex max-w-[390px] items-start gap-3 rounded-2xl border border-violet-200/10 bg-violet-300/[.04] px-3.5 py-3" role="status">
+            <span className="intelz-typing-dots mt-1 flex items-center gap-1"><i/><i/><i/></span>
+            <div className="min-w-0 flex-1"><div className="text-[11px] font-medium text-violet-100">Thinking…</div><div className="mt-1 text-[10px] text-ink-500">Matching your message to supported actions</div></div>
+          </div>}
           {running && <div className="intelz-agent-message ml-10 flex max-w-[390px] items-start gap-3 rounded-2xl border border-violet-200/10 bg-violet-300/[.04] px-3.5 py-3" role="status">
             <span className="intelz-typing-dots mt-1 flex items-center gap-1"><i/><i/><i/></span>
             <div className="min-w-0 flex-1"><div className="text-[11px] font-medium text-violet-100">On it</div><div className="mt-1 truncate text-[10px] text-ink-500">{agentStage || "Checking enabled sources"}</div><div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[.06]"><div className="intelz-agent-progress h-full rounded-full bg-gradient-to-r from-violet-400 to-fuchsia-200 transition-[width] duration-500" style={{ width: `${names.length ? Math.min(100, results.length / names.length * 100) : 0}%` }}/></div></div>
@@ -146,7 +199,7 @@ export function AgentView() {
             placeholder="Try ‘look up github.com’ or paste an identifier…"
             aria-label="Identifier to investigate" spellCheck={false} autoComplete="off"
             className={cn(inputCls, "h-12 flex-1 rounded-full border-white/[.09] bg-black/25 px-5 placeholder:text-ink-600 focus:border-violet-300/40 focus:ring-violet-300/10")} />
-          <Btn kind="solid" className="h-12 rounded-full px-5 shadow-[0_0_24px_#b89bff20]" disabled={running || !q.trim()}>
+          <Btn kind="solid" className="h-12 rounded-full px-5 shadow-[0_0_24px_#b89bff20]" disabled={running || responding || !q.trim()}>
             {running ? <><RefreshCw size={14} className="animate-spin" /> Checking</> : <><Send size={14} /> Send</>}
           </Btn>
         </form>
@@ -154,7 +207,7 @@ export function AgentView() {
           <span className="mr-1 font-mono text-[8px] uppercase tracking-wider text-ink-600">Try</span>
           {["Look up github.com", "Check 8.8.8.8", "Search for torvalds"].map((suggestion) => <button key={suggestion} type="button" onClick={() => setQ(suggestion)} className="intelz-agent-suggestion focusable rounded-full border border-white/[.08] bg-white/[.025] px-3 py-1.5 text-[9px] text-ink-400 transition-colors hover:border-violet-200/25 hover:bg-violet-300/[.07] hover:text-violet-100">{suggestion}</button>)}
         </div>}
-        <p className="px-5 pb-4 text-[10px] leading-relaxed text-ink-600">Only enabled public-source checks run here. Matches are leads to review, not verified identity.</p>
+        <p className="px-5 pb-4 text-[10px] leading-relaxed text-ink-600">Username lookups use Kryptonite only and show the profile or corpus records it returns. Other lookup types use their enabled public sources. Matches are leads to review, not verified identity.</p>
       </section>
 
       {meta && (
