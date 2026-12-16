@@ -123,7 +123,7 @@ export default function Console({ onExit }: { onExit: () => void }) {
         <div className="flex-1 min-w-0 flex flex-col h-full">
           <Topbar onMenu={() => setDrawer(true)} />
           <div className="flex-1 min-h-0 flex">
-            <main key={view} className="flex-1 min-w-0 overflow-y-auto px-4 sm:px-6 py-5 anim-fade">
+            <main key={view} className="intelz-console-view flex-1 min-w-0 overflow-y-auto px-4 sm:px-6 py-5 anim-fade">
               <ViewRouter />
             </main>
           </div>
