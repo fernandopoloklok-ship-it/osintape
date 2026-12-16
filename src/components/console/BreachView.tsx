@@ -500,6 +500,9 @@ export function BreachView() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<BreachResult[]>([]);
+  const [emailKrypData, setEmailKrypData] = useState<KryptoniteLookupResult | null>(null);
+  const [emailKrypResult, setEmailKrypResult] = useState<BreachResult | null>(null);
+  const [emailKrypBusy, setEmailKrypBusy] = useState(false);
   const [krypQ, setKrypQ] = useState("");
   const [krypBusy, setKrypBusy] = useState(false);
   const [krypResult, setKrypResult] = useState<BreachResult | null>(null);
@@ -533,41 +536,61 @@ export function BreachView() {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(q) || busy) return;
     if (target) setEmail(target);
     setBusy(true);
+    setEmailKrypBusy(true);
+    setEmailKrypData(null);
+    setEmailKrypResult(null);
+    setKryptoniteCredentials(krypCreds);
     bumpSession();
     setResults([]);
-    pushEvent("cmd", `breach check ${q}`);
-    let xon: BreachResult;
-    let hibp: BreachResult;
+    pushEvent("cmd", `email exposure check ${q} · HIBP + XposedOrNot + Kryptonite`);
+
     try {
-      [xon, hibp] = await Promise.all([xonEmailCheck(q), hibpBreachCheck(q)]);
-    } catch (e) {
-      // A thrown failure used to leave the panel empty with no explanation.
-      const msg = e instanceof Error ? e.message : "breach lookup failed";
-      setResults([{ source: "Have I Been Pwned", status: "err", rows: [{ k: "status", v: msg }], note: "Retry — HIBP rate-limits and fails transiently." }]);
-      pushEvent("err", `breach ${q} → ${msg}`);
+      // Launch all sources together, but render the quick breach indexes as
+      // soon as they answer instead of making them wait on Kryptonite.
+      const kryptoniteTask = kryptoniteLookup(krypProxy, "email", q).catch((error): KryptoniteLookupResult => ({
+        result: {
+          source: "Kryptonite",
+          status: "err",
+          rows: [{ k: "status", v: error instanceof Error ? error.message : "Kryptonite email query failed." }],
+        },
+      }));
+      const [xon, hibp] = await Promise.all([xonEmailCheck(q), hibpBreachCheck(q)]);
+      setResults([hibp, xon]);
+      for (const r of [hibp, xon]) {
+        pushEvent(r.status === "ok" ? "ok" : r.status === "warn" ? "warn" : "err", `${r.source} → ${r.status.toUpperCase()}`);
+      }
+
+      const kryptonite = await kryptoniteTask;
+      const kryptoniteCard = { ...kryptonite.result, source: "Kryptonite · Email" };
+      setEmailKrypData(kryptonite);
+      setEmailKrypResult(kryptoniteCard);
+      pushEvent(
+        kryptoniteCard.status === "ok" ? "ok" : kryptoniteCard.status === "warn" ? "warn" : "err",
+        `Kryptonite email query → ${kryptoniteCard.status.toUpperCase()}`,
+      );
+
+      const kryptoniteHasHits = (kryptonite.groups ?? []).some((group) => (group.count ?? group.records.length) > 0)
+        || !!kryptonite.extras?.length;
+      const hibpHasExposure = hibp.status === "warn" && !hibp.tags?.includes("not configured") && !hibp.tags?.includes("error");
+      const exposed = hibpHasExposure || xon.status === "warn" || kryptoniteHasHits;
+      if (exposed) {
+        pushNotif("Breach exposure found", `${q} appears in at least one indexed source.`);
+        toast("Exposure found — review the source cards", "warn");
+      } else if (kryptoniteCard.status === "err") {
+        toast("Breach indexes answered; Kryptonite email query failed", "info");
+      } else if (hibp.tags?.includes("not configured")) {
+        toast("Checked XposedOrNot and Kryptonite — HIBP is not configured", "info");
+      } else {
+        toast("No matches returned by these sources", "ok");
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Email exposure lookup failed.";
+      pushEvent("err", `email exposure ${q} → ${msg}`);
       toast(msg, "err");
+    } finally {
+      setEmailKrypBusy(false);
       setBusy(false);
-      return;
     }
-    setResults([hibp, xon]);
-    for (const r of [hibp, xon]) {
-      pushEvent(r.status === "ok" ? "ok" : r.status === "warn" ? "warn" : "err", `${r.source} → ${r.status.toUpperCase()}`);
-    }
-    const exposed = hibp.status === "warn" || xon.status === "warn";
-    if (exposed) {
-      pushNotif("Breach exposure found", `${q} appears in at least one indexed breach corpus.`);
-      toast("Exposure found — review the source cards", "warn");
-    } else if (hibp.status === "warn" && xon.status === "err") {
-      toast("Keyless source unreachable — HIBP answered", "info");
-    } else if (hibp.status === "warn") {
-      // status "warn" without exposure means the provider is not configured.
-      toast("Checked the keyless corpus — HIBP is not configured", "info");
-    } else {
-      toast(`Clean across ${[hibp, xon].filter((r) => r.status === "ok").length} source(s)`, "ok");
-    }
-    setBusy(false);
-
-
   };
 
   const runTracer = async (raw = krypQ) => {
@@ -770,6 +793,13 @@ export function BreachView() {
                   </button>
                 ))}
               </div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[10px] text-ink-500">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={krypCreds} onChange={(event) => setKrypCreds(event.target.checked)} className="accent-blood" />
+                  Show credential fields returned by Kryptonite
+                </label>
+                <span>Kryptonite email query runs alongside HIBP and XposedOrNot</span>
+              </div>
             </>
           ) : (
             <>
@@ -799,11 +829,25 @@ export function BreachView() {
               <Empty
                 icon={tab === "email" ? <ShieldCheck size={26} /> : <KeyRound size={26} />}
                 title={busy ? "Querying sources…" : tab === "email" ? "No check run yet" : "No password checked yet"}
-                sub={tab === "email" ? "HIBP and XposedOrNot provide breach metadata" : "k-anonymity: your password never leaves this device"}
+                sub={tab === "email" ? "HIBP, XposedOrNot, and Kryptonite email sources are queried" : "k-anonymity: your password never leaves this device"}
               />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {results.map((r, i) => <BreachCard key={i} r={r} />)}
+                {tab === "email" && emailKrypBusy && (
+                  <Panel className="md:col-span-2 text-xs text-ink-400">
+                    <span className="inline-flex items-center gap-2"><RefreshCw size={12} className="animate-spin" /> Kryptonite email query in progress…</span>
+                  </Panel>
+                )}
+                {tab === "email" && emailKrypResult && (
+                  <div className="md:col-span-2 space-y-3">
+                    {emailKrypData && ((emailKrypData.groups?.length ?? 0) > 0 || (emailKrypData.extras?.length ?? 0) > 0) ? (
+                      <CorporaCards data={emailKrypData} showCredentials={krypCreds} onPivot={(address) => { setEmail(address); void runEmail(address); }} />
+                    ) : (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3"><BreachCard r={emailKrypResult} /></div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>}
