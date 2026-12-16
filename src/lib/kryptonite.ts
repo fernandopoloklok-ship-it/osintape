@@ -21,15 +21,16 @@ import type { BreachResult, BreachRow } from "./breach";
 export const DEFAULT_KRYPTONITE_PROXY = "https://osintape-api.vercel.app/api/kryptonite";
 
 export type KryptoniteModule =
-  | "username" | "name" | "footprint" | "telegram" | "ip" | "social";
+  | "email" | "username" | "name" | "footprint" | "telegram" | "ip" | "social";
 
 export const KRYPTONITE_MODULES: Array<{ id: KryptoniteModule; label: string; placeholder: string }> = [
+  { id: "email", label: "Email", placeholder: "name@example.com" },
   { id: "username", label: "Username", placeholder: "handle or @handle" },
-  { id: "social", label: "Social", placeholder: "handle — public username" },
-  { id: "telegram", label: "Telegram", placeholder: "username without @" },
-  { id: "name", label: "Name", placeholder: "full name" },
-  { id: "footprint", label: "Footprint", placeholder: "username or public handle" },
-  { id: "ip", label: "IP", placeholder: "8.8.8.8" },
+  { id: "social", label: "Social profiles", placeholder: "public username" },
+  { id: "telegram", label: "Telegram", placeholder: "username or t.me link" },
+  { id: "name", label: "Full name", placeholder: "first and last name" },
+  { id: "footprint", label: "Footprint", placeholder: "email or public username" },
+  { id: "ip", label: "IPv4 address", placeholder: "8.8.8.8" },
 ];
 
 export interface KryptoniteUsage { plan?: string; limit?: number; used?: number; remaining?: number; day?: string }
@@ -190,8 +191,8 @@ export async function kryptoniteLookup(
   if (!q.trim()) {
     return { result: { source: "Tracer", status: "err", rows: [{ k: "status", v: "enter a target first" }] } };
   }
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(q.trim())) {
-    return { result: { source: "Search", status: "err", rows: [{ k: "status", v: "Email lookups are not available here. Use the email exposure check instead." }] } };
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(q.trim()) && module !== "email" && module !== "footprint") {
+    return { result: { source: "Tracer", status: "err", rows: [{ k: "status", v: "Choose Email or Footprint mode for an email address." }] } };
   }
 
   const settled = await Promise.all(targets.map((m) => fetchOne(base, m, q.trim())));

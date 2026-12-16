@@ -3,11 +3,9 @@ import type { ReactNode } from "react";
 import { Check, Copy, X } from "lucide-react";
 import { cn } from "../utils/cn";
 import { seedRand } from "../lib/engine";
-import partyMarkUrl from "../assets/party-leakz.svg";
+import intelzMarkUrl from "../assets/intelz-mark.svg";
 
-export const federalBadgeUrl = partyMarkUrl;
-export const seeingEyeLogoUrl = partyMarkUrl;
-export const eyeUrl = partyMarkUrl;
+export const seeingEyeLogoUrl = intelzMarkUrl;
 
 /* ---------- flat button, cut corners ---------- */
 export function Btn({ children, onClick, kind = "ghost", className, disabled, title, type }: {
@@ -272,13 +270,12 @@ export function GoogleGlyph({ size = 14, className }: { size?: number; className
   );
 }
 
-/* ---------- party.leakz wordmark ---------- */
+/* ---------- IntelZ wordmark ---------- */
 export function Wordmark({ className, compact }: { className?: string; compact?: boolean }) {
   return (
     <div className={cn("flex items-center gap-2.5 select-none", className)}>
-      <span className="font-disp font-semibold tracking-tight text-[15px] text-ink-100 lowercase">
-        {compact ? "p." : <>party<span className="text-ink-400">.leakz</span></>}
-      </span>
+      <img src={intelzMarkUrl} alt="" aria-hidden="true" className="size-8 rounded-xl" />
+      {!compact && <span className="font-disp font-semibold tracking-tight text-[16px] text-ink-100">Intel<span className="text-blood">Z</span></span>}
     </div>
   );
 }

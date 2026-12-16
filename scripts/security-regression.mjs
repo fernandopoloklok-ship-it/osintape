@@ -54,13 +54,31 @@ try {
   const { modulesFor, kryptoniteLookup, KRYPTONITE_MODULES, loadKryptoniteProxy, DEFAULT_KRYPTONITE_PROXY } = await import(krypFile.href);
   assert.equal(loadKryptoniteProxy(), DEFAULT_KRYPTONITE_PROXY, 'custom browser proxy settings are ignored');
   assert.equal(legacyBrowserSettings.has('seeing_eye_kryp_proxy_v1'), false, 'legacy custom proxy settings are removed');
-  assert.ok(!KRYPTONITE_MODULES.some(({ id }) => id === 'email' || id === 'discord'),
-    'unsupported email and Discord-ID searches are not offered in the dedicated lookup selector');
-  let blockedEmailFetches = 0;
-  globalThis.fetch = async () => { blockedEmailFetches++; throw new Error('unexpected email request'); };
-  const blockedEmail = await kryptoniteLookup('https://example.test/api/kryptonite', 'footprint', 'a@b.co');
-  assert.equal(blockedEmail.result.status, 'err');
-  assert.equal(blockedEmailFetches, 0, 'email-shaped searches are blocked before any provider request');
+  assert.ok(KRYPTONITE_MODULES.some(({ id }) => id === 'email') && !KRYPTONITE_MODULES.some(({ id }) => id === 'discord'),
+    'all supported lookup modes, including email, are offered while unsupported Discord-ID lookup stays excluded');
+  let emailLookupUrl = '';
+  globalThis.fetch = async url => {
+    emailLookupUrl = String(url);
+    return { ok: true, status: 200, json: async () => ({ ok: true, module: 'email', found: false, count: 0, records: [], sources: [] }) };
+  };
+  const emailTrace = await kryptoniteLookup('https://example.test/api/kryptonite', 'email', 'a@b.co');
+  assert.ok(emailLookupUrl.includes('module=email') && emailLookupUrl.includes('q=a%40b.co'), 'explicit email mode reaches the allowlisted email endpoint');
+  assert.equal(emailTrace.result.status, 'ok');
+  const { routeTraceQuery } = await load('src/lib/trace-routing.ts');
+  for (const [input, expected, mode] of [
+    ['trace email: Researcher@Example.org', 'email', 'auto'],
+    ['look up username @northstar', 'social', 'auto'],
+    ['Ada Lovelace', 'name', 'auto'],
+    ['https://t.me/trace_handle', 'telegram', 'auto'],
+    ['8.8.8.8', 'ip', 'auto'],
+    ['trace email@example.org', 'footprint', 'footprint'],
+    ['trace @northstar', 'username', 'username'],
+    ['find this email address: sample@example.org', 'email', 'email'],
+  ]) {
+    const routed = routeTraceQuery(input, mode);
+    assert.equal(routed.module, expected, `${input} routes to the selected supported module`);
+  }
+  assert.ok('error' in routeTraceQuery('123456789012345678', 'auto'), 'Discord IDs stay excluded');
   globalThis.fetch = async () => ({
     ok: true, status: 200,
     json: async () => ({
@@ -553,8 +571,8 @@ try {
     assert.ok(!planModules(query, type, DEFAULT_OPTS).some((m) => /kryptonite/i.test(m.name)),
       `${type} lookup does not automatically call Kryptonite`);
   }
-  assert.ok(!KRYPTONITE_MODULES.some(({ id }) => id === 'email' || id === 'discord'),
-    'unsupported email and Discord-ID searches are not offered in the dedicated lookup selector');
+  assert.ok(KRYPTONITE_MODULES.some(({ id }) => id === 'email') && !KRYPTONITE_MODULES.some(({ id }) => id === 'discord'),
+    'email is exposed while unsupported Discord-ID stays excluded');
   globalThis.fetch = originalFetch;
   delete globalThis.localStorage;
   const mods = planModules('sample', 'username', DEFAULT_OPTS, ['codeberg', 'stackoverflow']);
@@ -865,6 +883,10 @@ try {
     const breachClient = await readFile('src/lib/breach.ts', 'utf8');
     assert.ok(!/proxy url|HIBP api key|Advanced source settings|SettingsPanel/.test(view), 'proxy/key configuration controls are absent');
     assert.ok(!/HIBPConfig|loadHIBPConfig|saveHIBPConfig|X-HIBP-Key|localStorage.*hibp/i.test(breachClient), 'browser has no HIBP key/config flow');
+    assert.ok(/KRYPTONITE_MODULES\.map/.test(view), 'Tracer visibly offers every supported lookup mode');
+    assert.ok(/const GREETINGS = \[/.test(view) && /pick\(GREETINGS\)/.test(view), 'Tracer uses varied conversational greetings');
+    assert.ok(/openCorpora\[key\] !== false/.test(view), 'all returned corpus rows are expanded by default');
+    assert.ok(/useState\(true\)/.test(view), 'returned credential fields are visible by default');
     assert.ok(!/g\.records\.slice\(0, 8\)/.test(view), 'corpus rows must not be hard-capped at 8');
     assert.ok(/show all \$\{g\.records\.length\} rows/.test(view), 'a capped corpus offers the remaining rows');
     assert.ok(/reported but not returned/.test(view), 'a corpus larger than the returned sample is disclosed');

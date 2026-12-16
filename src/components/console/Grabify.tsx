@@ -147,12 +147,12 @@ export function GrabifyView() {
       {/* builder */}
       <Panel>
         <PanelTitle right={live ? <Tag tone="green">live sync</Tag> : <Tag tone="dim">local</Tag>}>create a link</PanelTitle>
-        {/* federal header strip */}
+        {/* IntelZ header strip */}
         <div className="mb-4 flex items-center gap-2 border-b border-ink-700 pb-3">
           <ShieldCheck size={14} className="text-blood" />
-          <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-ink-400">ase · link intelligence</span>
+          <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-ink-400">intelz · link intelligence</span>
           <span className="flex-1 border-t border-dashed border-ink-750" />
-          <Tag tone="blue">federal</Tag>
+          <Tag tone="blue">authorized use</Tag>
         </div>
         <Field label="destination" hint="where visitors land after the grab — the only field you need">
           <input value={dest} onChange={(e) => setDest(e.target.value)} placeholder="https://…" spellCheck={false} className={inputCls} />
@@ -365,7 +365,7 @@ export function CaptureScreen({ payload }: { payload: GrabPayload }) {
             </div>
           </div>
         )}
-        <div className="mt-4 text-center font-mono text-[9px] tracking-[0.2em] text-ink-600 uppercase">party.leakz · link intelligence</div>
+        <div className="mt-4 text-center font-mono text-[9px] tracking-[0.2em] text-ink-600 uppercase">IntelZ · link intelligence</div>
       </div>
     </div>
   );
