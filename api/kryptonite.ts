@@ -458,8 +458,8 @@ export default async function handler(req: any, res: any) {
     // a 1,000-row corpus shipped 339 KB of duplicated rows that the client
     // discards anyway (it prefers `sources`), so the browser paid parse time
     // for rows it never rendered.
-    const ROWS_PER_SOURCE = 400;
-    const MAX_TOTAL_ROWS = 1500;
+    const ROWS_PER_SOURCE = 600;
+    const MAX_TOTAL_ROWS = 2000;
     const sources = [...bySource.entries()]
       .map(([name, recs]) => ({
         name,
@@ -508,7 +508,7 @@ export default async function handler(req: any, res: any) {
     // Cap the passthrough. A single ip query can nest hundreds of leak rows in
     // `ip.leaks`; forwarding that verbatim produced a multi-megabyte response
     // that the browser then had to parse. Truncate arrays and note the cut.
-    const MAX_ARRAY = 400;
+    const MAX_ARRAY = 600;
     const capDeep = (v: unknown, depth = 0): unknown => {
       if (depth > 6) return undefined;
       if (Array.isArray(v)) return v.slice(0, MAX_ARRAY).map((x) => capDeep(x, depth + 1));
