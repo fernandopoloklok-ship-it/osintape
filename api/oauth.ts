@@ -87,7 +87,7 @@ export default async function handler(req: any, res: any) {
       res.status(501).json({
         error: "oauth_not_configured",
         error_description:
-          "No GitHub OAuth app is configured for this exchange. Register one at github.com/settings/applications and set GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET on the backend, or sign in with the app credentials the browser supplies.",
+          "No GitHub OAuth app is configured for this exchange. Register one at github.com/settings/applications and set GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET for this deployment, or sign in with the app credentials the browser supplies.",
       });
       return;
     }

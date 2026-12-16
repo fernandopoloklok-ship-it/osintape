@@ -5,11 +5,8 @@
  * breach module can be switched off in Settings:
  *
  *  - HIBP (Have I Been Pwned) breach + paste search for an email address.
- *    Needs a paid HIBP subscription key and has NO browser CORS, so requests
- *    go through a user-configured proxy (your own api/breach.ts deployment).
- *    The key is attached as a header by the proxy owner or entered per-session
- *    in Breach settings; it is never bundled and never persisted unless the
- *    operator explicitly saves it on their own device.
+ *    Requests use the same-origin server endpoint; its subscription key is
+ *    configured only in the server environment and never reaches the browser.
  *  - XposedOrNot keyless email breach check — the existing engine fallback.
  *  - XposedOrNot anonymous password check. The password is hashed locally with
  *    SHA3 Keccak-512 (k-anonymity); only the first 10 hex characters leave the
@@ -36,53 +33,14 @@ export interface BreachResult {
   tags?: string[];
 }
 
-export interface HIBPConfig {
-  /** Proxy endpoint that fronts HIBP, e.g. https://osintape-api.vercel.app/api/breach */
-  proxyUrl: string;
-  /** Optional subscription key attached as X-HIBP-Key by the proxy. */
-  key: string;
-}
+const BREACH_ENDPOINT = "https://osintape-api.vercel.app/api/breach";
+const LEGACY_CONFIG_STORE = "seeing_eye_hibp_v1";
 
-const CONFIG_STORE = "seeing_eye_hibp_v1";
-const DEFAULT_PROXY = "https://osintape-api.vercel.app/api/breach";
-
-/* ----------------------------- config storage ----------------------------- */
-
-export function isValidHibpKey(key: string): boolean {
-  return /^[a-f0-9]{32}$/i.test(key.trim());
-}
-
-/** Returns saved HIBP proxy config, or a sensible default proxy with no key. */
-export function loadHIBPConfig(): HIBPConfig {
-  try {
-    const raw = localStorage.getItem(CONFIG_STORE);
-    if (raw) {
-      const j = JSON.parse(raw);
-      if (j && typeof j === "object") {
-        return {
-          proxyUrl: typeof j.proxyUrl === "string" && j.proxyUrl ? j.proxyUrl : DEFAULT_PROXY,
-          key: typeof j.key === "string" ? j.key : "",
-        };
-      }
-    }
-  } catch { /* private mode */ }
-  return { proxyUrl: DEFAULT_PROXY, key: "" };
-}
-
-export function saveHIBPConfig(cfg: HIBPConfig): void {
-  try {
-    const clean: HIBPConfig = {
-      proxyUrl: cfg.proxyUrl.trim() || DEFAULT_PROXY,
-      key: isValidHibpKey(cfg.key) ? cfg.key.trim().toLowerCase() : "",
-    };
-    if (clean.key || clean.proxyUrl !== DEFAULT_PROXY) localStorage.setItem(CONFIG_STORE, JSON.stringify(clean));
-    else localStorage.removeItem(CONFIG_STORE);
-  } catch { /* quota / private mode */ }
-}
-
-export function clearHIBPConfig(): void {
-  try { localStorage.removeItem(CONFIG_STORE); } catch { /* private mode */ }
-}
+// Remove keys and custom endpoints saved by older versions as soon as this
+// module loads. HIBP credentials are now accepted only by the trusted service.
+try {
+  if (typeof localStorage !== "undefined") localStorage.removeItem(LEGACY_CONFIG_STORE);
+} catch { /* storage may be disabled */ }
 
 /* --------------------------- XposedOrNot keyless email --------------------------- */
 
@@ -131,7 +89,7 @@ export async function xonEmailCheck(emailRaw: string): Promise<BreachResult> {
         { label: "XposedOrNot", url: `https://xposedornot.com/?email=${encodeURIComponent(email)}` },
         { label: "HIBP", url: `https://haveibeenpwned.com/account/${encodeURIComponent(email)}` },
       ],
-      note: "Breach names only — upgrade to HIBP (needs a proxy + key) for dates, data classes and paste exposure.",
+      note: "Breach names only — detailed HIBP dates, data classes and paste exposure depend on server-side configuration.",
       tags: [`exposed ×${names.length}`],
     };
   } catch {
@@ -166,12 +124,7 @@ function asPastes(value: unknown): HibpPaste[] {
 }
 
 /**
- * Call the configured proxy. The proxy is expected to answer:
- *   { breaches: HibpBreach[], pastes: HibpPaste[] }      on success
- *   { error: "…" }                                        on failure
- * Keys pressed by the operator leave the browser ONLY to that proxy origin —
- * if the operator changes the proxy, they change who sees the key, so the
- * settings panel warns about it.
+ * Call the same-origin server endpoint. HIBP credentials are server-only.
  */
 /** One provider's answer inside the proxy's `sources` envelope. */
 export interface BreachSourceAnswer {
@@ -184,32 +137,26 @@ export interface BreachSourceAnswer {
   how?: string;
 }
 
-async function fetchHibp(emailRaw: string, cfg: HIBPConfig): Promise<{ breaches: HibpBreach[]; pastes: HibpPaste[]; sources?: BreachSourceAnswer[] }> {
+async function fetchHibp(emailRaw: string): Promise<{ breaches: HibpBreach[]; pastes: HibpPaste[]; sources?: BreachSourceAnswer[] }> {
   const email = emailRaw.trim().toLowerCase();
-  let base: URL;
-  try { base = new URL(cfg.proxyUrl); } catch { throw new Error("invalid proxy URL in Breach settings"); }
-  if (base.protocol !== "https:") throw new Error("breach proxy must be https");
-  base.searchParams.set("email", email);
-
-  const headers: Record<string, string> = { Accept: "application/json" };
-  if (cfg.key && isValidHibpKey(cfg.key)) headers["X-HIBP-Key"] = cfg.key;
+  const url = `${BREACH_ENDPOINT}?email=${encodeURIComponent(email)}`;
 
   let res: Response;
   try {
-    res = await fetch(base.toString(), { headers, credentials: "omit", redirect: "error" });
+    res = await fetch(url, { headers: { Accept: "application/json" }, credentials: "omit", redirect: "error" });
   } catch {
-    throw new Error("breach proxy unreachable — check the proxy URL in Breach settings");
+    throw new Error("Breach service unavailable — try again later.");
   }
   let body: any = null;
   try { body = await res.json(); } catch { /* non-JSON */ }
-  if (res.status === 501) throw new Error("proxy is up but has no HIBP key configured on its server");
+  if (res.status === 501) throw new Error("Detailed breach lookup is not configured on this server.");
   // The proxy now answers 200 with a degraded source list instead of 501, but
   // an older deployment can still send these — keep them legible.
 
-  if (res.status === 401) throw new Error("HIBP rejected the API key");
-  if (res.status === 403) throw new Error("proxy refused this site origin");
-  if (res.status === 429) throw new Error("HIBP rate limit reached — wait and retry");
-  if (!res.ok) throw new Error(typeof body?.error === "string" ? body.error : `breach proxy HTTP ${res.status}`);
+  if (res.status === 401) throw new Error("Detailed breach lookup is unavailable.");
+  if (res.status === 403) throw new Error("Breach source refused this request.");
+  if (res.status === 429) throw new Error("Breach source rate limit reached — wait and retry.");
+  if (!res.ok) throw new Error(`Breach source returned HTTP ${res.status}.`);
   if (body && typeof body.error === "string") throw new Error(body.error);
   return {
     breaches: asBreaches(body?.breaches),
@@ -218,14 +165,12 @@ async function fetchHibp(emailRaw: string, cfg: HIBPConfig): Promise<{ breaches:
   };
 }
 
-export async function hibpBreachCheck(email: string, cfg: HIBPConfig): Promise<BreachResult> {
+export async function hibpBreachCheck(email: string): Promise<BreachResult> {
   try {
-    const { breaches, pastes, sources } = await fetchHibp(email, cfg);
+    const { breaches, pastes, sources } = await fetchHibp(email);
 
-    // The proxy can now answer with one degraded provider instead of failing
-    // outright. A missing HIBP key is a *configuration* state, not a broken
-    // lookup — say exactly that, and hand over the keyless counts so the
-    // operator still gets a result.
+    // The server can answer with a degraded provider list; preserve the
+    // keyless results when detailed HIBP metadata is not configured.
     const hibp = sources?.find((x) => x.id === "hibp");
     const xon = sources?.find((x) => x.id === "xon");
     const xonNames = Array.isArray(xon?.breaches) ? xon!.breaches.filter((n): n is string => typeof n === "string") : [];
@@ -245,7 +190,7 @@ export async function hibpBreachCheck(email: string, cfg: HIBPConfig): Promise<B
         list: xonNames.slice(0, 200).map((n) => ({ a: n, b: "XposedOrNot" })),
         links: [{ label: "HIBP", url: `https://haveibeenpwned.com/account/${encodeURIComponent(email)}` }],
         note: hibp.how
-          ?? "HIBP needs a 32-character subscription key held by the breach proxy. The keyless corpus below is still complete for what it covers.",
+          ?? "Detailed HIBP metadata is unavailable. The keyless corpus below is still complete for what it covers.",
         tags: [hibp.status === "unavailable" ? "not configured" : "error"],
       };
     }
@@ -308,7 +253,7 @@ export async function hibpBreachCheck(email: string, cfg: HIBPConfig): Promise<B
       status: "err",
       rows: [{ k: "status", v: msg }],
       links: [{ label: "HIBP", url: `https://haveibeenpwned.com/account/${encodeURIComponent(email)}` }],
-      note: "HIBP needs a proxy (no browser CORS) and a subscription key. Set the proxy URL and, if the proxy does not hold the key server-side, add your key in Breach settings.",
+      note: "Detailed HIBP lookup is unavailable. Configure the server-side HIBP_API_KEY to enable this source.",
     };
   }
 }

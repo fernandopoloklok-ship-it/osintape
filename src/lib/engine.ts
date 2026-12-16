@@ -1,11 +1,6 @@
 import { md5 } from "js-md5";
-import { hibpBreachCheck, xonEmailCheck, loadHIBPConfig } from "./breach";
+import { hibpBreachCheck, xonEmailCheck } from "./breach";
 import type { BreachResult } from "./breach";
-import { kryptoniteLookup, loadKryptoniteProxy } from "./kryptonite";
-
-/** Upstream path used for email exposure; footprint is the reliable graph endpoint. */
-export const KRYPTONITE_EMAIL_MODULES = ["footprint"] as const;
-
 /* ============================= types ============================= */
 
 export type SelType = "auto" | "username" | "email" | "ip" | "domain" | "discord" | "invite" | "crypto";
@@ -41,9 +36,8 @@ export interface EngineOpts {
   index: boolean;     // heuristic presence sweep
   pivots: boolean;    // dork / pivot cards
   breach?: boolean;   // breach-exposure module (default on; opt out per device)
-  kryptonite?: boolean; // Kryptonite metadata via server proxy (default on)
 }
-export const DEFAULT_OPTS: EngineOpts = { live: true, index: true, pivots: true, breach: true, kryptonite: true };
+export const DEFAULT_OPTS: EngineOpts = { live: true, index: true, pivots: true, breach: true };
 
 export const uid = () => Math.random().toString(36).slice(2, 10);
 
@@ -791,138 +785,11 @@ function fromBreach(r: BreachResult): ModuleResult {
 }
 
 function breachHibpModule(email: string): Mod {
-  return async () => fromBreach(await hibpBreachCheck(email, loadHIBPConfig()));
+  return async () => fromBreach(await hibpBreachCheck(email));
 }
 
 function breachXonModule(email: string): Mod {
   return async () => fromBreach(await xonEmailCheck(email));
-}
-
-function discordSectionLabel(raw: string): string {
-  const key = raw.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_.-]+/g, " ").trim().toLowerCase();
-  const labels: Record<string, string> = {
-    sections: "Profile",
-    discord: "Profile",
-    profile: "Profile",
-    identity: "Identity",
-    messages: "Messages",
-    message: "Messages",
-    servers: "Servers",
-    guilds: "Servers",
-    media: "Attachments sent",
-    attachments: "Attachments sent",
-    "attachments sent": "Attachments sent",
-    "sent attachments": "Attachments sent",
-    "attachment sent": "Attachments sent",
-    "past usernames": "Past usernames",
-    usernames: "Past usernames",
-    connections: "Connected accounts",
-    accounts: "Connected accounts",
-  };
-  return labels[key] ?? key.replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-function discordFieldLabel(raw: string): string {
-  return raw.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_.-]+/g, " ").trim()
-    .replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
-/** Turn provider objects into short, readable rows instead of dumping JSON blobs. */
-function discordPayloadRows(name: string, payload: unknown): Array<{ a: string; b: string }> {
-  const rows: Array<{ a: string; b: string }> = [];
-  const rootSection = discordSectionLabel(name);
-  const add = (section: string, label: string, value: unknown) => {
-    if (value === null || value === undefined || value === "") return;
-    if (Array.isArray(value)) {
-      value.forEach((item, index) => {
-        if (item && typeof item === "object") {
-          const record = item as Record<string, unknown>;
-          if (record.data && typeof record.data === "object") add(section, "", record);
-          else {
-            const noun = section === "Messages" ? "Message" : section === "Servers" ? "Server" : section === "Attachments sent" ? "Attachment" : section === "Past usernames" ? "Username" : "Item";
-            Object.entries(record).forEach(([key, child]) => {
-              if (["source", "source_name"].includes(key)) return;
-              add(section, `${label.trim() ? `${label.trim()} · ` : ""}${noun} ${index + 1} · ${discordFieldLabel(key)}`, child);
-            });
-          }
-        } else add(section, `${label.trim() || section} ${index + 1}`, item);
-      });
-      return;
-    }
-    if (value && typeof value === "object") {
-      const object = value as Record<string, unknown>;
-      // The provider sometimes wraps a whole profile as {title, summary, data}.
-      // Use the useful data fields and avoid repeating the wrapper's raw JSON.
-      if (object.data && typeof object.data === "object") {
-        const title = typeof object.title === "string" ? object.title : "";
-        const subsection = /message/i.test(title) ? "Messages" : /server|guild/i.test(title) ? "Servers" : section;
-        if (typeof object.summary === "string" && !/^(?:discord|profile)\s*\(?(?:rest)?\)?$/i.test(object.summary)) {
-          add(subsection, "Summary", object.summary);
-        }
-        add(subsection, "", object.data);
-        return;
-      }
-      Object.entries(object).forEach(([key, child]) => add(section, label ? `${label} · ${discordFieldLabel(key)}` : discordFieldLabel(key), child));
-      return;
-    }
-    const cleanLabel = label || "Value";
-    rows.push({ a: section, b: `${cleanLabel}: ${String(value)}` });
-  };
-  add(rootSection, "", payload);
-  return rows;
-}
-
-function kryptoniteModule(module: "email" | "footprint" | "username" | "social" | "discord" | "ip", q: string): Mod {
-  return async () => {
-    const data = await kryptoniteLookup(loadKryptoniteProxy(), module, q);
-    const result = fromBreach(data.result);
-    const groups = data.groups ?? [];
-    const groupRows = groups.flatMap((group) => group.records.flatMap((record, index) => {
-      const section = module === "discord" ? discordSectionLabel(group.name) : `${group.name} · record ${index + 1}`;
-      if (!record || typeof record !== "object") return [{ a: section, b: String(record) }];
-      const value = record as Record<string, unknown>;
-      if (module === "discord") return discordPayloadRows(section, value);
-      const details = Object.entries(value)
-        .filter(([key]) => key !== "source" && key !== "source_name" && key !== "redacted")
-        .map(([key, field]) => `${key}: ${typeof field === "string" ? field : JSON.stringify(field)}`);
-      if (Array.isArray(value.redacted) && value.redacted.length) {
-        details.push(`credential fields withheld: ${value.redacted.map(String).join(", ")}`);
-      }
-      return [{ a: section, b: details.join(" · ") }];
-    }));
-    // Keep Discord's module-specific fields, but normalize them to readable
-    // category/row pairs instead of printing provider JSON blobs.
-    const extraRows = (data.extras ?? []).flatMap((extra) =>
-      module === "discord"
-        ? discordPayloadRows(extra.name, extra.value)
-        : Array.isArray(extra.value)
-          ? extra.value.map((item, index) => ({
-              a: `${extra.name} · ${index + 1}`,
-              b: item && typeof item === "object" ? JSON.stringify(item) : String(item),
-            }))
-          : [{
-              a: `Discord lens · ${extra.name}`,
-              b: extra.value && typeof extra.value === "object" ? JSON.stringify(extra.value) : String(extra.value),
-            }]
-    );
-    const allRows = [...groupRows, ...extraRows];
-    const seenRows = new Set<string>();
-    result.list = allRows.filter((row) => {
-      const key = `${row.a.toLowerCase()}|${row.b ?? ""}`;
-      if (seenRows.has(key)) return false;
-      seenRows.add(key);
-      return true;
-    });
-    if (module === "discord") result.title = "Discord profile lens";
-    if (!result.list.length) return result;
-
-    const returned = groups.reduce((sum, group) => sum + group.records.length, 0);
-    const reported = groups.reduce((sum, group) => sum + (group.count ?? group.records.length), 0);
-    if (reported > returned) {
-      result.note = `${result.note ? `${result.note} ` : ""}${reported - returned} additional row${reported - returned === 1 ? " was" : "s were"} reported but not returned by the source.`;
-    }
-    return result;
-  };
 }
 
 export async function tiktokRelay(handle: string): Promise<ModuleResult | null> {
@@ -2223,11 +2090,6 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       live("telegram", telegramMod(q));
       live("linktree", linktreeMod(q));
       live("soundcloud", soundcloudMod(q));
-      if (opts.kryptonite !== false) {
-        // Corpora this handle appears in: breaches, stealer logs, social rows.
-        live("kryptonite: username", kryptoniteModule("username", q));
-        live("kryptonite: social", kryptoniteModule("social", q));
-      }
       if (opts.index) mods.push({ name: "presence sweep", run: async () => sweepModule(q) });
       pivot("dorks", () => dorkModule(q, "username"));
       break;
@@ -2236,13 +2098,6 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       if (opts.breach !== false) {
         live("breach: hibp", breachHibpModule(q));
         live("breach: xposedornot", breachXonModule(q));
-      }
-      if (opts.kryptonite !== false) {
-        // Email exposure uses the footprint graph endpoint, which has returned
-        // the stealer corpus for this selector. Run one lookup, not separate
-        // email + footprint jobs that duplicate the upstream email call and
-        // produced two identical 503 cards.
-        live("kryptonite: email", kryptoniteModule("email", q));
       }
       live("breach corpus", breachMod(q));
       live("emailrep", emailrepMod(q));
@@ -2257,12 +2112,6 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       live("routing ownership", passiveInfrastructureMod(q, "ripe"));
       live("reverse dns", ipPtrMod(q));
       live("reverse ip", revIpMod(q));
-      if (opts.kryptonite !== false) {
-        // An address appears in breach and stealer corpora too; Kryptonite
-        // returns those rows nested under `ip.leaks`, which the client hoists
-        // into per-corpus cards.
-        live("kryptonite: ip", kryptoniteModule("ip", q));
-      }
       pivot("reputation", () => repPivotMod(q, "ip"));
       pivot("dorks", () => dorkModule(q, "ip"));
       break;
@@ -2278,11 +2127,6 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       mods.push({ name: "snowflake", run: snowflakeMod(q) });
       live("discord profile", discordProfileMod(q));
       live("connected accounts", connectionsMod(q));
-      if (opts.kryptonite !== false) {
-        // A snowflake shows up in stealer logs and breach corpora; this is the
-        // "discord lens" the operator asked for, without a credential module.
-        live("kryptonite: discord", kryptoniteModule("discord", q));
-      }
       pivot("guild dorks", () => dorkModule(q, "discord"));
       break;
     case "invite":

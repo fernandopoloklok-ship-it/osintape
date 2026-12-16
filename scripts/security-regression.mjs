@@ -2,6 +2,15 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile, unlink } from 'node:fs/promises';
 import ts from 'typescript';
 const temp = [];
+const legacyBrowserSettings = new Map([
+  ['seeing_eye_hibp_v1', JSON.stringify({ key: 'a'.repeat(32), proxyUrl: 'https://attacker.example/api/breach' })],
+  ['seeing_eye_kryp_proxy_v1', JSON.stringify({ proxyUrl: 'https://attacker.example/api/kryptonite' })],
+]);
+globalThis.localStorage = {
+  getItem: key => legacyBrowserSettings.get(key) ?? null,
+  removeItem: key => legacyBrowserSettings.delete(key),
+  setItem: (key, value) => legacyBrowserSettings.set(key, value),
+};
 async function load(path, rewrites = []) {
   const file = new URL(`../.security-test-${temp.length}.mjs`, import.meta.url);
   temp.push(file);
@@ -42,11 +51,31 @@ await writeFile(breachFile, ts.transpileModule(
 const originalFetch = globalThis.fetch;
 try {
   const { exchangeGitHubCode } = await load('src/lib/oauth-exchange.ts');
-  const { modulesFor } = await import(krypFile.href);
-  assert.deepEqual(modulesFor('email'), ['email'],
-    'email exposure uses the dedicated email endpoint once');
+  const { modulesFor, kryptoniteLookup, KRYPTONITE_MODULES, loadKryptoniteProxy, DEFAULT_KRYPTONITE_PROXY } = await import(krypFile.href);
+  assert.equal(loadKryptoniteProxy(), DEFAULT_KRYPTONITE_PROXY, 'custom browser proxy settings are ignored');
+  assert.equal(legacyBrowserSettings.has('seeing_eye_kryp_proxy_v1'), false, 'legacy custom proxy settings are removed');
+  assert.ok(!KRYPTONITE_MODULES.some(({ id }) => id === 'email' || id === 'discord'),
+    'unsupported email and Discord-ID searches are not offered in the dedicated lookup selector');
+  let blockedEmailFetches = 0;
+  globalThis.fetch = async () => { blockedEmailFetches++; throw new Error('unexpected email request'); };
+  const blockedEmail = await kryptoniteLookup('https://example.test/api/kryptonite', 'footprint', 'a@b.co');
+  assert.equal(blockedEmail.result.status, 'err');
+  assert.equal(blockedEmailFetches, 0, 'email-shaped searches are blocked before any provider request');
+  globalThis.fetch = async () => ({
+    ok: true, status: 200,
+    json: async () => ({
+      ok: true, module: 'username', found: true, count: 600, records: [],
+      sources: [{ name: 'LARGE SOURCE', count: 600, records: [], truncated: 600 }],
+    }),
+  });
+  const withheldRows = await kryptoniteLookup('https://example.test/api/kryptonite', 'username', 'sample');
+  assert.equal(withheldRows.groups[0].count, 600);
+  assert.equal(withheldRows.groups[0].records.length, 0,
+    'reported rows with no returned details remain empty rather than being fabricated');
   assert.deepEqual(modulesFor('footprint'), ['footprint'],
     'footprint remains a single upstream request');
+  assert.deepEqual(modulesFor('social'), ['social'],
+    'the proxy handles social fan-out once instead of duplicating billed client calls');
   const payload = { code: 'code', redirect_uri: 'https://example.org/', client_id: 'id', client_secret: 'secret' };
   let exchanges = 0;
   globalThis.fetch = async (_url, options) => {
@@ -197,10 +226,11 @@ try {
       const r = await call({ module: 'username', q: handle });
       assert.notEqual(r.code, 400, `the handle "${handle}" must not be rejected as invalid`);
     }
-    // A too-short snowflake explains itself instead of a generic 400.
+    // Discord-ID searches are not supported and must never reach the provider.
     const shortId = await call({ module: 'discord', q: '12345' });
     assert.equal(shortId.code, 400);
-    assert.ok(/15-25 digits|Discord ID/.test(shortId.body.error), 'a bad snowflake explains the format');
+    assert.match(shortId.body.error, /not enabled/, 'Discord-ID lookups are refused by the allowlist');
+    assert.equal(upstreamCalls, 0, 'refused Discord-ID lookups never reach Kryptonite');
     // An out-of-range octet is called out.
     const badIp = await call({ module: 'ip', q: '999.1.1.1' });
     assert.equal(badIp.code, 400);
@@ -271,7 +301,7 @@ try {
         }),
       };
     };
-    const okRes = await call({ module: 'email', q: 'A@B.co' });
+    const okRes = await call({ module: 'email', q: 'A@B.co', creds: '0' });
     assert.equal(okRes.code, 200);
     assert.equal(seenUrl, 'https://www.kryptonite.wtf/api/v1/email?q=A%40B.co', 'email uses the dedicated GET endpoint');
     assert.equal(seenInit.method, undefined, 'lookups use GET');
@@ -298,7 +328,7 @@ try {
         platforms: [{ site: 'github', url: 'https://github.com/durov' }],
       }),
     });
-    const rich = await call({ module: 'username', q: 'durov' });
+    const rich = await call({ module: 'username', q: 'durov', creds: '0' });
     assert.equal(rich.code, 200);
     assert.ok(Array.isArray(rich.body.sources) && rich.body.sources.length === 2,
       'records are grouped into one entry per corpus');
@@ -319,6 +349,20 @@ try {
     assert.equal(fan.code, 200);
     assert.equal(new Set(fanoutUrls).size, fanoutUrls.length, 'fan-out must dedupe identical upstream paths');
 
+    // A successful social fan-out must not hide a failed branch. Retry the
+    // transient branch quickly in this mocked test and confirm the final
+    // response carries partial-error metadata alongside the good results.
+    const savedPartialTimer = globalThis.setTimeout;
+    globalThis.setTimeout = (callback) => { queueMicrotask(callback); return 0; };
+    globalThis.fetch = async (url) => String(url).includes('/telegram?')
+      ? ({ ok: false, status: 503, json: async () => ({ error: 'temporary' }) })
+      : ({ ok: true, status: 200, json: async () => ({ ok: true, module: 'username', found: true, count: 1, records: [{ source: 'profile index', username: 'durov' }] }) });
+    const partial = await call({ module: 'social', q: 'durov' });
+    assert.equal(partial.code, 200);
+    assert.ok(Array.isArray(partial.body.partial_errors) && partial.body.partial_errors.length > 0,
+      'partial social success names the failed branches instead of implying completeness');
+    globalThis.setTimeout = savedPartialTimer;
+
     // A stealer-log row is mostly a password plus an identity. Stripping the
     // password silently left it looking like an ordinary contact record, so an
     // operator could not tell a credential hit from a marketing entry. The
@@ -330,7 +374,7 @@ try {
         records: [{ source: 'Stealer Logs', password: 'hunter2', email: 'a@b.co', collected: '2024-05-26' }],
       }),
     });
-    const stealRes = await call({ module: 'email', q: 'a@b.co' });
+    const stealRes = await call({ module: 'email', q: 'a@b.co', creds: '0' });
     assert.equal(stealRes.code, 200);
     const row = stealRes.body.records[0];
     assert.ok(!JSON.stringify(row).includes('hunter2'), 'the password value must not be transmitted');
@@ -338,9 +382,8 @@ try {
     assert.equal(row.email, 'a@b.co', 'the rest of the row survives');
     assert.equal(row.collected, '2024-05-26', 'including the collection date');
 
-    // Default is withheld; `creds=1` is an explicit, licence-holder-only opt-in
-    // that returns the full rows. Both halves are asserted: the default must
-    // never leak, and the opt-in must not silently strip what it promised.
+    // Every returned credential is visible by default. Concealment is only
+    // enabled by an explicit creds=0 request from the optional UI switch.
     globalThis.fetch = async () => ({
       ok: true, status: 200,
       json: async () => ({
@@ -348,13 +391,16 @@ try {
         records: [{ source: 'Stealer Logs', password: 'hunter2', email: 'a@b.co' }],
       }),
     });
-    assert.ok(!JSON.stringify((await call({ module: 'email', q: 'a@b.co' })).body).includes('hunter2'),
-      'credentials are withheld by default');
-    const withCreds = await call({ module: 'email', q: 'a@b.co', creds: '1' });
-    assert.equal(withCreds.body.records[0].password, 'hunter2',
-      'creds=1 returns the full row, including the password');
-    assert.equal(withCreds.body.records[0].redacted, undefined,
-      'a full row carries no redacted marker');
+    const defaultCreds = await call({ module: 'email', q: 'a@b.co' });
+    assert.equal(defaultCreds.body.records[0].password, 'hunter2',
+      'credential fields are returned by default');
+    assert.equal(defaultCreds.body.records[0].redacted, undefined,
+      'default full rows carry no redacted marker');
+    const concealed = await call({ module: 'email', q: 'a@b.co', creds: '0' });
+    assert.ok(!JSON.stringify(concealed.body).includes('hunter2'),
+      'an explicit conceal request withholds credential values');
+    assert.deepEqual(concealed.body.records[0].redacted, ['password'],
+      'concealment marks the withheld field rather than silently dropping it');
 
     // A corpus can return many credential rows under one source. The proxy
     // contract must retain every row, rather than presenting only the first
@@ -420,7 +466,7 @@ try {
         },
       }),
     });
-    const ipRes = await call({ module: 'ip', q: '1.1.1.1' });
+    const ipRes = await call({ module: 'ip', q: '1.1.1.1', creds: '0' });
     assert.equal(ipRes.code, 200);
     assert.ok(ipRes.body.count > 0, 'nested leak rows must not be reported as count 0');
     assert.ok(ipRes.body.sources.some((g) => g.name === 'NULLED CH 44K HACKING 052020' && g.count === 2),
@@ -429,16 +475,39 @@ try {
       'nested rows are scrubbed like top-level ones');
 
     // An oversized nested list is truncated so one query cannot ship megabytes.
-    const many = Array.from({ length: 500 }, (_, i) => ({ source: 'HUGE CORPUS', email: `u${i}@x.com` }));
+    const many = Array.from({ length: 900 }, (_, i) => ({ source: 'HUGE CORPUS', email: `u${i}@x.com` }));
     globalThis.fetch = async () => ({
       ok: true, status: 200,
       json: async () => ({ ok: true, module: 'ip', found: true, count: 0, records: [], ip: { leaks: many } }),
     });
-    const bigRes = await call({ module: 'ip', q: '1.1.1.1' });
+    const bigRes = await call({ module: 'ip', q: '1.1.1.1', creds: '0' });
     assert.ok(JSON.stringify(bigRes.body).length < 200_000,
       'a huge nested list is capped instead of forwarded whole');
-    assert.equal(bigRes.body.sources[0].count, 500,
+    assert.equal(bigRes.body.sources[0].count, 900,
       'the corpus count still reports the true size even when rows are capped');
+    assert.equal(bigRes.body.sources[0].records.length, 400,
+      'expanded nested source cap returns more rows while staying bounded');
+    assert.equal(bigRes.body.sources[0].truncated, 500,
+      'nested source truncation is explicitly disclosed, never silent');
+    assert.equal(bigRes.body.extra.ip.leaks_truncated, 500,
+      'the nested passthrough array also carries a JSON-visible truncation count');
+
+    // The expanded response budget is shared across sources, with every omitted
+    // row disclosed on both the per-source and flat compatibility payloads.
+    const multiSourceRows = Array.from({ length: 2000 }, (_, i) => ({
+      source_name: `SOURCE ${Math.floor(i / 500) + 1}`, email: `u${i}@x.com`,
+    }));
+    globalThis.fetch = async () => ({
+      ok: true, status: 200,
+      json: async () => ({ ok: true, module: 'email', found: true, count: 2000, records: multiSourceRows }),
+    });
+    const budgetRes = await call({ module: 'email', q: 'a@b.co', creds: '0' });
+    assert.equal(budgetRes.body.sources.reduce((sum, source) => sum + source.records.length, 0), 1500,
+      'the source breakdown honors the expanded shared row budget');
+    assert.equal(budgetRes.body.sources.reduce((sum, source) => sum + (source.truncated ?? 0), 0), 500,
+      'every source row omitted by the shared budget is disclosed');
+    assert.equal(budgetRes.body.records.length, 1500, 'the flat result also returns the expanded budget');
+    assert.equal(budgetRes.body.records_truncated, 500, 'the flat result discloses its omitted rows');
 
     // Upstream error codes map to honest proxy responses, not raw text.
     globalThis.fetch = async () => ({ ok: false, status: 401, json: async () => ({ error: 'Invalid API key' }) });
@@ -454,13 +523,18 @@ try {
     delete process.env.KRYP_API_BASE;
   }
 
-  // The licence key must never be committed or bundled.
-  // Scan the tracked tree for the live key without ever writing it down here.
+  // No real licence value belongs in a public repository. Scan tracked source
+  // for any key-shaped literal rather than embedding the historical key here.
   const { execSync } = await import('node:child_process');
-  const liveKey = ['KRYP', 'J8Z5R5UKPCDSZUHRJWTMTZH8V73UJQS5'].join('-');
-  let tracked = '';
-  try { tracked = execSync(`git grep -I -l '${liveKey}' -- . || true`, { cwd: new URL('..', import.meta.url).pathname }).toString(); } catch { tracked = ''; }
-  assert.equal(tracked.trim(), '', 'the live Kryptonite key must not exist anywhere in the tracked tree');
+  const root = new URL('..', import.meta.url).pathname;
+  const trackedPaths = execSync('git ls-files -z', { cwd: root }).toString().split('\0').filter(Boolean);
+  const keyPattern = new RegExp(['KRYP-', '[A-Z0-9]{28,64}'].join(''), 'i');
+  const keyFiles = [];
+  for (const path of trackedPaths) {
+    const source = await readFile(new URL(`../${path}`, import.meta.url), 'utf8').catch(() => '');
+    if (keyPattern.test(source)) keyFiles.push(path);
+  }
+  assert.deepEqual(keyFiles, [], 'no Kryptonite licence-shaped value may be committed in tracked files');
   const krypClient = await readFile('src/lib/kryptonite.ts', 'utf8');
   assert.ok(!/KRYP-[A-Z0-9]{10,}/.test(krypClient), 'no licence key hardcoded in the client module');
   assert.ok(krypClient.includes('api/kryptonite') || krypClient.includes('/api/'), 'client goes through the proxy');
@@ -472,63 +546,15 @@ try {
   assert.ok(!consoleSource.includes('proxy_gate_bypass'));
   assert.ok(!consoleSource.includes('seeing-bypass'));
   const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels, isPublicLookupIPv4 } = await import(engineFile.href);
-  const emailKrypJobs = planModules('a@b.co', 'email', DEFAULT_OPTS).filter((m) => /kryptonite/i.test(m.name));
-  assert.equal(emailKrypJobs.length, 1, 'email exposure schedules one Kryptonite job, not duplicate email + footprint cards');
-  assert.equal(emailKrypJobs[0].name, 'kryptonite: email');
-  globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
-  const requestedKryptoniteModules = [];
-  globalThis.fetch = async (url) => {
-    const requested = new URL(String(url)).searchParams.get('module');
-    requestedKryptoniteModules.push(requested);
-    return {
-      ok: true, status: 200,
-      json: async () => ({
-        ok: true, module: 'email', found: true, count: 2,
-        records: [
-          { source_name: 'Stealer Logs', email: 'a@b.co', password: 'first-secret' },
-          { source_name: 'Stealer Logs', email: 'a@b.co', password: 'second-secret' },
-        ],
-        sources: [{ name: 'Stealer Logs', count: 2, records: [
-          { email: 'a@b.co', password: 'first-secret' },
-          { email: 'a@b.co', password: 'second-secret' },
-        ] }],
-      }),
-    };
-  };
-  const emailKrypResult = await emailKrypJobs[0].run();
-  assert.deepEqual(requestedKryptoniteModules, ['email'],
-    'the dedicated email route is called once for email exposure');
-  assert.equal(emailKrypResult.list.length, 2, 'all returned Kryptonite records reach the exposure card');
-  assert.ok(emailKrypResult.list[1].b.includes('second-secret'), 'the final record and its credential field are visible');
-
-  const discordLensJob = planModules('123456789012345678', 'discord', DEFAULT_OPTS).find((m) => m.name === 'kryptonite: discord');
-  assert.ok(discordLensJob, 'Discord ID scans include the Kryptonite profile lens');
-  globalThis.fetch = async (url) => {
-    assert.equal(new URL(String(url)).searchParams.get('module'), 'discord');
-    return {
-      ok: true, status: 200,
-      json: async () => ({
-        ok: true, module: 'discord', found: true, count: 0, records: [],
-        profile: { id: '123456789012345678', username: 'lens-user' },
-        messages: [{ channel: 'sample-room', content: 'sample hit' }],
-        servers: [{ name: 'sample server', member_count: 42 }],
-        media: [{ type: 'avatar', url: 'https://cdn.example/avatar.png' }],
-        identity: { display_name: 'Lens User' },
-      }),
-    };
-  };
-  const discordLensResult = await discordLensJob.run();
-  assert.equal(discordLensResult.title, 'Discord profile lens');
-  assert.ok(discordLensResult.list.some((item) => item.a.toLowerCase().startsWith('messages') && item.b.includes('sample hit')),
-    'Discord lens preserves message rows under a readable section');
-  assert.ok(discordLensResult.list.some((item) => item.a.toLowerCase().startsWith('servers') && item.b.includes('sample server')),
-    'Discord lens preserves server rows under a readable section');
-  assert.ok(discordLensResult.list.some((item) => item.a.toLowerCase().startsWith('attachments sent') && item.b.includes('avatar')),
-    'Discord lens preserves media rows under an attachments section');
-  assert.ok(discordLensResult.list.some((item) => item.a.toLowerCase().includes('identity') && item.b.includes('Lens User')),
-    'Discord lens preserves identity data under its own section');
-  assert.ok(!discordLensResult.list.some((item) => item.b.includes('{"')),
-    'Discord lens does not dump raw JSON blobs into result rows');
+  for (const [query, type] of [
+    ['a@b.co', 'email'], ['sample', 'username'], ['8.8.8.8', 'ip'],
+    ['123456789012345678', 'discord'],
+  ]) {
+    assert.ok(!planModules(query, type, DEFAULT_OPTS).some((m) => /kryptonite/i.test(m.name)),
+      `${type} lookup does not automatically call Kryptonite`);
+  }
+  assert.ok(!KRYPTONITE_MODULES.some(({ id }) => id === 'email' || id === 'discord'),
+    'unsupported email and Discord-ID searches are not offered in the dedicated lookup selector');
   globalThis.fetch = originalFetch;
   delete globalThis.localStorage;
   const mods = planModules('sample', 'username', DEFAULT_OPTS, ['codeberg', 'stackoverflow']);
@@ -538,14 +564,6 @@ try {
   globalThis.fetch = async () => ({ ok: false, status: 429 });
   await assert.rejects(mods[1].run(), /429/);
   assert.equal(planModules('sample', 'username', { ...DEFAULT_OPTS, live: false }, ['codeberg', 'stackoverflow']).length, 0);
-  // Every scan type the app offers must actually consult Kryptonite. A type
-  // that silently skips it is how a corpus goes unqueried for a whole module.
-  const krypMods = planModules('8.8.8.8', 'ip', DEFAULT_OPTS).map((m) => m.name);
-  assert.ok(krypMods.some((n) => /kryptonite/i.test(n)), 'the ip scan reaches Kryptonite');
-  assert.ok(planModules('durov', 'username', DEFAULT_OPTS).map((m) => m.name).some((n) => /kryptonite/i.test(n)),
-    'the username scan reaches Kryptonite');
-  assert.ok(planModules('1493732069170479196', 'discord', DEFAULT_OPTS).map((m) => m.name).some((n) => /kryptonite/i.test(n)),
-    'the discord scan reaches Kryptonite');
   assert.deepEqual(discordBadgeLabels({ badges: [{ id: 'premium', description: 'Nitro' }, { name: 'Server Booster' }] }), ['Nitro', 'Server Booster']);
   assert.deepEqual(discordBadgeLabels({ public_flags: (1 << 22) | (1 << 9) }), ['Early Supporter', 'Active Developer']);
   assert.deepEqual(discordBadgeLabels({ badges: ['Active Developer'], public_flags: 1 << 22 }), ['Active Developer']);
@@ -649,13 +667,10 @@ try {
 
   /* ---------------- breach module ---------------- */
   const {
-    passwordPrefix, passwordCheck, xonEmailCheck, hibpBreachCheck, isValidHibpKey,
+    passwordPrefix, passwordCheck, xonEmailCheck, hibpBreachCheck,
   } = await import(breachFile.href);
+  assert.equal(legacyBrowserSettings.has('seeing_eye_hibp_v1'), false, 'legacy browser-stored HIBP keys and proxy URLs are removed');
   assert.equal(passwordPrefix('password'), 'a6818b8188', 'only the 10-char SHA3-512 prefix is transmitted');
-  assert.equal(isValidHibpKey('0'.repeat(32)), true);
-  assert.equal(isValidHibpKey('A'.repeat(32)), true);
-  assert.equal(isValidHibpKey('not-a-key'), false);
-  assert.equal(isValidHibpKey('0'.repeat(31)), false);
 
   // XposedOrNot keyless: direct fetch first, read relays only if it fails.
   const xonResponse = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
@@ -703,8 +718,7 @@ try {
   assert.equal((await passwordCheck('zz-unique-phrase')).status, 'ok');
   assert.equal((await passwordCheck('a')).status, 'err');
 
-  // HIBP proxy: metadata is rendered, email is URL-encoded, key is a header.
-  const cfg = { proxyUrl: 'https://proxy.example/api/breach', key: 'f'.repeat(32) };
+  // HIBP uses a fixed trusted endpoint, and browser requests carry no credentials.
   let proxyUrl = '', proxyHeaders = {};
   globalThis.fetch = async (url, init) => {
     proxyUrl = String(url);
@@ -719,11 +733,11 @@ try {
       }),
     };
   };
-  const hibpHit = await hibpBreachCheck('A@B.co', cfg);
+  const hibpHit = await hibpBreachCheck('A@B.co');
   assert.equal(hibpHit.status, 'warn');
-  assert.ok(proxyUrl.includes('email=a%40b.co'), 'email is lowercased and URL-encoded into the proxy query');
-  assert.equal(proxyHeaders['X-HIBP-Key'], cfg.key, 'key travels as a header, not a query parameter');
-  assert.ok(!proxyUrl.toLowerCase().includes('key='), 'the key never appears in the URL');
+  assert.equal(proxyUrl, 'https://osintape-api.vercel.app/api/breach?email=a%40b.co', 'email is lowercased and URL-encoded to the fixed trusted API endpoint');
+  assert.equal(Object.keys(proxyHeaders).some(k => k.toLowerCase() === 'x-hibp-key'), false, 'browser never supplies HIBP credentials');
+  assert.ok(!proxyUrl.toLowerCase().includes('key='), 'no key appears in the URL');
   assert.ok(hibpHit.rows.some(r => r.k === 'breaches' && r.v === '2'));
   assert.ok(hibpHit.rows.some(r => r.k === 'pastes' && r.v === '1'));
   assert.ok(hibpHit.rows.some(r => r.k === 'unverified' && r.v === '1 not yet confirmed'));
@@ -732,25 +746,19 @@ try {
   assert.ok(hibpHit.list[0].b.includes('152M records'), `expected record count, got: ${hibpHit.list[0].b}`);
   assert.ok(hibpHit.note.includes('haveibeenpwned.com'), 'HIBP attribution required by its CC BY licence');
   globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ breaches: [], pastes: [] }) });
-  assert.equal((await hibpBreachCheck('a@b.co', cfg)).status, 'ok');
+  assert.equal((await hibpBreachCheck('a@b.co')).status, 'ok');
   globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ breaches: [{ noName: true }], pastes: [{}, null] }) });
-  const shapeless = await hibpBreachCheck('a@b.co', cfg);
+  const shapeless = await hibpBreachCheck('a@b.co');
   assert.equal(shapeless.status, 'warn', 'a paste row still counts as exposure');
   assert.ok(!shapeless.list.some(item => typeof item.a !== 'string'), 'malformed breach entries never render');
   globalThis.fetch = async () => ({ ok: false, status: 501, json: async () => ({}) });
-  const noKey = await hibpBreachCheck('a@b.co', { proxyUrl: cfg.proxyUrl, key: '' });
+  const noKey = await hibpBreachCheck('a@b.co');
   assert.equal(noKey.status, 'err');
-  assert.ok(noKey.rows[0].v.includes('no HIBP key'));
+  assert.ok(noKey.rows[0].v.includes('not configured'));
   globalThis.fetch = async () => { throw new Error('dns'); };
-  const down = await hibpBreachCheck('a@b.co', cfg);
+  const down = await hibpBreachCheck('a@b.co');
   assert.equal(down.status, 'err');
-  assert.ok(down.rows[0].v.includes('unreachable'));
-  let proxyCalled = false;
-  globalThis.fetch = async () => { proxyCalled = true; throw new Error('should not be called'); };
-  const insecure = await hibpBreachCheck('a@b.co', { proxyUrl: 'http://insecure.example', key: '' });
-  assert.equal(insecure.status, 'err');
-  assert.ok(insecure.rows[0].v.includes('https'));
-  assert.equal(proxyCalled, false, 'a non-https proxy is rejected before any request');
+  assert.ok(down.rows[0].v.includes('unavailable'));
 
   // Engine wiring: breach modules ride along on email lookups and can be turned off.
   const emailMods = planModules('a@b.co', 'email', DEFAULT_OPTS).map(m => m.name);
@@ -798,9 +806,9 @@ try {
       const r = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(n) { this.code = n; return this; }, json(j) { this.body = j; }, end() {} };
       return r;
     };
-    const call = (query) => {
+    const call = (query, headers = {}) => {
       const r = mkRes();
-      return breachProxy({ method: 'GET', headers: {}, query }, r).then(() => r);
+      return breachProxy({ method: 'GET', headers, query }, r).then(() => r);
     };
 
     const saved = globalThis.fetch;
@@ -816,12 +824,12 @@ try {
     // No HIBP key must NOT be a hard failure: the keyless corpus still answers,
     // and the missing key is reported as a configuration state.
     delete process.env.HIBP_API_KEY;
-    const noKey = await call({ email: 'a@b.co' });
+    const noKey = await call({ email: 'a@b.co' }, { 'x-hibp-key': 'a'.repeat(32) });
     assert.equal(noKey.code, 200, 'a missing HIBP key must not fail the whole lookup');
     assert.equal(noKey.body.ok, true, 'the keyless source still makes the lookup useful');
     const byId = Object.fromEntries(noKey.body.sources.map(s => [s.id, s]));
-    assert.equal(byId.hibp.status, 'unavailable', 'a missing key is reported as unavailable');
-    assert.ok(/key/i.test(byId.hibp.how ?? ''), 'the unavailable source says how to fix it');
+    assert.equal(byId.hibp.status, 'unavailable', 'a missing server key is unavailable even when a browser supplies one');
+    assert.ok(/server/i.test(byId.hibp.how ?? ''), 'the unavailable source explains configuration is server-side');
     assert.equal(byId.xon.status, 'ok');
     assert.deepEqual(byId.xon.breaches, ['Adobe', 'LinkedIn'], 'the keyless corpus is flattened from nested lists');
 
@@ -854,16 +862,26 @@ try {
     // Rows must not be silently dropped in render: the card has to know the
     // real size and say so. This is the "doesn't show all the credentials" bug.
     const view = await readFile('src/components/console/BreachView.tsx', 'utf8');
+    const breachClient = await readFile('src/lib/breach.ts', 'utf8');
+    assert.ok(!/proxy url|HIBP api key|Advanced source settings|SettingsPanel/.test(view), 'proxy/key configuration controls are absent');
+    assert.ok(!/HIBPConfig|loadHIBPConfig|saveHIBPConfig|X-HIBP-Key|localStorage.*hibp/i.test(breachClient), 'browser has no HIBP key/config flow');
     assert.ok(!/g\.records\.slice\(0, 8\)/.test(view), 'corpus rows must not be hard-capped at 8');
     assert.ok(/show all \$\{g\.records\.length\} rows/.test(view), 'a capped corpus offers the remaining rows');
-    assert.ok(/not sent|not transmitted/.test(view), 'a corpus the index larger than the sample says so');
-    assert.ok(/include credentials/.test(view), 'the withheld-credential hint tells the operator how to enable it');
+    assert.ok(/reported but not returned/.test(view), 'a corpus larger than the returned sample is disclosed');
+    assert.ok(/show credential fields|include credentials/i.test(view), 'the credential visibility control is labeled clearly');
+    assert.ok(/visible by default/.test(view), 'the UI says returned credentials are visible by default');
 
     const results = await readFile('src/components/console/Results.tsx', 'utf8');
     assert.ok(/renderRows\(r\.rows\)/.test(results), 'every returned module field is rendered without a collapsed details panel');
     assert.ok(/r\.list\.map\(/.test(results), 'every returned record is rendered in its section');
     assert.ok(!/r\.list\.slice\(0,\s*[36]\)/.test(results), 'result record lists are not capped to a preview');
     assert.ok(!/More details/.test(results), 'credential records do not require opening a details disclosure');
+    assert.ok(/Discord evidence/.test(results), 'Discord results use a dedicated evidence-first card');
+    assert.ok(/organizeResults/.test(results), 'shared result ordering keeps primary evidence ahead of search pivots');
+    for (const file of ['Runner.tsx', 'SearchView.tsx', 'PlatformViews.tsx', 'IntelligenceViews.tsx']) {
+      const view = await readFile(`src/components/console/${file}`, 'utf8');
+      assert.ok(/organizeResults\(results\)/.test(view), `${file} uses the organized result order`);
+    }
 
     const proxy = await readFile('api/kryptonite.ts', 'utf8');
     assert.ok(/truncated: recs\.length - ROWS_PER_SOURCE/.test(proxy), 'the proxy states how many rows it trimmed');

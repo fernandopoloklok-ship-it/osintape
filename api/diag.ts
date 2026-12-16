@@ -155,13 +155,13 @@ export default async function handler(req: any, res: any) {
   const verdict: string[] = [];
   verdict.push(
     publishedUsesSelf
-      ? "The published page knows about this backend."
+      ? "The published page knows about this sign-in service."
       : publishedHosts.length === 0
         ? "Could not read the published page — the bundle may be cached or the fetch was blocked."
         : `The published page references ${publishedHosts.join(", ")}.`,
   );
   if (selfState.tone === "good" && legacyState.tone === "good") {
-    verdict.push("Both sign-in backends answer with CORS headers from the server's own network.");
+    verdict.push("Both sign-in services answer with CORS headers from the server's own network.");
   }
 
   const oauthEndpoint = publishedEndpoints.filter((e) => e.indexOf("/api/oauth") !== -1);
@@ -185,10 +185,10 @@ export default async function handler(req: any, res: any) {
   }
 
   const rows = [
-    row("This backend", selfState.text, selfState.tone,
+    row("This service", selfState.text, selfState.tone,
       `preflight ${selfPreflight.status ?? "—"} · exchange ${selfExchange.status ?? "—"}`),
-    row("Sign-in backend", "primary", "info", SELF),
-    row("Fallback backend", legacyState.text, legacyState.tone, LEGACY),
+    row("Sign-in service", "primary", "info", SELF),
+    row("Fallback service", legacyState.text, legacyState.tone, LEGACY),
     row("Published page", publishedNote.startsWith("fetch failed") ? publishedNote : "reachable", publishedNote.startsWith("fetch failed") ? "warn" : "good", publishedNote),
     row("Sign-in endpoint(s) shipped", String(oauthEndpoint.length), oauthEndpoint.length ? "good" : "warn",
       oauthEndpoint.join("  ·  ") || "none found"),
