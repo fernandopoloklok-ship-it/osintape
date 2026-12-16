@@ -1,13 +1,14 @@
-import { useMemo, useState } from "react";
-import { ArrowRight, ArrowUpRight, Activity, Database, Fingerprint, LockKeyhole, Network, Search, ShieldCheck, Sparkles, ChevronRight } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowRight, ArrowUpRight, Activity, Database, Fingerprint, LockKeyhole, Network, Search, ShieldCheck, Sparkles, ChevronRight, ChevronDown } from "lucide-react";
+import type { ReactNode } from "react";
 import { LandingAuth } from "./AuthPanel";
 import { Wordmark } from "./ui";
 import { useStore } from "../lib/store";
 
 const capabilities = [
-  { icon: Network, number: "01", title: "Follow the sources", detail: "Keep each result connected to where it came from. Explore returned records without losing their context." },
-  { icon: Database, number: "02", title: "See the whole response", detail: "A visual overview makes source coverage, categories, and partial responses easier to understand." },
-  { icon: Fingerprint, number: "03", title: "Check hashes locally", detail: "Password hash-prefix checks run in your browser; the full hash is not sent to the lookup service." },
+  { icon: Network, number: "01", title: "Follow the sources", detail: "Keep each result connected to where it came from. Explore returned records without losing their context.", more: "Select source nodes in the email exposure graph to inspect returned rows and compare the source-specific context." },
+  { icon: Database, number: "02", title: "See the whole response", detail: "A visual overview makes source coverage, categories, and partial responses easier to understand.", more: "Separate returned records from reported index counts, and see partial errors or empty responses without treating silence as a clean result." },
+  { icon: Fingerprint, number: "03", title: "Check hashes locally", detail: "Password hash-prefix checks run in your browser; the full hash is not sent to the lookup service.", more: "The full password hash remains in the browser; only the prefix required for the source comparison is sent." },
 ];
 
 const modules = ["Search", "Intel Agent", "Email exposure", "Breach lookup", "Password hash check", "Domain research", "Deep Search", "Discord", "Roblox", "TikTok", "GitHub", "Reddit", "Geolocation", "Person Search", "Double Counter", "Machine tools", "Metadata", "Converter", "YouTube", "Crypto", "Network", "Monitor", "Cases", "History"];
@@ -19,8 +20,24 @@ const demos = [
 const sampleSources = ["PUBLIC SOURCES", "EMAIL RECORDS", "IDENTIFIERS", "RELATED DATA"];
 const moduleViews: Record<string, string> = { Search: "search", "Intel Agent": "agent", "Email exposure": "email", "Breach lookup": "breach", "Password hash check": "breach", "Domain research": "domain", "Deep Search": "deepsearch", Discord: "discord", Roblox: "roblox", TikTok: "tiktok", GitHub: "github", Reddit: "reddit", Geolocation: "geolocation", "Person Search": "person", "Double Counter": "doublecounter", "Machine tools": "machine", Metadata: "metadata", Converter: "converter", YouTube: "youtube", Crypto: "crypto", Network: "network", Monitor: "monitor", Cases: "cases", History: "history" };
 
+function ScrollReveal({ children, className = "", delay = 0 }: { children: ReactNode; className?: string; delay?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!ref.current) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) { setVisible(true); return; }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) { setVisible(true); observer.disconnect(); }
+    }, { threshold: 0.12, rootMargin: "0px 0px -36px 0px" });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={ref} className={`intelz-scroll-reveal ${visible ? "is-visible" : ""} ${className}`} style={{ transitionDelay: `${delay}ms` }}>{children}</div>;
+}
+
 export default function Landing({ onEnter }: { onEnter: () => void }) {
   const { go } = useStore();
+  const [openCapability, setOpenCapability] = useState<string | null>(null);
   const [demo, setDemo] = useState<(typeof demos)[number]["id"]>("map");
   const [activeSource, setActiveSource] = useState(sampleSources[0]);
   const [moduleQuery, setModuleQuery] = useState("");
@@ -101,14 +118,24 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
         </section>
 
         <section className="mx-auto max-w-7xl px-5 pb-16 sm:px-8">
-          <div className="intelz-glass-strip grid overflow-hidden rounded-xl border border-white/[.09] bg-white/[.025] sm:grid-cols-3">
+          <ScrollReveal className="rounded-xl"><div className="intelz-glass-strip grid overflow-hidden rounded-xl border border-white/[.09] bg-white/[.025] sm:grid-cols-3">
             {[{label:"Research modes",value:"One workspace"},{label:"Evidence",value:"Source-attributed"},{label:"Sensitive checks",value:"Local when possible"}].map((item,index)=><div key={item.label} className={`px-5 py-5 sm:px-7 ${index ? "border-t border-white/[.07] sm:border-l sm:border-t-0" : ""}`}><div className="font-mono text-[9px] uppercase tracking-[.14em] text-ink-500">{item.label}</div><div className="mt-2 text-sm font-medium text-ink-200">{item.value}</div></div>)}
-          </div>
+          </div></ScrollReveal>
         </section>
 
         <section id="capabilities" className="mx-auto max-w-7xl scroll-mt-24 px-5 py-20 sm:px-8 lg:py-28">
           <div className="mb-10 grid gap-5 md:grid-cols-[.75fr_1fr] md:items-end"><div><p className="mb-3 font-mono text-[9px] uppercase tracking-[.2em] text-signal/80">A grounded workflow</p><h2 className="max-w-md text-3xl font-medium leading-tight tracking-[-.04em] text-white sm:text-4xl">Research, with the context left in.</h2></div><p className="max-w-xl text-sm leading-6 text-ink-500 md:justify-self-end">Designed to help you inspect returned information carefully: where it came from, what the index reported, and what it did not return.</p></div>
-          <div className="grid gap-3 md:grid-cols-3">{capabilities.map(({icon:Icon,number,title,detail})=><article key={number} className="intelz-capability glass-card group relative overflow-hidden rounded-2xl border border-white/[.085] bg-gradient-to-br from-white/[.045] to-white/[.012] p-5 transition-colors hover:border-signal/25 sm:p-6"><div className="flex items-center justify-between"><span className="font-mono text-[9px] tracking-[.14em] text-ink-600">{number} / 03</span><span className="grid size-9 place-items-center rounded-xl border border-signal/15 bg-signal/[.06] text-signal shadow-[0_0_26px_#b89bff0a] transition-all group-hover:border-signal/30 group-hover:shadow-[0_0_26px_#b89bff1a]"><Icon size={16}/></span></div><h3 className="mt-8 text-base font-medium text-ink-100">{title}</h3><p className="mt-2 max-w-sm text-xs leading-5 text-ink-500">{detail}</p></article>)}</div>
+          <div className="grid gap-3 md:grid-cols-3">{capabilities.map(({icon:Icon,number,title,detail,more},index)=>{
+            const isOpen = openCapability === number;
+            return <ScrollReveal key={number} delay={index * 110} className="min-w-0"><article className={`intelz-capability glass-card group relative h-full overflow-hidden rounded-2xl border border-white/[.085] bg-gradient-to-br from-white/[.045] to-white/[.012] transition-colors hover:border-signal/25 ${isOpen ? "is-expanded" : ""}`}>
+              <button type="button" aria-expanded={isOpen} onClick={() => setOpenCapability(isOpen ? null : number)} className="focusable block h-full w-full p-5 text-left sm:p-6">
+                <span className="flex items-center justify-between"><span className="font-mono text-[9px] tracking-[.14em] text-ink-600">{number} / 03</span><span className="grid size-9 place-items-center rounded-xl border border-signal/15 bg-signal/[.06] text-signal shadow-[0_0_26px_#b89bff0a] transition-all group-hover:border-signal/30 group-hover:shadow-[0_0_26px_#b89bff1a]"><Icon size={16}/></span></span>
+                <span className="mt-8 block text-base font-medium text-ink-100">{title}</span><span className="mt-2 block max-w-sm text-xs leading-5 text-ink-500">{detail}</span>
+                <span className="mt-4 inline-flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-wider text-violet-200/80">{isOpen ? "Close details" : "Explore feature"}<ChevronDown size={12} className={`transition-transform duration-300 ${isOpen ? "rotate-180" : ""}`}/></span>
+                <span className={`intelz-capability-extra ${isOpen ? "is-open" : ""}`} aria-hidden={!isOpen}><span className="mt-3 block border-t border-white/[.08] pt-3 text-xs leading-5 text-ink-300">{more}</span></span>
+              </button>
+            </article></ScrollReveal>;
+          })}</div>
         </section>
 
         <section id="modules" className="intelz-module-section relative border-y border-white/[.07] py-20 sm:py-24">
@@ -117,7 +144,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
             <div><p className="mb-3 font-mono text-[9px] uppercase tracking-[.2em] text-signal/80">Explore the workspace</p><h2 className="max-w-sm text-3xl font-medium leading-tight tracking-[-.04em] text-white sm:text-4xl">A set of tools. One considered view.</h2><p className="mt-4 max-w-md text-sm leading-6 text-ink-500">Move between lookup modes and keep source status and response details easy to inspect.</p><button onClick={onEnter} className="intelz-control focusable mt-7 inline-flex items-center gap-2 text-xs font-medium text-signal transition-colors hover:text-white">Open IntelZ <ArrowRight size={13}/></button></div>
             <div>
               <label className="relative mb-3 block"><Search size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500"/><input value={moduleQuery} onChange={(event) => setModuleQuery(event.target.value)} placeholder="Find a research mode" aria-label="Filter research modes" className="focusable h-10 w-full rounded-xl border border-white/[.09] bg-black/25 pl-9 pr-3 text-xs text-ink-100 placeholder:text-ink-600 transition-colors focus:border-violet-300/40" /></label>
-              {filteredModules.length ? <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{filteredModules.map((name,index)=><button key={name} type="button" onClick={() => { go(moduleViews[name] ?? "search"); onEnter(); }} style={{animationDelay:`${index*35}ms`}} className="intelz-module-tile focusable group flex min-h-[72px] items-center gap-3 rounded-xl border border-white/[.08] bg-white/[.025] px-3 text-left transition-all hover:border-violet-300/25 hover:bg-violet-300/[.05]"><span className="grid size-8 shrink-0 place-items-center rounded-lg border border-white/[.08] bg-black/20 text-ink-400 transition-colors group-hover:border-violet-300/20 group-hover:text-violet-200"><Activity size={14}/></span><span className="flex-1 text-[10px] leading-4 text-ink-300">{name}</span><ChevronRight size={12} className="text-ink-700 transition-transform group-hover:translate-x-0.5 group-hover:text-violet-200"/></button>)}</div> : <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-xs text-ink-500">No research modes match “{moduleQuery}”.</div>}
+              {filteredModules.length ? <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{filteredModules.map((name,index)=><ScrollReveal key={name} delay={Math.min(index % 6, 5) * 55} className="min-w-0"><button type="button" onClick={() => { go(moduleViews[name] ?? "search"); onEnter(); }} className="intelz-module-tile focusable group flex min-h-[72px] w-full items-center gap-3 rounded-xl border border-white/[.08] bg-white/[.025] px-3 text-left transition-all hover:border-violet-300/25 hover:bg-violet-300/[.05]"><span className="grid size-8 shrink-0 place-items-center rounded-lg border border-white/[.08] bg-black/20 text-ink-400 transition-colors group-hover:border-violet-300/20 group-hover:text-violet-200"><Activity size={14}/></span><span className="flex-1 text-[10px] leading-4 text-ink-300">{name}</span><ChevronRight size={12} className="text-ink-700 transition-transform group-hover:translate-x-0.5 group-hover:text-violet-200"/></button></ScrollReveal>)}</div> : <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-xs text-ink-500">No research modes match “{moduleQuery}”.</div>}
             </div>
           </div>
         </section>
