@@ -269,3 +269,24 @@ a[href] { transition: color 150ms ease, filter 150ms ease; }
   .intelz-home-feature,.intelz-home-feature::before,.intelz-home-feature summary > span:first-child { transition:none !important; }
   .intelz-home-feature:hover { transform:none !important; }
 }
+
+/* A calmer live-conversation treatment for Intel Agent. */
+.intelz-agent-shell { position:relative; isolation:isolate; border-radius:1.8rem; box-shadow:inset 0 1px #ffffff0b,0 24px 80px -60px #b89bff70; }
+.intelz-agent-shell::before { position:absolute; z-index:-1; content:""; inset:0; pointer-events:none; background:radial-gradient(ellipse at 12% 0%,#b89bff0b,transparent 42%),radial-gradient(ellipse at 88% 100%,#8d63ed08,transparent 48%); }
+.intelz-agent-avatar { position:relative; box-shadow:0 0 30px #b89bff16; }
+.intelz-agent-avatar::after { position:absolute; inset:-4px; content:""; border:1px solid #c4b5fd25; border-radius:inherit; animation:intelz-agent-orbit 5s ease-in-out infinite; }
+.intelz-agent-transcript { scroll-behavior:smooth; scrollbar-gutter:stable; }
+.intelz-agent-message { animation:intelz-chat-arrive 320ms cubic-bezier(.2,.7,.2,1) both; }
+.intelz-typing-dots i { display:block; width:4px; height:4px; border-radius:50%; background:#c4b5fd; opacity:.4; animation:intelz-dot 1.1s ease-in-out infinite; }
+.intelz-typing-dots i:nth-child(2) { animation-delay:140ms; }
+.intelz-typing-dots i:nth-child(3) { animation-delay:280ms; }
+.intelz-agent-progress { position:relative; overflow:hidden; box-shadow:0 0 12px #b89bff42; }
+.intelz-agent-progress::after { position:absolute; inset:0 auto 0 -35%; width:34%; content:""; background:linear-gradient(90deg,transparent,#ffffffb0,transparent); animation:intelz-progress-glint 2.2s ease-in-out infinite; }
+.intelz-agent-composer { background:linear-gradient(180deg,transparent,rgba(8,6,13,.38)); }
+@keyframes intelz-chat-arrive { from { opacity:0; transform:translateY(9px); } to { opacity:1; transform:translateY(0); } }
+@keyframes intelz-dot { 0%,60%,100% { opacity:.3; transform:translateY(0); } 30% { opacity:1; transform:translateY(-3px); } }
+@keyframes intelz-agent-orbit { 0%,100% { opacity:.25; transform:scale(.98); } 50% { opacity:.85; transform:scale(1.04); } }
+@keyframes intelz-progress-glint { 0% { transform:translateX(0); } 100% { transform:translateX(420%); } }
+@media (prefers-reduced-motion: reduce) {
+  .intelz-agent-avatar::after,.intelz-agent-message,.intelz-typing-dots i,.intelz-agent-progress::after { animation:none !important; }
+}
