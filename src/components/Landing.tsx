@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, ArrowUpRight, Activity, Database, Fingerprint, LockKeyhole, Network, Search, ShieldCheck, ChevronRight, ChevronDown } from "lucide-react";
-import type { ReactNode } from "react";
+import type { PointerEvent, ReactNode } from "react";
 import { LandingAuth } from "./AuthPanel";
 import { Wordmark } from "./ui";
 import { useStore } from "../lib/store";
@@ -37,13 +37,59 @@ function ScrollReveal({ children, className = "", delay = 0 }: { children: React
 
 export default function Landing({ onEnter }: { onEnter: () => void }) {
   const { go } = useStore();
+  const landingRef = useRef<HTMLDivElement>(null);
+  const sceneRef = useRef<HTMLDivElement>(null);
   const [openCapability, setOpenCapability] = useState<string | null>(null);
   const [demo, setDemo] = useState<(typeof demos)[number]["id"]>("map");
   const [activeSource, setActiveSource] = useState(sampleSources[0]);
   const [moduleQuery, setModuleQuery] = useState("");
+  useEffect(() => {
+    const root = landingRef.current;
+    const scene = sceneRef.current;
+    if (!root) return;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      root.style.setProperty("--landing-progress", String(maxScroll > 0 ? Math.max(0, Math.min(1, window.scrollY / maxScroll)) : 0));
+      if (scene && !reduceMotion) {
+        const bounds = scene.getBoundingClientRect();
+        const centerOffset = (window.innerHeight * 0.5 - (bounds.top + bounds.height * 0.5)) / Math.max(window.innerHeight, 1);
+        const drift = Math.max(-1, Math.min(1, centerOffset)) * 13;
+        scene.style.setProperty("--scene-drift", `${drift.toFixed(2)}px`);
+      }
+    };
+    const requestUpdate = () => { if (!frame) frame = window.requestAnimationFrame(update); };
+    requestUpdate();
+    if (reduceMotion) return;
+    window.addEventListener("scroll", requestUpdate, { passive: true });
+    window.addEventListener("resize", requestUpdate);
+    return () => {
+      window.removeEventListener("scroll", requestUpdate);
+      window.removeEventListener("resize", requestUpdate);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
+  }, []);
+  const handleScenePointer = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType !== "mouse" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const x = (event.clientX - bounds.left) / Math.max(bounds.width, 1);
+    const y = (event.clientY - bounds.top) / Math.max(bounds.height, 1);
+    event.currentTarget.style.setProperty("--pointer-x", `${(x * 100).toFixed(1)}%`);
+    event.currentTarget.style.setProperty("--pointer-y", `${(y * 100).toFixed(1)}%`);
+    event.currentTarget.style.setProperty("--tilt-x", `${((0.5 - y) * 2.2).toFixed(2)}deg`);
+    event.currentTarget.style.setProperty("--tilt-y", `${((x - 0.5) * 2.8).toFixed(2)}deg`);
+  };
+  const resetScenePointer = (event: PointerEvent<HTMLDivElement>) => {
+    event.currentTarget.style.setProperty("--pointer-x", "50%");
+    event.currentTarget.style.setProperty("--pointer-y", "28%");
+    event.currentTarget.style.setProperty("--tilt-x", "0deg");
+    event.currentTarget.style.setProperty("--tilt-y", "0deg");
+  };
   const filteredModules = useMemo(() => modules.filter((module) => module.toLowerCase().includes(moduleQuery.toLowerCase().trim())), [moduleQuery]);
   return (
-    <div className="intelz-landing min-h-screen overflow-hidden text-ink-100">
+    <div ref={landingRef} className="intelz-landing min-h-screen overflow-hidden text-ink-100">
       <header className="intelz-glass-nav sticky top-0 z-30 border-b border-white/[.07]">
         <div className="mx-auto flex h-[68px] max-w-7xl items-center justify-between px-5 sm:px-8">
           <Wordmark />
@@ -82,7 +128,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
             </div>
           </div>
 
-          <div className="intelz-dashboard-scene relative mx-auto w-full max-w-[660px] lg:mr-0" aria-label="Illustration of the IntelZ research workspace">
+          <div ref={sceneRef} onPointerMove={handleScenePointer} onPointerLeave={resetScenePointer} className="intelz-dashboard-scene relative mx-auto w-full max-w-[660px] lg:mr-0" aria-label="Illustration of the IntelZ research workspace">
             <div className="intelz-scene-glow" aria-hidden="true" />
             <div className="intelz-glass-window relative overflow-hidden rounded-2xl border border-white/[.13] bg-[#100c18]/85 shadow-[0_30px_100px_#000b,0_0_80px_#b89bff12] backdrop-blur-2xl">
                 <div className="flex items-center justify-between border-b border-white/[.08] px-4 py-3 sm:px-5">
