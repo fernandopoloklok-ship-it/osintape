@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bot, Database, ExternalLink, KeyRound, Lock, MessageCircle, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, Skull } from "lucide-react";
 import type { BreachResult } from "../../lib/breach";
-import type { KryptoniteModule, KryptoniteLookupResult } from "../../lib/kryptonite";
+import type { KryptoniteLookupResult } from "../../lib/kryptonite";
+import { routeTraceQuery, type TraceMode } from "../../lib/trace-routing";
 import {
-  kryptoniteLookup, loadKryptoniteProxy, setKryptoniteCredentials,
+  KRYPTONITE_MODULES, kryptoniteLookup, loadKryptoniteProxy, setKryptoniteCredentials,
 } from "../../lib/kryptonite";
 import {
   hibpBreachCheck, passwordCheck, passwordPrefix, xonEmailCheck,
@@ -472,23 +473,24 @@ function LiveTraceGraph({ data, target, busy }: { data: KryptoniteLookupResult |
 type Tab = "email" | "password" | "tracer";
 type TraceMessage = { role: "assistant" | "user"; text: string };
 
-function routeTraceQuery(input: string): { module: KryptoniteModule; query: string; label: string } | { error: string } {
-  const query = input.trim();
-  if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(query)) {
-    return { error: "Email addresses aren't searched in Tracer. Use the Email exposure check instead." };
-  }
-  if (/^\d{15,25}$/.test(query) || /^<@!?\d{15,25}>$/.test(query) || /discord(?:app)?\.com\/users?\/\d{15,25}/i.test(query)) {
-    return { error: "Discord IDs aren't searched in Tracer. Open the Discord view for public profile details." };
-  }
-  if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(query)) return { module: "ip", query, label: "IP address" };
-  const telegram = query.match(/^(?:https?:\/\/)?(?:www\.)?t\.me\/([a-z0-9_]{5,32})\/?$/i);
-  if (telegram) return { module: "telegram", query: telegram[1], label: "Telegram username" };
-  if (/^@?[a-z0-9_.-]{2,64}$/i.test(query)) return { module: "social", query: query.replace(/^@/, ""), label: "public username" };
-  if (/^[\p{L}\p{M}][\p{L}\p{M}'’.-]*(?:\s+[\p{L}\p{M}][\p{L}\p{M}'’.-]*){1,5}$/u.test(query)) {
-    return { module: "name", query, label: "name" };
-  }
-  return { error: "I couldn't match that to a supported public identifier. Try a username, full name, Telegram link, or IPv4 address." };
-}
+const GREETINGS = [
+  "Hey there — what public identifier should I trace? I can route email, username, social, Telegram, name, footprint, or IPv4 lookups.",
+  "Hello! Give me an identifier and I’ll find the supported lookup path, then lay out the returned evidence for review.",
+  "Hi, I’m ready when you are. Pick a lookup type or describe the public identifier you want to check.",
+  "Welcome back. What are we tracing today: an email, handle, Telegram account, name, footprint, or IPv4 address?",
+  "Good to see you. Send a public identifier and I’ll route it to the matching enabled sources.",
+  "Hey! You can type a request naturally or choose one of the lookup modes below. I’ll show what sources actually return.",
+  "Ready to investigate? Start with a public identifier; every match stays a lead until you verify it.",
+  "Hello, researcher. Tell me what to look up and I’ll organize the returned rows by source.",
+];
+const ACKNOWLEDGEMENTS = [
+  (label: string) => `On it — routing this ${label} request to the selected public-source lookup. I’ll keep returned records separate from source counts.`,
+  (label: string) => `Got it. I’m checking the enabled ${label} path now; a match is a lead, not identity verification.`,
+  (label: string) => `Understood — starting the ${label} lookup. I’ll report only what the sources return.`,
+  (label: string) => `Thanks, I have the ${label} identifier. Checking its supported sources now.`,
+];
+const pick = <T,>(items: T[]): T => items[Math.floor(Math.random() * items.length)];
+
 
 export function BreachView() {
   const { pushEvent, pushNotif, bumpSession, opts, toast, setOpts } = useStore();
@@ -504,10 +506,11 @@ export function BreachView() {
   const [krypData, setKrypData] = useState<KryptoniteLookupResult | null>(null);
   const [krypCreds, setKrypCreds] = useState(true);
   const [krypElapsed, setKrypElapsed] = useState(0);
-  const [traceMessages, setTraceMessages] = useState<TraceMessage[]>([
-    { role: "assistant", text: "Tell me what public identifier to trace. I’ll choose a supported search, sort the returned sources, and show the evidence below." },
+  const [traceMessages, setTraceMessages] = useState<TraceMessage[]>(() => [
+    { role: "assistant", text: pick(GREETINGS) },
   ]);
   const [traceModuleLabel, setTraceModuleLabel] = useState("");
+  const [traceMode, setTraceMode] = useState<TraceMode>("auto");
   const krypProxy = loadKryptoniteProxy();
 
   // A slow module legitimately takes over a minute. A frozen "Querying" badge
@@ -570,18 +573,29 @@ export function BreachView() {
   const runTracer = async (raw = krypQ) => {
     const input = raw.trim();
     if (!input || krypBusy) return;
-    const route = routeTraceQuery(input);
-    setKrypQ(input);
+    setTraceMessages((messages) => [...messages, { role: "user", text: input }]);
+    if (/^(?:hi|hello|hey|good morning|good afternoon|good evening)[!. ,]*$/i.test(input)) {
+      setTraceMessages((messages) => [...messages, { role: "assistant", text: pick(GREETINGS) }]);
+      setKrypQ("");
+      return;
+    }
+    if (/^(?:help|what can you do|what can i search|show modes)[?!. ]*$/i.test(input)) {
+      const modes = KRYPTONITE_MODULES.map((mode) => mode.label).join(", ");
+      setTraceMessages((messages) => [...messages, { role: "assistant", text: `I can route these enabled lookups: ${modes}. Choose a mode below or send an identifier directly.` }]);
+      setKrypQ("");
+      return;
+    }
+    const route = routeTraceQuery(input, traceMode);
     setKrypData(null);
     setKrypResult(null);
     setTraceModuleLabel("");
-    setTraceMessages((messages) => [...messages, { role: "user", text: input }]);
     if ("error" in route) {
       setTraceMessages((messages) => [...messages, { role: "assistant", text: route.error }]);
       return;
     }
 
     setTraceModuleLabel(route.label);
+    setKrypQ(route.query);
     setKrypBusy(true);
     setKrypData(null);
     setKrypResult(null);
@@ -590,7 +604,7 @@ export function BreachView() {
     setKryptoniteCredentials(krypCreds);
     setTraceMessages((messages) => [...messages, {
       role: "assistant",
-      text: `Searching public sources for this ${route.label}. Results are ranked by returned record count; a match is a lead, not identity verification.`,
+      text: pick(ACKNOWLEDGEMENTS)(route.label),
     }]);
     try {
       const data = await kryptoniteLookup(krypProxy, route.module, route.query);
@@ -673,7 +687,7 @@ export function BreachView() {
                   <div className="grid size-9 place-items-center rounded-xl bg-signal/10 text-signal"><Bot size={18} /></div>
                   <div className="min-w-0 flex-1">
                     <h2 className="text-sm font-semibold text-ink-100">Tracer assistant</h2>
-                    <p className="text-xs text-ink-500">Automatic source selection · evidence-first results</p>
+                    <p className="text-xs text-ink-500">Conversational lookup · {KRYPTONITE_MODULES.length} enabled modes · source-labeled results</p>
                   </div>
                   {traceModuleLabel && <Tag tone="blue">{traceModuleLabel}</Tag>}
                 </header>
@@ -689,21 +703,32 @@ export function BreachView() {
                   ))}
                   {krypBusy && <p className="ml-9 text-xs text-ink-500">Searching · {krypElapsed}s elapsed</p>}
                 </div>
-                <form className="flex gap-2 border-t border-ink-800 p-3" onSubmit={(event) => { event.preventDefault(); void runTracer(); }}>
-                  <input value={krypQ} onChange={(event) => setKrypQ(event.target.value)}
-                    placeholder="Username, full name, Telegram link, or IPv4 address"
-                    aria-label="Identifier to trace" spellCheck={false} autoComplete="off"
-                    className={cn(inputCls, "h-11 flex-1 bg-ink-950/70")} />
-                  <Btn kind="solid" className="h-11 px-4" disabled={!krypQ.trim() || krypBusy}>
-                    {krypBusy ? <><RefreshCw size={14} className="animate-spin" /> Searching</> : <><Send size={14} /> Trace</>}
-                  </Btn>
-                </form>
+                <div className="border-t border-ink-800 p-3">
+                  <p className="mb-2 px-1 font-mono text-[9px] uppercase tracking-[.16em] text-ink-500">Choose a lookup mode · or leave on auto</p>
+                  <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Tracer lookup modes">
+                    {[{ id: "auto" as const, label: "Auto" }, ...KRYPTONITE_MODULES.map(({ id, label }) => ({ id, label }))].map(({ id, label }) => (
+                      <button key={id} type="button" onClick={() => setTraceMode(id)} aria-pressed={traceMode === id}
+                        className={cn("focusable rounded-lg border px-2.5 py-1.5 text-[10px] transition-colors", traceMode === id ? "border-blood/50 bg-blood/10 text-blood" : "border-ink-700 bg-ink-850 text-ink-400 hover:text-ink-200")}>
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => { event.preventDefault(); void runTracer(); }}>
+                    <input value={krypQ} onChange={(event) => setKrypQ(event.target.value)}
+                      placeholder={traceMode === "auto" ? "Ask naturally or enter an email, username, name, Telegram link, or IPv4" : KRYPTONITE_MODULES.find((mode) => mode.id === traceMode)?.placeholder}
+                      aria-label="Request or identifier to trace" spellCheck={false} autoComplete="off"
+                      className={cn(inputCls, "h-11 flex-1 bg-ink-950/70")} />
+                    <Btn kind="solid" className="h-11 px-4" disabled={!krypQ.trim() || krypBusy}>
+                      {krypBusy ? <><RefreshCw size={14} className="animate-spin" /> Searching</> : <><Send size={14} /> Send</>}
+                    </Btn>
+                  </form>
+                </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3 text-xs text-ink-500">
                   <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input type="checkbox" checked={krypCreds} onChange={(event) => setKrypCreds(event.target.checked)} className="accent-[#cfc9b6]" />
+                    <input type="checkbox" checked={krypCreds} onChange={(event) => setKrypCreds(event.target.checked)} className="accent-blood" />
                     Show credential fields when returned
                   </label>
-                  {krypCreds && <span className="text-amberish">Returned passwords are visible</span>}
+                  {krypCreds && <span className="text-amberish">Returned credential fields are visible</span>}
                 </div>
               </section>
               <LiveTraceGraph data={krypData} target={krypQ} busy={krypBusy} />

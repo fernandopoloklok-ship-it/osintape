@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import emblemUrl from "../assets/seeing-eye.svg";
+import emblemUrl from "../assets/intelz-mark.svg";
 
 /** One shared, static emblem for the landing, app chrome and browser tab. */
 export default function AllSeeingEye({ size = 300, className, style }: {
@@ -7,5 +7,5 @@ export default function AllSeeingEye({ size = 300, className, style }: {
   className?: string;
   style?: CSSProperties;
 }) {
-  return <img src={emblemUrl} alt="party.leakz emblem" draggable={false} className={className} style={{ width: size, height: size, ...style }} />;
+  return <img src={emblemUrl} alt="IntelZ mark" draggable={false} className={className} style={{ width: size, height: size, ...style }} />;
 }
