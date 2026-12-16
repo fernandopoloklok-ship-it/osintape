@@ -156,6 +156,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.32", date: "2026-12-11", items: ["Softened the workspace with rounder surfaces and less rigid panel styling", "Reworked Search home feature accordions with a subtle violet edge glow and smooth hover response", "Removed the decorative landing-page grid and floating callout chips"] },
   { v: "v2.31", date: "2026-12-11", items: ["Added scroll-triggered, expandable feature cards to the signed-in Search home", "Home cards open the corresponding Intel Agent, email, domain, or breach research views", "Home scroll/dropdown motion follows reduced-motion preferences"] },
   { v: "v2.30", date: "2026-12-11", items: ["Feature and research-mode cards now drop into view as you scroll", "Expandable feature details open in an animated accordion", "Scroll reveals respect reduced-motion settings"] },
   { v: "v2.29", date: "2026-12-11", items: ["Shifted IntelZ's site-wide accent palette to violet and near-black", "Added interactive preview tabs, selectable graph nodes, and a searchable workspace launcher to the home page", "Home-page tool links now open their corresponding workspace modules"] },

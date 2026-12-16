@@ -158,7 +158,7 @@ export default function SearchView() {
         )}
 
         {/* ============ query card ============ */}
-        <div className={cn("relative rounded-2xl border border-ink-700 bg-ink-850/90 backdrop-blur-md", !hasSession && "anim-rise")} style={!hasSession ? { animationDelay: "0.08s" } : undefined}>
+        <div className={cn("relative rounded-2xl border border-ink-700 bg-ink-850/90 backdrop-blur-md", !hasSession && "anim-rise intelz-home-search")} style={!hasSession ? { animationDelay: "0.08s" } : undefined}>
           <div className="flex items-center gap-2 pl-5 pr-3 pt-1">
             <input
               ref={inputRef}
@@ -297,7 +297,7 @@ export default function SearchView() {
               {EXAMPLES.map((ex) => (
                 <button
                   key={ex} onClick={() => { setQ(ex); inputRef.current?.focus(); }}
-                  className="focusable font-mono text-[10.5px] px-2 py-1 rounded-md border border-ink-750 text-ink-400 hover:text-ink-100 hover:border-ink-400 transition-colors cursor-pointer"
+                  className="focusable font-mono text-[10.5px] px-3 py-1.5 rounded-full border border-white/[.09] bg-ink-850/40 text-ink-400 hover:text-violet-100 hover:border-violet-300/35 hover:shadow-[0_0_20px_#b89bff12] transition-all cursor-pointer"
                 >{ex}</button>
               ))}
             </div>

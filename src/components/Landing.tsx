@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, ArrowUpRight, Activity, Database, Fingerprint, LockKeyhole, Network, Search, ShieldCheck, Sparkles, ChevronRight, ChevronDown } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Activity, Database, Fingerprint, LockKeyhole, Network, Search, ShieldCheck, ChevronRight, ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { LandingAuth } from "./AuthPanel";
 import { Wordmark } from "./ui";
@@ -112,8 +112,6 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
               </div>
               <div className="flex items-center justify-between border-t border-white/[.07] px-4 py-2.5 font-mono text-[8px] uppercase tracking-wider text-ink-600 sm:px-5"><span>Evidence stays attributable</span><span className="inline-flex items-center gap-1.5"><span className="size-1 rounded-full bg-signal/70"/> Human review</span></div>
             </div>
-            <div className="intelz-float-note absolute -bottom-5 -left-3 hidden items-center gap-2 rounded-xl border border-white/[.12] bg-[#15101f]/85 px-3 py-2.5 text-[9px] text-ink-300 shadow-xl backdrop-blur-xl sm:flex"><Sparkles size={12} className="text-signal"/> Coverage at a glance</div>
-            <div className="intelz-float-note intelz-float-note--right absolute -right-3 top-10 hidden items-center gap-2 rounded-xl border border-white/[.12] bg-[#15101f]/85 px-3 py-2.5 text-[9px] text-ink-300 shadow-xl backdrop-blur-xl sm:flex"><ShieldCheck size={12} className="text-signal"/> Context, not assumptions</div>
           </div>
         </section>
 
