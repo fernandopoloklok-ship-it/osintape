@@ -290,3 +290,19 @@ a[href] { transition: color 150ms ease, filter 150ms ease; }
 @media (prefers-reduced-motion: reduce) {
   .intelz-agent-avatar::after,.intelz-agent-message,.intelz-typing-dots i,.intelz-agent-progress::after { animation:none !important; }
 }
+
+/* Refine the in-app home: understated surfaces, useful recents, one restrained active glow. */
+.intelz-home-feature { background:rgba(17,15,22,.72) !important; border-color:#ffffff10 !important; box-shadow:inset 0 1px #ffffff06 !important; }
+.intelz-home-feature::before { left:12px; top:22px; bottom:22px; opacity:0; transform:scaleY(.35); }
+.intelz-home-feature:hover { transform:none; border-color:#ffffff20 !important; background:rgba(24,20,33,.82) !important; box-shadow:inset 0 1px #ffffff09,0 8px 30px -26px #b89bff30 !important; }
+.intelz-home-feature[open] { border-color:#b89bff42 !important; background:rgba(25,20,36,.88) !important; box-shadow:inset 0 1px #ffffff0b,0 10px 34px -26px #b89bff42 !important; }
+.intelz-home-feature summary > span:first-child { box-shadow:none; }
+.intelz-home-feature[open] summary > span:first-child { transform:none; box-shadow:0 0 18px #b89bff1d; }
+.intelz-home-feature-content button { background:transparent; }
+.intelz-home-feature-content button:hover { background:#b89bff12; box-shadow:none; }
+.intelz-agent-shell { box-shadow:inset 0 1px #ffffff08,0 18px 54px -52px #b89bff42; }
+.intelz-agent-avatar { box-shadow:0 0 20px #b89bff0e; }
+.intelz-agent-avatar::after { border-color:#c4b5fd1a; }
+@media (prefers-reduced-motion: reduce) {
+  .intelz-home-feature:hover { transform:none !important; }
+}
