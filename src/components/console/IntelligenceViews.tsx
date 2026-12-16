@@ -13,16 +13,21 @@ import LookupTraceGraph from "./LookupTraceGraph";
 
 /* ============================= AGENT ============================= */
 
-function extractAgentTarget(message: string): string {
+function extractAgentTarget(message: string): string | null {
   const raw = message.trim();
+  if (/^(?:hi|hello|hey(?: there)?|hiya|yo|good (?:morning|afternoon|evening)|how are you|what can you do|help|thanks?)[!. ]*$/i.test(raw)) return null;
   const typedTarget = raw.match(/https?:\/\/[^\s,;]+|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:\d{1,3}\.){3}\d{1,3}|(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}/i)?.[0];
-  if (typedTarget) return typedTarget.replace(/[.,!?;:)\]}]+$/, "");
-  return raw
+  if (typedTarget) return typedTarget.replace(/[.,!?;:)\]}]+$/, "") || null;
+  const cleaned = raw
     .replace(/^(?:(?:hey\s+)?intel agent[, :]?\s*)?(?:(?:can|could|would) you\s+|i(?:'d| would) like to\s+|i want to\s+)?(?:please\s+)?(?:look\s*up|lookup|search(?:\s+for)?|check|trace|investigate|find|analyze|research)\s+/i, "")
     .replace(/^(?:this\s+)?(?:username|email|domain|ip(?:\s+address)?|handle)\s*(?:is|:)?\s*/i, "")
     .replace(/\s+(?:on|from|in)\s+(?:discord|github|reddit|instagram|tiktok|roblox|steam|youtube)\s*$/i, "")
     .replace(/\s+(?:please|for me|thanks)[.!?]*$/i, "")
-    .trim().replace(/^[,;:]+|[,;:!?]+$/g, "") || raw;
+    .trim().replace(/^[,;:]+|[,;:!?]+$/g, "");
+  if (!cleaned) return null;
+  const hasLookupIntent = /\b(?:look\s*up|lookup|search|check|trace|investigate|find|analyze|research)\b/i.test(raw);
+  if (!hasLookupIntent && cleaned.split(/\s+/).length > 1) return null;
+  return cleaned;
 }
 
 export function AgentView() {
@@ -51,6 +56,16 @@ export function AgentView() {
     setQ(query);
     cancelRef.current = false;
     const targetQuery = extractAgentTarget(query);
+    if (!targetQuery) {
+      const greeting = /^(?:hi|hello|hey(?: there)?|hiya|yo|good (?:morning|afternoon|evening))[!. ]*$/i.test(query);
+      const response = greeting
+        ? "Hey! I’m here. What would you like to look up? Send a username, email, domain, IP address, or platform ID, and I’ll start with the enabled sources."
+        : "I can run source-backed lookups for usernames, emails, domains, IP addresses, and platform IDs. Tell me which one you want to check, for example: ‘look up github.com’.";
+      setChat((messages) => [...messages, { role: "user", text: query }, { role: "assistant", text: response }]);
+      setAgentStage("");
+      setQ("");
+      return;
+    }
     const t = detectType(targetQuery);
     const nq = normalize(targetQuery, t);
     const planned = planModules(nq, t, opts).map((module) => module.name);

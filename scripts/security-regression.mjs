@@ -767,6 +767,8 @@ try {
     assert.ok(/function HomeScrollReveal/.test(searchHome) && /HOME_FEATURES\.map/.test(searchHome) && /intelz-home-feature/.test(searchHome) && /go\(view\)/.test(searchHome), 'signed-in Search home includes scroll-revealed, expandable feature links');
     const agentView = await readFile('src/components/console/IntelligenceViews.tsx', 'utf8');
     assert.ok(/function extractAgentTarget/.test(agentView) && /runLookup\(targetQuery/.test(agentView) && /intelz-typing-dots/.test(agentView) && /aria-busy=\{running\}/.test(agentView), 'Intel Agent accepts natural lookup phrasing and exposes live progress grounded in actual source checks');
+    assert.ok(/if \(!targetQuery\)/.test(agentView) && /Hey! I’m here/.test(agentView), 'greetings and vague messages receive a prompt instead of being launched as username scans');
+    assert.ok(/Recent lookups/.test(searchHome) && /setReplay\(record\)/.test(searchHome), 'Search home can replay real recent lookups instead of relying only on promotional panels');
     assert.ok(/function ExpandableGraphRecord/.test(view) && /setSelectedSource/.test(view), 'Tracer graph source nodes open individual returned rows');
     assert.ok(/<ExpandableGraphRecord/.test(await readFile('src/components/console/EmailExposureDashboard.tsx', 'utf8')), 'selected email graph nodes reveal returned row details');
     assert.ok(/publicDiscordProfileLookup/.test(view) && /planModules\(id, "discord"/.test(view), 'Discord trace uses the existing public-profile module instead of Kryptonite leak search');

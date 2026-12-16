@@ -301,11 +301,19 @@ export default function SearchView() {
                 >{ex}</button>
               ))}
             </div>
-            <section aria-labelledby="home-features-heading" className="mt-20 pb-12">
+            {history.length > 0 && <HomeScrollReveal>
+              <section aria-label="Recent lookups" className="mt-10 border-t border-white/[.07] pt-5">
+                <div className="mb-2 flex items-center justify-between"><h2 className="text-xs font-medium text-ink-300">Recent lookups</h2><button type="button" onClick={() => go("history")} className="focusable rounded-full px-2.5 py-1 text-[9px] text-ink-500 transition-colors hover:bg-white/[.04] hover:text-violet-200">View history</button></div>
+                <div className="divide-y divide-white/[.05]">{history.slice(0, 3).map((record) => <button key={record.id} type="button" onClick={() => setReplay(record)} className="group flex w-full items-center gap-3 rounded-xl px-2.5 py-3 text-left transition-colors hover:bg-white/[.025]">
+                  <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-300 transition-colors group-hover:text-white">{record.q}</span><span className="rounded-full bg-violet-300/[.06] px-2 py-1 font-mono text-[8px] uppercase tracking-wide text-violet-200/70">{TYPE_LABEL[record.type]}</span><span className="hidden text-[9px] text-ink-600 sm:inline">{new Date(record.ts).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span><ArrowRight size={12} className="text-ink-700 transition-transform group-hover:translate-x-0.5 group-hover:text-violet-200"/>
+                </button>)}</div>
+              </section>
+            </HomeScrollReveal>}
+            <section aria-labelledby="home-features-heading" className="mt-14 pb-12">
               <HomeScrollReveal>
                 <div className="mb-5 flex items-end justify-between gap-4">
-                  <div><p className="font-mono text-[9px] uppercase tracking-[.18em] text-violet-300/80">Workspace guide</p><h2 id="home-features-heading" className="mt-2 text-lg font-medium tracking-tight text-ink-100">Explore IntelZ</h2></div>
-                  <span className="pb-0.5 font-mono text-[8px] uppercase tracking-wider text-ink-600">Scroll to reveal</span>
+                  <div><p className="font-mono text-[9px] uppercase tracking-[.14em] text-violet-200/65">Research tools</p><h2 id="home-features-heading" className="mt-2 text-lg font-medium tracking-tight text-ink-100">Choose a tool</h2></div>
+                  <span className="pb-0.5 font-mono text-[8px] text-ink-600">Expand for details</span>
                 </div>
               </HomeScrollReveal>
               <div className="space-y-2.5">
