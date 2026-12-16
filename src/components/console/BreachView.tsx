@@ -56,6 +56,38 @@ function BreachCard({ r }: { r: BreachResult }) {
 
 /** Visualize the count returned by the existing k-anonymity password check.
  * The password itself never leaves the device; only its hash prefix is sent. */
+function BreachResultGraph({ result }: { result: BreachResult }) {
+  const counts = result.rows.flatMap((row) => {
+    const key = row.k.toLowerCase();
+    if (!/^(breaches?|breach count|pastes?|keyless corpus|seen in breaches|records)$/.test(key)) return [];
+    const match = row.v.replace(/,/g, "").match(/(?:^|[^\d])(~?\d+)(?=\D|$)/);
+    if (!match) return [];
+    const value = Number(match[1].replace("~", ""));
+    return Number.isFinite(value) ? [{ label: row.k, value }] : [];
+  });
+  if (!counts.length) return null;
+  const max = Math.max(1, ...counts.map((item) => item.value));
+  return (
+    <section className="mt-3 rounded-lg border border-ink-800 bg-ink-950/60 p-3" aria-label={`${result.source} count graph`}>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h4 className="text-[10px] font-semibold text-ink-300">{result.source} · returned counts</h4>
+        <span className="font-mono text-[9px] text-ink-600">scaled to this result</span>
+      </div>
+      <div className="space-y-2">
+        {counts.map(({ label, value }) => (
+          <div key={label} className="grid grid-cols-[minmax(72px,.45fr)_minmax(48px,1fr)_auto] items-center gap-2">
+            <span className="truncate font-mono text-[9px] uppercase text-ink-500">{label}</span>
+            <div className="h-1.5 overflow-hidden rounded-full bg-ink-800" role="img" aria-label={`${label}: ${value}`}>
+              <div className="h-full rounded-full bg-amberish" style={{ width: `${value ? Math.max(3, (value / max) * 100) : 0}%` }} />
+            </div>
+            <span className="min-w-6 text-right font-mono text-[10px] tabular-nums text-ink-200">{value.toLocaleString()}</span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function PasswordCountGraph({ result }: { result: BreachResult }) {
   const text = result.rows.find((row) => row.k === "seen in breaches")?.v ?? "";
   const match = /([\d,]+)/.exec(text);
@@ -639,6 +671,28 @@ function LiveTraceGraph({ data, target, busy }: { data: KryptoniteLookupResult |
             <text x="12" y={rootY + 40} fill="#94a3b8" fontSize="10">{target.length > 20 ? `${target.slice(0, 18)}…` : target}</text>
           </svg>
         </div>
+      ) : data ? (
+        <div className="space-y-3 px-4 py-5">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {[
+              ["Breach rows", data.stats?.breaches ?? 0],
+              ["Stealer rows", data.stats?.stealer ?? 0],
+              ["Social rows", data.stats?.social ?? 0],
+              ["Possible accounts", (data.extras ?? []).filter((extra) => /account|platform|social/i.test(extra.name)).length],
+            ].map(([label, value]) => (
+              <div key={String(label)} className="rounded-lg border border-ink-800 bg-ink-950/70 p-2.5">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="truncate text-[9px] uppercase tracking-wide text-ink-500">{label}</span>
+                  <b className="font-mono text-xs tabular-nums text-ink-200">{Number(value).toLocaleString()}</b>
+                </div>
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-ink-800" role="img" aria-label={`${label}: ${value}`}>
+                  <div className="h-full rounded-full bg-signal" style={{ width: Number(value) ? `${Math.max(3, Math.min(100, (Math.log10(Number(value) + 1) / 6) * 100))}%` : "0%" }} />
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="text-xs text-ink-500">No source rows were returned for this lookup. The chart shows zero returned results, not proof that no records exist elsewhere.</p>
+        </div>
       ) : (
         <div className="flex items-center gap-3 px-5 py-8 text-sm text-ink-400">
           <span className={cn("size-2 rounded-full", busy ? "bg-signal animate-pulse" : "bg-ink-600")} />
@@ -1018,7 +1072,12 @@ export function BreachView() {
               />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {results.map((r, i) => <BreachCard key={i} r={r} />)}
+                {results.map((r, i) => (
+                  <div key={i}>
+                    <BreachCard r={r} />
+                    {tab === "email" && <BreachResultGraph result={r} />}
+                  </div>
+                ))}
                 {tab === "password" && results[0] && (
                   <div className="md:col-span-2"><PasswordCountGraph result={results[0]} /></div>
                 )}
