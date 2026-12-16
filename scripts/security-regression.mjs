@@ -570,12 +570,17 @@ try {
   assert.ok(!consoleSource.includes('proxy_gate_bypass'));
   assert.ok(!consoleSource.includes('seeing-bypass'));
   const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels, isPublicLookupIPv4 } = await import(engineFile.href);
+  const usernamePlan = planModules('sample', 'username', DEFAULT_OPTS);
+  assert.deepEqual(usernamePlan.map((module) => module.name), ['Kryptonite · Username'],
+    'username lookups call Kryptonite only, with no platform probes, web pivots, or presence sweep');
   for (const [query, type] of [
-    ['sample', 'username'], ['8.8.8.8', 'ip'], ['123456789012345678', 'discord'],
+    ['8.8.8.8', 'ip'], ['123456789012345678', 'discord'],
   ]) {
     assert.ok(!planModules(query, type, DEFAULT_OPTS).some((m) => /kryptonite/i.test(m.name)),
       `${type} lookup does not automatically call Kryptonite`);
   }
+  const usernameOnly = planModules('sample', 'username', DEFAULT_OPTS, ['github', 'dorks']);
+  assert.equal(usernameOnly.length, 0, 'username mode cannot enable non-Kryptonite modules through a source filter');
   const plannedEmailSources = planModules('a@b.co', 'email', DEFAULT_OPTS).map((m) => m.name);
   assert.ok(plannedEmailSources.some((name) => /kryptonite/i.test(name)), 'email Tracer includes Kryptonite');
   assert.ok(!plannedEmailSources.some((name) => /hibp|xposedornot/i.test(name)), 'email lookups do not query HIBP or XposedOrNot');
@@ -583,13 +588,27 @@ try {
     'Discord public profiles remain separate from Kryptonite lookup modules');
   globalThis.fetch = originalFetch;
   delete globalThis.localStorage;
-  const mods = planModules('sample', 'username', DEFAULT_OPTS, ['codeberg', 'stackoverflow']);
-  assert.equal(mods.length, 2);
-  globalThis.fetch = async (url) => ({ ok: true, json: async () => url.includes('codeberg') ? { login: 'sample', full_name: 'Sample' } : { items: [{ display_name: 'sample', user_id: 1, reputation: 12 }, { display_name: 'other', user_id: 2 }] } });
-  for (const mod of mods) { const r = await mod.run(); assert.equal(r.status, 'ok'); assert.ok(r.note.includes('not')); }
-  globalThis.fetch = async () => ({ ok: false, status: 429 });
-  await assert.rejects(mods[1].run(), /429/);
-  assert.equal(planModules('sample', 'username', { ...DEFAULT_OPTS, live: false }, ['codeberg', 'stackoverflow']).length, 0);
+  assert.equal(planModules('sample', 'username', { ...DEFAULT_OPTS, live: false }).length, 0,
+    'username source respects the live-check setting');
+  let usernameRequest = '';
+  globalThis.fetch = async (url) => {
+    usernameRequest = String(url);
+    return { ok: true, status: 200, json: async () => ({
+      ok: true, module: 'username', found: true, count: 1,
+      records: [{ source: 'Leak corpus', username: 'sample', email: 'sample@example.org' }],
+      profile: { username: 'sample', display_name: 'Sample profile' },
+    }) };
+  };
+  const usernameResult = await usernamePlan[0].run();
+  assert.ok(usernameRequest.includes('module=username') && usernameRequest.includes('q=sample'),
+    'username lookup makes a single request to the Kryptonite username module');
+  assert.equal(usernameResult.title, 'Kryptonite · Username');
+  assert.equal(usernameResult.source, 'Kryptonite');
+  assert.ok(usernameResult.list.some((row) => row.a.includes('Leak corpus') && row.a.includes('sample@example.org')),
+    'Kryptonite leak/corpus records are rendered in the username result');
+  assert.ok(usernameResult.rows.some((row) => row.k === 'profile' && row.v.includes('Sample profile')),
+    'Kryptonite profile objects are rendered in the username result');
+  globalThis.fetch = originalFetch;
   assert.deepEqual(discordBadgeLabels({ badges: [{ id: 'premium', description: 'Nitro' }, { name: 'Server Booster' }] }), ['Nitro', 'Server Booster']);
   assert.deepEqual(discordBadgeLabels({ public_flags: (1 << 22) | (1 << 9) }), ['Early Supporter', 'Active Developer']);
   assert.deepEqual(discordBadgeLabels({ badges: ['Active Developer'], public_flags: 1 << 22 }), ['Active Developer']);
@@ -766,8 +785,9 @@ try {
     const searchHome = await readFile('src/components/console/SearchView.tsx', 'utf8');
     assert.ok(/function HomeScrollReveal/.test(searchHome) && /HOME_FEATURES\.map/.test(searchHome) && /intelz-home-feature/.test(searchHome) && /go\(view\)/.test(searchHome), 'signed-in Search home includes scroll-revealed, expandable feature links');
     const agentView = await readFile('src/components/console/IntelligenceViews.tsx', 'utf8');
-    assert.ok(/function extractAgentTarget/.test(agentView) && /runLookup\(targetQuery/.test(agentView) && /intelz-typing-dots/.test(agentView) && /aria-busy=\{running\}/.test(agentView), 'Intel Agent accepts natural lookup phrasing and exposes live progress grounded in actual source checks');
-    assert.ok(/if \(!targetQuery\)/.test(agentView) && /Hey! I’m here/.test(agentView), 'greetings and vague messages receive a prompt instead of being launched as username scans');
+    assert.ok(/function extractAgentTarget/.test(agentView) && /runLookup\(targetQuery/.test(agentView) && /intelz-typing-dots/.test(agentView) && /aria-busy=\{running \|\| responding\}/.test(agentView), 'Intel Agent accepts natural lookup phrasing and exposes accessible progress grounded in actual source checks');
+    assert.ok(/function agentConversationReply/.test(agentView) && /Thinking…/.test(agentView) && /Matching your message to supported actions/.test(agentView), 'conversation replies have a brief visible composing state and broader scripted intent vocabulary');
+    assert.ok(/if \(!targetQuery\)/.test(agentView) && /agentConversationReply\(query\)/.test(agentView) && /I don’t invent results/.test(agentView), 'greetings and vague messages receive grounded replies rather than becoming username scans or fake AI claims');
     assert.ok(/Recent lookups/.test(searchHome) && /setReplay\(record\)/.test(searchHome), 'Search home can replay real recent lookups instead of relying only on promotional panels');
     assert.ok(/function ExpandableGraphRecord/.test(view) && /setSelectedSource/.test(view), 'Tracer graph source nodes open individual returned rows');
     assert.ok(/<ExpandableGraphRecord/.test(await readFile('src/components/console/EmailExposureDashboard.tsx', 'utf8')), 'selected email graph nodes reveal returned row details');
