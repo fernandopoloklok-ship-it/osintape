@@ -169,8 +169,78 @@ function ConnectedAccountsCard({ r }: { r: ModuleResult }) {
   </Panel>;
 }
 
+/* ---------- readable Kryptonite username evidence ---------- */
+function KryptoniteUsernameCard({ r }: { r: ModuleResult }) {
+  const evidence = r.kryptoniteEvidence!;
+  const summaries = r.rows.filter((row) => row.k !== "module");
+  const renderFields = (fields: NonNullable<ModuleResult["kryptoniteEvidence"]>["profiles"][number]["fields"]) => (
+    <dl className="grid grid-cols-1 gap-x-5 sm:grid-cols-2">
+      {fields.map((field, index) => {
+        const safeUrl = /url|link|profile/i.test(field.label) ? safeExternalUrl(field.value) : undefined;
+        return <div key={`${field.label}-${index}`} className="grid min-w-0 grid-cols-[minmax(86px,0.38fr)_1fr] gap-2 border-b border-white/[.055] py-2 last:border-0">
+          <dt className="text-[10px] font-medium text-ink-500">{field.label}</dt>
+          <dd className="min-w-0 break-words text-[11px] leading-relaxed text-ink-100">
+            {safeUrl ? <a href={safeUrl} target="_blank" rel="noreferrer" className="underline decoration-violet-300/30 underline-offset-2 hover:text-violet-100">{field.value}</a> : field.value}
+          </dd>
+        </div>;
+      })}
+    </dl>
+  );
+  return <Panel pad={false} className="md:col-span-2 overflow-hidden">
+    <header className="flex items-center gap-2 border-b border-ink-800 px-3.5 py-2.5">
+      <h3 className="flex-1 text-[13px] font-semibold text-ink-100">Kryptonite username results</h3>
+      <span className={cn("font-mono text-[9px] uppercase", r.status === "err" ? "text-danger" : r.status === "warn" ? "text-amberish" : "text-signal")}>
+        {r.status === "err" ? "Unavailable" : r.status === "warn" ? "Review" : "Returned"}
+      </span>
+    </header>
+    {summaries.length > 0 && <div className="grid grid-cols-2 gap-x-4 border-b border-ink-800 bg-black/10 px-3.5 py-2 sm:grid-cols-4">
+      {summaries.map((row, index) => <div key={`${row.k}-${index}`} className="min-w-0 py-1">
+        <div className="text-[8px] uppercase tracking-[.12em] text-ink-600">{row.k}</div>
+        <div className="mt-0.5 break-words font-mono text-[10px] text-ink-200">{row.v}</div>
+      </div>)}
+    </div>}
+    {r.note && <p className="border-b border-ink-800 px-3.5 py-3 text-[10px] leading-relaxed text-ink-400">{r.note}</p>}
+    <div className="space-y-3 p-3">
+      {evidence.profiles.length > 0 && <section aria-label="Returned profile details" className="overflow-hidden rounded-xl border border-violet-200/10 bg-violet-300/[.025]">
+        <header className="border-b border-violet-200/[.08] px-3 py-2">
+          <h4 className="text-[11px] font-semibold text-violet-100">Profile details</h4>
+          <p className="mt-0.5 text-[9px] text-ink-500">Fields returned by Kryptonite; these are not verified identity matches.</p>
+        </header>
+        <div className="divide-y divide-white/[.05]">
+          {evidence.profiles.map((profile, index) => <article key={`${profile.name}-${index}`} className="px-3 py-2.5">
+            <h5 className="mb-1.5 text-[10px] font-medium capitalize text-ink-300">{profile.name.replace(/[_-]+/g, " ")}</h5>
+            {renderFields(profile.fields)}
+          </article>)}
+        </div>
+      </section>}
+      {evidence.groups.length > 0 && <section aria-label="Returned leak and corpus records" className="space-y-2.5">
+        <div className="flex flex-wrap items-end justify-between gap-2 px-1">
+          <div><h4 className="text-[11px] font-semibold text-ink-100">Leak & corpus records</h4><p className="mt-0.5 text-[9px] text-ink-500">Grouped by the source label returned with each record.</p></div>
+          <span className="font-mono text-[9px] text-ink-500">{evidence.groups.length} {evidence.groups.length === 1 ? "source" : "sources"}</span>
+        </div>
+        {evidence.groups.map((group, groupIndex) => <section key={`${group.name}-${groupIndex}`} className="overflow-hidden rounded-xl border border-white/[.075] bg-black/[.12]">
+          <header className="flex flex-wrap items-center gap-2 border-b border-white/[.055] px-3 py-2">
+            <h5 className="min-w-0 flex-1 break-words text-[10px] font-semibold text-ink-200">{group.name}</h5>
+            <span className="font-mono text-[9px] text-ink-500">{group.count.toLocaleString()} indexed · {group.returned.toLocaleString()} details returned</span>
+          </header>
+          {group.records.length > 0 ? <div className="divide-y divide-white/[.055]">
+            {group.records.map((record, recordIndex) => <article key={recordIndex} className="px-3 py-2.5">
+              {group.records.length > 1 && <h6 className="mb-1.5 font-mono text-[8px] uppercase tracking-wider text-ink-600">Record {recordIndex + 1}</h6>}
+              {record.fields.length ? renderFields(record.fields) : <p className="text-[10px] text-ink-500">The source returned a record without readable fields.</p>}
+            </article>)}
+          </div> : <p className="px-3 py-2.5 text-[10px] text-ink-500">The source reported matches but did not include record details in this response.</p>}
+          {group.count > group.returned && <p className="border-t border-white/[.055] px-3 py-2 text-[9px] leading-relaxed text-amberish">{(group.count - group.returned).toLocaleString()} more matching rows were counted than returned; their contents aren’t available here.</p>}
+        </section>)}
+      </section>}
+      {!evidence.profiles.length && !evidence.groups.some((group) => group.count > 0 || group.returned > 0) && <p className="rounded-lg border border-white/[.055] px-3 py-3 text-[10px] leading-relaxed text-ink-500">Kryptonite returned no profile or corpus details for this username. That is not proof the information is absent elsewhere.</p>}
+    </div>
+    <footer className="border-t border-ink-800 px-3.5 py-2 font-mono text-[9px] text-ink-600">Source: Kryptonite · username module · candidate data only</footer>
+  </Panel>;
+}
+
 /* ---------- dossier card ---------- */
 export function ModuleCard({ r }: { r: ModuleResult; index?: number }) {
+  if (r.title === "Kryptonite · Username" && r.kryptoniteEvidence) return <KryptoniteUsernameCard r={r} />;
   if (r.title === "Discord profile lens") return <DiscordLensCards r={r} />;
   if (r.title.startsWith("Breach — ")) return <BreachCard r={r} />;
   if (r.title === "Discord profile") return <DiscordProfileCard r={r} />;
