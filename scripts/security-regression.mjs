@@ -927,6 +927,7 @@ try {
     assert.ok(/Try one free redacted email lookup/.test(landing) && /guestPreviewUsed/.test(landing) && /guestPreview/.test(landing) && /guest", "1"/.test(landing), 'home offers one anonymous email preview and presents the limited response inline');
     assert.ok(landing.includes(String.raw`if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(target))`), 'landing preview validates email addresses with whitespace-aware regex escapes');
     assert.ok(/onSubmit=\{openSearch\}/.test(landing) && /void runGuestPreview\(\)/.test(landing) && /Email preview/.test(landing), 'submitting an email from the landing search keeps the visitor on the home page');
+    assert.ok(/if \(!responseReceived\)/.test(landing) && /localStorage\.removeItem\("intelz_guest_email_preview_v1"\)/.test(landing), 'network-level preview failures do not strand the landing form as already used');
     assert.ok(/<form className="flex flex-col gap-2 sm:flex-row" onSubmit=/.test(view) && /<Btn type="submit" kind="solid"/.test(view) && !/onClick=\{runEmail\}/.test(view), 'email exposure check is a real submit button and works on click or Enter');
     const dropdownStyles = await readFile('src/index.css', 'utf8');
     const graphParts = await readFile('src/components/console/ExposureGraphParts.tsx', 'utf8');
