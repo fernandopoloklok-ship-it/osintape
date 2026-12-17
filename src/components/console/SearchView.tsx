@@ -72,7 +72,7 @@ export default function SearchView() {
 
   const run = useCallback(async (raw: string, typeOverride?: SelType) => {
     const query = raw.trim();
-    if (!query || running || !reserveLookup()) return;
+    if (!query || running || !(await reserveLookup())) return;
     setReplay(null);
     cancelRef.current = false;
     const ft = typeOverride ?? forced;

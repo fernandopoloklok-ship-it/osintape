@@ -645,7 +645,7 @@ export function YouTubeView() {
   const fetch_ = async () => {
     if (busy) return;
     if (!id) { setFailed(true); return; }
-    if (!reserveLookup()) return;
+    if (!(await reserveLookup())) return;
     setBusy(true); setFailed(false); setFailDetail(null); setResult(null);
     bumpSession();
     pushEvent("cmd", `youtube ${mode} · ${id}`);

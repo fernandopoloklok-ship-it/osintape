@@ -75,7 +75,7 @@ export function TikTokView() {
 
   const run = async (raw: string) => {
     const handle = raw.trim().replace(/^@/, "");
-    if (!handle || running || !reserveLookup()) return;
+    if (!handle || running || !(await reserveLookup())) return;
     setRunning(true);
     bumpSession();
     pushEvent("cmd", `tiktok probe → @${handle}`);

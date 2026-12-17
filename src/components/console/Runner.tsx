@@ -42,7 +42,7 @@ export default function Runner({ type, placeholder, examples, only, label }: {
     if (!query || running) return;
     if (type === "discord" && !extractDiscordId(query)) return;
     if (type === "invite" && !inviteCode(query)) return;
-    if (!reserveLookup()) return;
+    if (!(await reserveLookup())) return;
     cancelRef.current = false;
     const t = type === "auto" ? detectType(query) : (type as Exclude<SelType, "auto">);
     const nq = normalize(query, t);

@@ -93,7 +93,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
             <input id="quick-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="e.g. username, email, domain, IP address" aria-label="Enter a username, email, domain, IP address, or identifier" className="min-w-0 flex-1 bg-transparent text-[12px] text-white outline-none placeholder:text-white/35 sm:text-[13px]" />
             <button type="submit" className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-white px-4 text-[10px] font-semibold text-[#131313] transition-all hover:bg-zinc-100 sm:h-11 sm:px-6 sm:text-[11px]">Search <ArrowRight size={14}/></button>
           </form>
-          <p className="mt-3 text-center text-[9px] text-white/50">License key access · unlimited lookups · source/provider restrictions may apply</p>
+          <p className="mt-3 text-center text-[9px] text-white/50">60 lookups/day · Intel Agent: 10/day · ownership access is unlimited</p>
           <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 px-2 text-[9px] text-white/45 sm:gap-x-5">
             {QUICK_FACTS.map(({icon: Icon, label}) => <span key={label} className="inline-flex items-center gap-1.5"><Icon size={11} className="text-zinc-200/75"/>{label}</span>)}
           </div>

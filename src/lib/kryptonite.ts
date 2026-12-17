@@ -17,7 +17,7 @@
  */
 
 import type { BreachResult, BreachRow } from "./breach";
-import { loadLicenseToken } from "./license";
+import { loadLicenseToken, takeLookupReservation } from "./license";
 
 export const DEFAULT_KRYPTONITE_PROXY = "https://osintape-api.vercel.app/api/kryptonite";
 /** Stable Vercel project alias used only when the custom production alias is unreachable. */
@@ -260,6 +260,7 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
    */
   let res: Response | null = null;
   let lastError = "";
+  const reservation = takeLookupReservation();
   for (let attempt = 0; attempt < 2 && !res; attempt++) {
     try {
       const headers: Record<string, string> = {};
@@ -267,6 +268,7 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
         const token = loadLicenseToken();
         if (token) headers.Authorization = `Bearer ${token}`;
       } catch { /* private browsing: continue anonymously */ }
+      if (reservation) headers["X-Lookup-Reservation"] = reservation;
       res = await fetch(url.toString(), {
         credentials: "omit",
         headers,
