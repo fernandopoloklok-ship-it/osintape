@@ -261,7 +261,7 @@ export default async function handler(req: any, res: any) {
             ? "mp4 remux failed; retry later or use another format"
             : "the converter could not resolve that video");
     const status = code === "INVALID_URL" || code === "NOT_FOUND" ? 400 : 502;
-    if (!res.headersSent) res.status(status).json({ error: message, code: Object.hasOwn(CODE_MESSAGES, code) ? code : undefined });
+    if (!res.headersSent) res.status(status).json({ error: message, code: Object.prototype.hasOwnProperty.call(CODE_MESSAGES, code) ? code : undefined });
   } finally {
     if (tmpDir) { try { await fsp.rm(tmpDir, { recursive: true, force: true }); } catch { /* tmp cleaner */ } }
   }
