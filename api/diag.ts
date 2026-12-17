@@ -21,7 +21,7 @@
 import { allowRequest } from "./_security.js";
 
 const SELF = "https://osintape-api.vercel.app";
-const LEGACY = "https://authspy.vercel.app";
+const MIRROR = "https://osintape-api-fernandopoloklok-5962s-projects.vercel.app";
 const PUBLISHED = "https://fernandopoloklok-ship-it.github.io/osintape/";
 const BROWSER_ORIGIN = "https://fernandopoloklok-ship-it.github.io";
 /** Bumped whenever this file changes, so the live page proves which build it is. */
@@ -139,8 +139,8 @@ export default async function handler(req: any, res: any) {
 
   const selfPreflight = await probe(`${SELF}/api/oauth`, preflight());
   const selfExchange = await probe(`${SELF}/api/oauth`, jsonPost(`${SELF}/api/oauth`, FAKE_EXCHANGE));
-  const legacyPreflight = await probe(`${LEGACY}/api/oauth`, preflight());
-  const legacyExchange = await probe(`${LEGACY}/api/oauth`, jsonPost(`${LEGACY}/api/oauth`, FAKE_EXCHANGE));
+  const mirrorPreflight = await probe(`${MIRROR}/api/oauth`, preflight());
+  const mirrorExchange = await probe(`${MIRROR}/api/oauth`, jsonPost(`${MIRROR}/api/oauth`, FAKE_EXCHANGE));
 
   // Probe Kryptonite's route without contacting the provider: `password` is
   // intentionally unsupported and must be rejected by the proxy as JSON 400.
@@ -169,7 +169,7 @@ export default async function handler(req: any, res: any) {
   };
 
   const selfState = hostState(selfPreflight, selfExchange);
-  const legacyState = hostState(legacyPreflight, legacyExchange);
+  const mirrorState = hostState(mirrorPreflight, mirrorExchange);
 
   const krypPreflightOk = kryptonitePreflight.status === 204 &&
     kryptonitePreflight.acao === BROWSER_ORIGIN &&
@@ -186,9 +186,7 @@ export default async function handler(req: any, res: any) {
         ? "Could not read the published page — the bundle may be cached or the fetch was blocked."
         : `The published page references ${publishedHosts.join(", ")}.`,
   );
-  if (selfState.tone === "good" && legacyState.tone === "good") {
-    verdict.push("Both sign-in services answer with CORS headers from the server's own network.");
-  }
+  verdict.push(`Sign-in endpoint health: primary ${selfState.text}; project-host fallback ${mirrorState.text}.`);
   verdict.push(krypGateOk
     ? "Kryptonite route exists, returns JSON, and allows the published app origin; the probe was rejected before any provider lookup."
     : `Kryptonite proxy check failed: preflight ${kryptonitePreflight.status ?? "unreachable"} (CORS ${kryptonitePreflight.acao || "missing"}); route probe ${kryptoniteGate.status ?? "unreachable"} (${kryptoniteGate.contentType || kryptoniteGate.threw || "no response"}).`);
@@ -201,7 +199,7 @@ export default async function handler(req: any, res: any) {
     verdict,
     published: { url: PUBLISHED, note: publishedNote, hosts: publishedHosts, endpoints: publishedEndpoints, oauthEndpoints: oauthEndpoint },
     self: { preflight: selfPreflight, exchange: selfExchange },
-    legacy: { preflight: legacyPreflight, exchange: legacyExchange },
+    mirror: { url: MIRROR, preflight: mirrorPreflight, exchange: mirrorExchange },
     kryptonite: {
       expectedOrigin: BROWSER_ORIGIN,
       preflight: kryptonitePreflight,
@@ -225,7 +223,7 @@ export default async function handler(req: any, res: any) {
     row("Kryptonite API", krypGateOk ? "answering with CORS" : "check failed", krypGateOk ? "good" : "bad",
       `preflight ${kryptonitePreflight.status ?? "—"} · route ${kryptoniteGate.status ?? "—"} · CORS ${kryptoniteGate.acao || "missing"} · ${kryptoniteGate.body || kryptoniteGate.threw || "no response"}`),
     row("Sign-in service", "primary", "info", SELF),
-    row("Fallback service", legacyState.text, legacyState.tone, LEGACY),
+    row("Fallback service", mirrorState.text, mirrorState.tone, MIRROR),
     row("Published page", publishedNote.startsWith("fetch failed") ? publishedNote : "reachable", publishedNote.startsWith("fetch failed") ? "warn" : "good", publishedNote),
     row("Sign-in endpoint(s) shipped", String(oauthEndpoint.length), oauthEndpoint.length ? "good" : "warn",
       oauthEndpoint.join("  ·  ") || "none found"),

@@ -4,7 +4,7 @@ export const PRO_DAILY_LOOKUP_LIMIT = 60;
 export const DAILY_LOOKUP_LIMIT = PRO_DAILY_LOOKUP_LIMIT;
 export const UNLIMITED_GITHUB_LOGINS = new Set(["fernandopoloklok"]);
 /** Add paid Pro GitHub logins here; no billing/subscription integration exists yet. */
-export const PRO_GITHUB_LOGINS = new Set<string>([]);
+export const PRO_GITHUB_LOGINS = new Set<string>(["necroworkss"]);
 
 export interface DailyLookupUsage { day: string; used: number }
 

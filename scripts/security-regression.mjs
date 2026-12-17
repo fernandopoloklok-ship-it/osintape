@@ -122,6 +122,11 @@ try {
     'footprint remains a single upstream request');
   assert.deepEqual(modulesFor('social'), ['social'],
     'the proxy handles social fan-out once instead of duplicating billed client calls');
+  const { OAUTH_EXCHANGE_URLS } = await load('src/lib/auth.config.ts');
+  assert.deepEqual(OAUTH_EXCHANGE_URLS, [
+    'https://osintape-api.vercel.app/api/oauth',
+    'https://osintape-api-fernandopoloklok-5962s-projects.vercel.app/api/oauth',
+  ], 'GitHub OAuth failover stays on the two hostnames of the owned production project');
   const payload = { code: 'code', redirect_uri: 'https://example.org/', client_id: 'id', client_secret: 'secret' };
   let exchanges = 0;
   globalThis.fetch = async (_url, options) => {
@@ -183,10 +188,10 @@ try {
   assert.equal((await request(origin, { ...valid, redirect_uri: `${origin}/other-app/` })).code, 400);
   assert.equal((await request(origin, { ...valid, code: {} })).code, 400);
   assert.equal(called, false);
-  // A second allowed deployment origin (the previously used authspy host) is
-  // accepted by the gate, but with no OAuth app configured the handler must
-  // say so explicitly instead of forwarding placeholder credentials to GitHub.
-  const secondOrigin = 'https://authspy.vercel.app';
+  // The stable project hostname is also explicitly trusted by the exchange;
+  // with no OAuth app configured the handler must return honest readiness,
+  // rather than forwarding placeholder credentials to GitHub.
+  const secondOrigin = 'https://osintape-api-fernandopoloklok-5962s-projects.vercel.app';
   assert.equal((await request(secondOrigin, { ...valid, redirect_uri: `${secondOrigin}/` })).code, 501);
   assert.equal(called, false, 'unconfigured exchange must not call GitHub');
 
@@ -645,7 +650,9 @@ try {
   assert.ok(isUnlimitedLookupUser('github', 'FERNANDOPOLOKLOK'), 'the owner bypass is case-insensitive');
   assert.equal(isUnlimitedLookupUser('google', 'fernandopoloklok'), false, 'the owner bypass requires GitHub identity');
   assert.equal(getDailyLookupLimit(null, null), 10, 'anonymous users receive the free plan limit');
-  assert.equal(isProLookupUser('github', 'protest'), false, 'GitHub logins are free unless explicitly allowlisted');
+  assert.equal(isProLookupUser('github', 'necroworkss'), true, 'the requested GitHub login is allowlisted for Pro');
+  assert.equal(getDailyLookupLimit('github', 'necroworkss'), 60, 'the Pro allowlist grants the 60/day tier');
+  assert.equal(isProLookupUser('github', 'protest'), false, 'other GitHub logins are free unless explicitly allowlisted');
   PRO_GITHUB_LOGINS.add('protest');
   assert.equal(isProLookupUser('github', 'PROTEST'), true, 'Pro allowlist matching is case-insensitive');
   assert.equal(getDailyLookupLimit('github', 'protest'), 60, 'allowlisted Pro users receive 60 lookups');
@@ -1004,6 +1011,7 @@ try {
     assert.ok(/new Set\(\[/.test(guestProxy) && /process\.env\.BREACH_ALLOWED_ORIGINS/.test(guestProxy) && /allowedOrigins\.has\(origin\)/.test(guestProxy), 'deployment origins extend rather than override the known app origins');
     const apiDiagnostics = await readFile('api/diag.ts', 'utf8');
     assert.ok(/kryptonitePreflight/.test(apiDiagnostics) && /module=password&q=diag/.test(apiDiagnostics) && /expectedOrigin: BROWSER_ORIGIN/.test(apiDiagnostics), 'API diagnostic checks Kryptonite route presence and the published origin CORS path without making a provider lookup');
+    assert.ok(/const MIRROR = "https:\/\/osintape-api-fernandopoloklok-5962s-projects\.vercel\.app"/.test(apiDiagnostics) && /mirrorPreflight/.test(apiDiagnostics) && !/authspy\.vercel\.app/.test(apiDiagnostics), 'sign-in diagnostics probe the owned stable fallback instead of a third-party service');
     const deploymentSmoke = await readFile('scripts/check-api-deployment.mjs', 'utf8');
     assert.ok(!/removed legacy email breach endpoint/.test(deploymentSmoke), 'production smoke only checks supported API routes, not an intentionally removed endpoint');
     assert.ok(/kryptonite \/me readiness/.test(deploymentSmoke), 'production smoke verifies the quota-free upstream credential readiness endpoint');
