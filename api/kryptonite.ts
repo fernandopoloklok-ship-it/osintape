@@ -10,11 +10,12 @@
  * or are documented as credential/leaked-data searches.
  *
  * GET /api/kryptonite?module=email&q=user@example.com
- *   -> { ok, module, found, count, records, usage }; email previews are limited and credential values are masked
+ *   -> { ok, module, found, count, records, usage }; credential values are masked for safety
  *   501 no KRYP_API_KEY, 400 bad module/query, 401/403/429 forwarded, 502 other
  */
 
 import { allowLookup, allowRequest } from "./_security.js";
+import { hasValidLicense } from "./_license.js";
 
 const ALLOWED = new Set([
   "email", "username", "name", "footprint", "telegram", "social", "ip",
@@ -31,11 +32,10 @@ const FANOUT: Record<string, string[]> = {
 
 /**
  * `me` is not a lookup — it is Kryptonite's own /me endpoint, which reports the
- * plan and remaining quota and, per their docs, does not consume a daily
- * request. It answers "is this key valid and how much is left?" without
- * spending anything, which is what you want when diagnosing a failure.
+ * upstream plan and remaining quota. This readiness probe is separate from
+ * the app license session and never returns the upstream key.
  */
-const FREE_PROBE = "me";
+const UPSTREAM_STATUS_PROBE = "me";
 
 const MAX_Q = 254;
 
@@ -196,15 +196,10 @@ export default async function handler(req: any, res: any) {
 
   const module = typeof req.query?.module === "string" ? req.query.module.trim().toLowerCase() : "";
   const q = typeof req.query?.q === "string" ? req.query.q.trim() : "";
-  const guestPreview = req.query?.guest === "1";
 
-  if (module === FREE_PROBE && guestPreview) {
-    res.status(400).json({ error: "anonymous preview is only available for email lookups" });
-    return;
-  }
-  if (module === FREE_PROBE) {
+  if (module === UPSTREAM_STATUS_PROBE) {
     // Deliberately outside the lookup path: no query validation, no records,
-    // no quota. Returns only plan/quota metadata.
+    // no app lookup. Returns only safe upstream readiness metadata.
     try {
       const r = await fetch(`${base}/me`, {
         headers: { "X-API-Key": key.trim(), Accept: "application/json", "user-agent": "SeeingEye-KryptoniteProxy/1.5" },
@@ -237,7 +232,7 @@ export default async function handler(req: any, res: any) {
       }
       if (r.status === 429) {
         res.status(429).json({
-          error: "Kryptonite daily cap reached",
+          error: "Kryptonite upstream limit reached",
           error_description: `The key (${masked}) has used its daily allowance. It resets at 00:00 UTC.`,
           key_prefix: masked,
         });
@@ -261,7 +256,7 @@ export default async function handler(req: any, res: any) {
               (typeof value === "string" || typeof value === "number" || typeof value === "boolean"))
             .map(([name, value]) => [name, typeof value === "string" ? value.slice(0, 100) : value]))
         : null;
-      res.status(200).json({ ok: true, module: FREE_PROBE, key_valid: true, key_prefix: masked, plan: safePlan });
+      res.status(200).json({ ok: true, module: UPSTREAM_STATUS_PROBE, key_valid: true, key_prefix: masked, plan: safePlan });
       return;
     } catch {
       res.status(502).json({ error: "Could not reach Kryptonite /me" });
@@ -281,15 +276,13 @@ export default async function handler(req: any, res: any) {
     res.status(400).json({ error: problem, error_description: problem, field: module });
     return;
   }
-  if (guestPreview && module !== "email") {
-    res.status(400).json({ error: "anonymous email preview supports email lookups only" });
+  if (!hasValidLicense(req)) {
+    res.status(401).json({ error: "A valid license key session is required." });
     return;
   }
-
-  // Daily plan caps are disabled. The shared gate still enforces short-window
-  // burst protection for anonymous preview requests and regular lookups alike.
-  const quota = await allowLookup(req, res);
-  if (!quota.allowed) return;
+  // There are no daily tiers. This shared gate only protects the provider from
+  // short-window bursts; upstream/provider restrictions still apply.
+  if (!await allowLookup(req, res)) return;
 
   // Per the API reference: telegram strips a leading @, ip takes `address`
   // rather than `q`, and everything else takes `q`.
@@ -381,7 +374,7 @@ export default async function handler(req: any, res: any) {
         return;
       }
       if (first.status === 403) { res.status(403).json({ error: "Kryptonite module is blocked for this licence" }); return; }
-      if (first.status === 429) { res.status(429).json({ error: "Kryptonite daily cap reached" }); return; }
+      if (first.status === 429) { res.status(429).json({ error: "Kryptonite upstream limit reached" }); return; }
       if (first.status === 503) {
         const attempts = first.attempts || maxAttempts;
         res.status(504).json({
@@ -404,7 +397,7 @@ export default async function handler(req: any, res: any) {
           : `the ${module} lookup did not answer within ${Math.round(budget / 1000)}s, across up to 3 attempts.`;
         res.status(504).json({
           error: "Kryptonite lookup did not finish in time",
-          error_description: `${cut} The key is valid and the daily quota was likely still charged — retry, or use a narrower selector.`,
+          error_description: `${cut} The key is valid; retry or use a narrower selector.`,
         });
         return;
       }
@@ -428,12 +421,9 @@ export default async function handler(req: any, res: any) {
     }
     const raw: any = module === "social" ? mergeAnswers(answers) : mergeAnswers(good);
 
-    // No authenticated paid entitlement exists in this app yet, so every
-    // request is handled as a free-tier preview. Ignore client-supplied `creds=1`:
-    // secrets must be redacted at the server boundary, not just hidden in React.
-    const FREE_BREACH_PREVIEW = guestPreview || module === "email" || module === "footprint";
-    const SECRET_FIELD = /pass(?:word|wd)?|pwd|hash|cookie|token|session|auth|secret|autofill|credential|authorization|refresh/i;
-    const EMAIL_ID_FIELD = /email|mail|username|user|login|account/i;
+    // Ignore client-supplied `creds=1`: sensitive credential values must be
+    // redacted at the server boundary, not just hidden in React.
+    const SECRET_FIELD = /pass(?:word|wd)?|pwd|hash|cookie|token|session|auth|secret|autofill|credential|authorization|refresh|(?:api|private)[_-]?key/i;
     const halfMask = (raw: unknown, field: string): unknown => {
       if (raw === null || raw === undefined) return raw;
       if (typeof raw === "object") return scrub(raw);
@@ -448,27 +438,27 @@ export default async function handler(req: any, res: any) {
       return `${value.slice(0, visible)}${"*".repeat(Math.max(1, Math.min(32, value.length - visible)))}`;
     };
     /** Keep credential field names as evidence, but mask at least half of each
-     * value. The free email breach lookup also caps sources, rows and fields. */
-    function scrub(v: unknown): unknown {
-      if (Array.isArray(v)) return v.map(scrub);
+     * value. A license session does not disable this safety boundary. */
+    function scrub(v: unknown, depth = 0): unknown {
+      if (depth > 6) return "[truncated]";
+      if (Array.isArray(v)) return v.map((item) => scrub(item, depth + 1));
       if (v && typeof v === "object") {
         const out: Record<string, unknown> = {};
         const credentialFields: string[] = [];
-        const identityFields: string[] = [];
-        for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+        const entries = Object.entries(v as Record<string, unknown>);
+        for (const [k, val] of entries.slice(0, 80)) {
           if (SECRET_FIELD.test(k)) {
             out[k] = halfMask(val, k);
             credentialFields.push(k.toLowerCase());
-          } else if (FREE_BREACH_PREVIEW && EMAIL_ID_FIELD.test(k)) {
-            out[k] = halfMask(val, k);
-            identityFields.push(k.toLowerCase());
-          } else out[k] = scrub(val);
+          } else out[k] = scrub(val, depth + 1);
         }
-        const priorRedacted = Array.isArray((v as Record<string, unknown>).redacted) ? (v as Record<string, unknown>).redacted as string[] : [];
+        if (entries.length > 80) out.fields_truncated = entries.length - 80;
+        const prior = (v as Record<string, unknown>).redacted;
+        const priorRedacted = Array.isArray(prior) ? prior.filter((item): item is string => typeof item === "string").slice(0, 80) : [];
         if (priorRedacted.length || credentialFields.length) out.redacted = [...new Set([...priorRedacted, ...credentialFields])];
-        if (identityFields.length) out.masked_fields = identityFields;
         return out;
       }
+      if (typeof v === "string" && v.length > 2000) return `${v.slice(0, 2000)}…`;
       return v;
     }
 
@@ -504,8 +494,8 @@ export default async function handler(req: any, res: any) {
     // a 1,000-row corpus shipped 339 KB of duplicated rows that the client
     // discards anyway (it prefers `sources`), so the browser paid parse time
     // for rows it never rendered.
-    const ROWS_PER_SOURCE = guestPreview ? 1 : FREE_BREACH_PREVIEW ? 2 : 600;
-    const MAX_TOTAL_ROWS = guestPreview ? 1 : FREE_BREACH_PREVIEW ? 6 : 2000;
+    const ROWS_PER_SOURCE = 600;
+    const MAX_TOTAL_ROWS = 2000;
     const sources = [...bySource.entries()]
       .map(([name, recs]) => ({
         name,
@@ -554,14 +544,14 @@ export default async function handler(req: any, res: any) {
     // Cap the passthrough. A single ip query can nest hundreds of leak rows in
     // `ip.leaks`; forwarding that verbatim produced a multi-megabyte response
     // that the browser then had to parse. Truncate arrays and note the cut.
-    const MAX_ARRAY = guestPreview ? 1 : FREE_BREACH_PREVIEW ? 2 : 600;
+    const MAX_ARRAY = 600;
     const capDeep = (v: unknown, depth = 0): unknown => {
       if (depth > 6) return undefined;
       if (Array.isArray(v)) return v.slice(0, MAX_ARRAY).map((x) => capDeep(x, depth + 1));
       if (v && typeof v === "object") {
         const out: Record<string, unknown> = {};
         const entries = Object.entries(v as Record<string, unknown>);
-        for (const [k, val] of (FREE_BREACH_PREVIEW ? entries.slice(0, 8) : entries)) {
+        for (const [k, val] of entries) {
           const capped = capDeep(val, depth + 1);
           if (capped !== undefined) out[k] = capped;
           // Named properties on arrays are omitted by JSON.stringify, so the
@@ -587,8 +577,8 @@ export default async function handler(req: any, res: any) {
         // size, not whatever survived truncation. Then cap for transport.
         const clean = scrub(v);
         liftRecordArrays(clean, k);
-        if (!FREE_BREACH_PREVIEW) extra[k] = capDeep(clean);
-        if (!FREE_BREACH_PREVIEW && Array.isArray(clean) && clean.length > MAX_ARRAY) {
+        extra[k] = capDeep(clean);
+        if (Array.isArray(clean) && clean.length > MAX_ARRAY) {
           extra[`${k}_truncated`] = clean.length - MAX_ARRAY;
         }
       }
@@ -625,22 +615,13 @@ export default async function handler(req: any, res: any) {
         existing.truncated = existing.count - returned.length;
       }
     }
-    // Anonymous home previews expose at most one source and one row. The
-    // regular free email preview allows three sources and two rows each; both
-    // paths expose only essential fields and redact credentials.
-    // Counts disclose that this is a sample; full credentials are never sent.
-    const minimalRecord = (record: any): any => {
-      if (!FREE_BREACH_PREVIEW || !record || typeof record !== "object" || Array.isArray(record)) return record;
-      const keep = /^(source_name|source|breach|name|title|date|created|created_at|collected|first_seen|last_seen|username|user|email|mail|login|password|passwd|pwd|token|cookie|secret|redacted|masked_fields)$/i;
-      return Object.fromEntries(Object.entries(record).filter(([key]) => keep.test(key)).slice(0, 8));
-    };
-    sources.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
-    const sourceLimit = guestPreview ? 1 : 3;
-    const omittedSources = FREE_BREACH_PREVIEW ? Math.max(0, sources.length - sourceLimit) : 0;
-    const visibleSources = FREE_BREACH_PREVIEW ? sources.slice(0, sourceLimit) : sources;
+    // All authenticated license sessions use the same response budget. Secret
+    // values remain masked; rows from returned sources are otherwise included.
+    const visibleSources = sources;
+    const omittedSources = 0;
     let rowBudget = MAX_TOTAL_ROWS;
     for (const source of visibleSources) {
-      const returned = source.records.slice(0, Math.min(ROWS_PER_SOURCE, rowBudget)).map(minimalRecord);
+      const returned = source.records.slice(0, Math.min(ROWS_PER_SOURCE, rowBudget));
       rowBudget -= returned.length;
       source.records = returned;
       const truncated = Math.max(0, source.count - returned.length);
@@ -660,7 +641,7 @@ export default async function handler(req: any, res: any) {
       module,
       found: !!raw?.found || totalFound > 0,
       count: Number.isFinite(raw?.count) && raw.count > 0 ? raw.count : totalFound,
-      records: (recordsCapped ? records.slice(0, MAX_TOTAL_ROWS) : records).map(minimalRecord),
+      records: recordsCapped ? records.slice(0, MAX_TOTAL_ROWS) : records,
       ...(recordsCapped ? { records_truncated: records.length - MAX_TOTAL_ROWS } : {}),
       sources: visibleSources,
       ...(omittedSources ? { sources_omitted: omittedSources } : {}),

@@ -27,7 +27,10 @@ const PROBES = [
   { name: "bare function health", path: "/api/health", method: "GET", expect: [200] },
   { name: "oauth readiness", path: "/api/oauth", method: "GET", expect: [200] },
   { name: "oauth preflight", path: "/api/oauth", method: "OPTIONS", expect: [200, 204] },
-  // Kryptonite documents /me as a quota-free key/readiness probe.
+  { name: "license preflight", path: "/api/license", method: "OPTIONS", expect: [200, 204] },
+  { name: "license key sign-in gate", path: "/api/license", method: "POST", body: { action: "login", key: "invalid-smoke-key" }, expect: [401] },
+  { name: "license session verification gate", path: "/api/license", method: "POST", body: { action: "verify" }, expect: [401] },
+  // Kryptonite documents /me as a key/readiness probe.
   { name: "kryptonite /me readiness", path: "/api/kryptonite?module=me", method: "GET", expect: [200] },
   // Intentionally malformed targets exercise each supported module's request
   // path and validation without spending an upstream lookup.
@@ -49,7 +52,8 @@ for (const probe of PROBES) {
   try {
     const res = await fetch(url, {
       method: probe.method,
-      headers: { Origin: ORIGIN },
+      headers: { Origin: ORIGIN, ...(probe.body ? { "Content-Type": "application/json" } : {}) },
+      ...(probe.body ? { body: JSON.stringify(probe.body) } : {}),
       signal: AbortSignal.timeout(20000),
     });
     const ctype = res.headers.get("content-type") || "";

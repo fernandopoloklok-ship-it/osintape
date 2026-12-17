@@ -2,9 +2,8 @@
  * Abuse controls for API routes. Configure UPSTASH_REDIS_REST_URL and
  * UPSTASH_REDIS_REST_TOKEN for atomic, cross-instance counters. Without both,
  * local development falls back to per-process memory; Vercel instances do not
- * share it, so that fallback is not a durable production quota.
+ * share it, so this fallback is not a durable production burst limiter.
  */
-import { DAILY_LOOKUP_LIMIT_ENABLED, getDailyLookupLimit } from "../src/lib/lookup-quota.js";
 
 type Bucket = { count: number; resetAt: number };
 type SecurityGlobal = typeof globalThis & { __osintapeBuckets?: Map<string, Bucket> };
@@ -34,24 +33,6 @@ export function checkWindow(key: string, limit: number, windowMs: number, now = 
   if (bucket.count >= limit) return { allowed: false, remaining: 0, retryAfter: Math.max(1, Math.ceil((bucket.resetAt - now) / 1000)) };
   bucket.count++;
   return { allowed: true, remaining: limit - bucket.count, retryAfter: 0 };
-}
-
-export async function verifiedGitHubLogin(req: any): Promise<{ login: string; id: number } | null> {
-  const authorization = req.headers?.authorization;
-  if (typeof authorization !== "string" || authorization.length > 4200) return null;
-  const match = /^Bearer\s+([A-Za-z0-9_\-.]+)$/i.exec(authorization);
-  if (!match) return null;
-  try {
-    const response = await fetch("https://api.github.com/user", {
-      headers: { Authorization: `Bearer ${match[1]}`, Accept: "application/vnd.github+json", "User-Agent": "IntelZ-Lookup-Guard" },
-      signal: AbortSignal.timeout(3000),
-      redirect: "error",
-    });
-    if (!response.ok) return null;
-    const user = await response.json() as { login?: unknown; id?: unknown };
-    if (typeof user.login !== "string" || !Number.isSafeInteger(user.id)) return null;
-    return { login: user.login.toLowerCase(), id: user.id as number };
-  } catch { return null; }
 }
 
 export function rateLimitResponse(res: any, retryAfter: number, message = "Too many requests. Try again shortly."): void {
@@ -106,40 +87,6 @@ export async function allowRequest(req: any, res: any, scope: string, limit: num
   }
 }
 
-export async function allowLookup(req: any, res: any): Promise<{ allowed: boolean; owner: boolean; remaining: number }> {
-  const identity = await verifiedGitHubLogin(req);
-  const ip = clientAddress(req);
-  try {
-    // Burst limits also apply to the allowlisted owner.
-    const burst = await consume(`kryptonite:burst:${ip}`, 20, 60_000);
-    if (!burst.allowed) {
-      rateLimitResponse(res, burst.retryAfter);
-      return { allowed: false, owner: false, remaining: 0 };
-    }
-    const owner = identity?.login === "fernandopoloklok";
-    if (!DAILY_LOOKUP_LIMIT_ENABLED) {
-      res.setHeader("X-RateLimit-Daily-Limit", "unlimited");
-      res.setHeader("X-RateLimit-Daily-Remaining", "unlimited");
-      res.setHeader("X-RateLimit-Storage", "not-applicable");
-      return { allowed: true, owner, remaining: Number.POSITIVE_INFINITY };
-    }
-    if (owner) return { allowed: true, owner: true, remaining: Number.POSITIVE_INFINITY };
-    const dailyLimit = getDailyLookupLimit("github", identity?.login);
-    const now = new Date();
-    const dayKey = now.toISOString().slice(0, 10);
-    const untilUtcReset = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1) - now.getTime();
-    const key = identity ? `kryptonite:day:${dayKey}:github:${identity.id}` : `kryptonite:day:${dayKey}:ip:${ip}`;
-    const daily = await consume(key, dailyLimit, untilUtcReset);
-    res.setHeader("X-RateLimit-Daily-Limit", String(dailyLimit));
-    res.setHeader("X-RateLimit-Daily-Remaining", String(daily.remaining));
-    res.setHeader("X-RateLimit-Storage", process.env.UPSTASH_REDIS_REST_URL ? "shared" : "local-fallback");
-    if (!daily.allowed) {
-      rateLimitResponse(res, daily.retryAfter, `Daily lookup limit reached (${dailyLimit}). Resets at 00:00 UTC.`);
-      return { allowed: false, owner: false, remaining: 0 };
-    }
-    return { allowed: true, owner: false, remaining: daily.remaining };
-  } catch {
-    storageUnavailable(res);
-    return { allowed: false, owner: false, remaining: 0 };
-  }
+export async function allowLookup(req: any, res: any): Promise<boolean> {
+  return allowRequest(req, res, "kryptonite:lookup", 20, 60_000);
 }

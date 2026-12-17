@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { ArrowRight, ArrowUpRight, CircleHelp, Database, Globe2, LockKeyhole, Network, Search, Shield, Sparkles, UserRound, Workflow } from "lucide-react";
+import { ArrowRight, ArrowUpRight, CircleHelp, Database, Globe2, LockKeyhole, Network, Search, Shield, UserRound, Workflow } from "lucide-react";
 import { useStore } from "../lib/store";
-import { loadKryptoniteProxy } from "../lib/kryptonite";
 
 const STARS = [
   [3, 10, 1], [7, 23, 2], [12, 6, 1], [16, 39, 1], [21, 16, 2], [27, 8, 1], [31, 32, 1], [36, 19, 2], [41, 6, 1], [47, 29, 1], [53, 12, 2], [58, 39, 1], [63, 8, 1], [68, 23, 2], [73, 14, 1], [78, 36, 1], [83, 6, 2], [88, 26, 1], [93, 13, 1], [97, 37, 2], [5, 61, 1], [14, 77, 2], [25, 68, 1], [35, 88, 2], [46, 73, 1], [57, 91, 1], [69, 71, 2], [81, 86, 1], [92, 66, 2],
@@ -14,60 +13,12 @@ const QUICK_FACTS = [
 ];
 
 export default function Landing({ onEnter }: { onEnter: () => void }) {
-  const { requestSearch, go, lookupUsage } = useStore();
+  const { requestSearch, go } = useStore();
   const [query, setQuery] = useState("");
-  const [guestPreviewBusy, setGuestPreviewBusy] = useState(false);
-  const [guestPreviewError, setGuestPreviewError] = useState("");
-  const [guestPreview, setGuestPreview] = useState<{ sources?: Array<{ name: string; count: number; records: unknown[] }>; count?: number } | null>(null);
-
-  const runGuestPreview = async () => {
-    if (guestPreviewBusy) return;
-    const target = query.trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(target)) {
-      setGuestPreviewError("Enter a valid email address for the preview.");
-      return;
-    }
-    setGuestPreviewError("");
-    setGuestPreview(null);
-    setGuestPreviewBusy(true);
-    let responseReceived = false;
-    try {
-      const url = new URL(loadKryptoniteProxy());
-      url.searchParams.set("module", "email");
-      url.searchParams.set("q", target);
-      url.searchParams.set("guest", "1");
-      const response = await fetch(url.toString(), {
-        credentials: "omit",
-        redirect: "error",
-        signal: AbortSignal.timeout(290_000),
-      });
-      responseReceived = true;
-      const payload = await response.json().catch(() => null) as any;
-      if (!response.ok) {
-        if (response.status === 429) throw new Error("Too many requests in a short time. Wait a moment and retry.");
-        throw new Error(response.status === 501 || response.status === 503
-          ? "The preview service is temporarily unavailable. Please retry shortly."
-          : "The preview could not be completed.");
-      }
-      setGuestPreview(payload);
-    } catch (error) {
-      if (!responseReceived) {
-        setGuestPreviewError("The preview service could not be reached. Check your connection and retry.");
-      } else {
-        setGuestPreviewError(error instanceof Error ? error.message : "The preview could not be completed.");
-      }
-    } finally {
-      setGuestPreviewBusy(false);
-    }
-  };
 
   const openSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const target = query.trim();
-    if (target && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(target)) {
-      void runGuestPreview();
-      return;
-    }
     if (!target) {
       go("search");
       onEnter();
@@ -140,34 +91,12 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
           <form id="quick-search-form" onSubmit={openSearch} className="oath-search flex min-h-[58px] items-center gap-3 rounded-full border border-white/[.14] bg-[#090909]/90 p-2 pl-4 backdrop-blur-2xl sm:min-h-[64px] sm:pl-5">
             <Search size={19} className="shrink-0 text-zinc-100/75"/>
             <input id="quick-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="e.g. username, email, domain, IP address" aria-label="Enter a username, email, domain, IP address, or identifier" className="min-w-0 flex-1 bg-transparent text-[12px] text-white outline-none placeholder:text-white/35 sm:text-[13px]" />
-            <button type="submit" className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-white px-4 text-[10px] font-semibold text-[#131313] transition-all hover:bg-zinc-100 sm:h-11 sm:px-6 sm:text-[11px]">{/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(query.trim()) ? "Email preview" : "Search"} <ArrowRight size={14}/></button>
+            <button type="submit" className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-white px-4 text-[10px] font-semibold text-[#131313] transition-all hover:bg-zinc-100 sm:h-11 sm:px-6 sm:text-[11px]">Search <ArrowRight size={14}/></button>
           </form>
-          <div className="mt-3 flex flex-col items-center gap-2 text-center">
-            <p className="text-[9px] text-white/50">No login · repeatable email previews · one source and one row max · credentials are partially redacted</p>
-            <button type="button" onClick={runGuestPreview} disabled={guestPreviewBusy} className="rounded-full border border-white/20 bg-white/[.06] px-4 py-2 text-[10px] font-medium text-white/85 transition-colors hover:bg-white/[.12] disabled:cursor-not-allowed disabled:opacity-45">
-              {guestPreviewBusy ? "Checking preview…" : "Try a free redacted email lookup"}
-            </button>
-          </div>
-          {(guestPreviewBusy || guestPreviewError || guestPreview) && <div className="mx-auto mt-3 w-full max-w-[640px] rounded-2xl border border-white/15 bg-[#101010]/90 p-4 text-left" aria-live="polite" aria-busy={guestPreviewBusy}>
-            {guestPreviewBusy && <p className="text-[11px] text-white/75">Requesting a small redacted email result from the source. This can take a little while.</p>}
-            {guestPreviewError && <p className="text-[11px] text-white/80">{guestPreviewError}</p>}
-            {guestPreview && <>
-              <p className="text-[10px] font-semibold text-white">Email preview · no IntelZ history saved</p>
-              {guestPreview.sources?.length ? guestPreview.sources.map((source, index) => {
-                const row = source.records[0] && typeof source.records[0] === "object" ? source.records[0] as Record<string, unknown> : null;
-                return <div key={`${source.name}-${index}`} className="mt-3 border-t border-white/10 pt-3">
-                  <p className="font-mono text-[9px] uppercase tracking-wider text-white/65">{source.name} · {source.count.toLocaleString()} source match{source.count === 1 ? "" : "es"}</p>
-                  {row && <dl className="mt-2 grid gap-1.5 sm:grid-cols-2">{Object.entries(row).filter(([key, value]) => !["source", "source_name"].includes(key) && value !== null && value !== undefined && value !== "").slice(0, 6).map(([key, value]) => <div key={key} className="min-w-0"><dt className="font-mono text-[8px] uppercase text-white/40">{key.replace(/[_-]+/g, " ")}</dt><dd className="break-all text-[10px] text-white/80">{Array.isArray(value) ? value.join(", ") : typeof value === "object" ? "[redacted]" : String(value).slice(0, 120)}</dd></div>)}</dl>}
-                </div>;
-              }) : <p className="mt-2 text-[10px] text-white/60">No matching source records were returned.</p>}
-              <p className="mt-3 text-[8px] text-white/40">This is a small source-provided sample, not identity confirmation. Sensitive values are masked before delivery.</p>
-            </>}
-          </div>}
+          <p className="mt-3 text-center text-[9px] text-white/50">License key access · unlimited lookups · source/provider restrictions may apply</p>
           <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 px-2 text-[9px] text-white/45 sm:gap-x-5">
             {QUICK_FACTS.map(({icon: Icon, label}) => <span key={label} className="inline-flex items-center gap-1.5"><Icon size={11} className="text-zinc-200/75"/>{label}</span>)}
           </div>
-          <div className="mt-2 flex items-center justify-center gap-2 text-[9px] text-white/55"><Sparkles size={11} className="text-zinc-200/75"/> No account required <span className="text-white/20">·</span> Evidence-first results</div>
-          <p className="mt-1 text-center font-mono text-[8px] text-white/40">{lookupUsage.unlimited ? "Unlimited daily lookups" : `${lookupUsage.remaining} of ${lookupUsage.limit} ${lookupUsage.plan} lookups left today · resets at 00:00 UTC`}</p>
         </section>
 
       </main>
