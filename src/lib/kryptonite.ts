@@ -9,8 +9,8 @@
  * name, footprint, telegram, ip and social. The proxy refuses Discord ID,
  * password, phone, domain, Roblox and Minecraft modules because Kryptonite documents
  * those as plaintext password search, "leak rows", "leak-origin search" and
- * "leak enrichment". Email breach previews are limited and credential values
- * are partially redacted server-side; the browser applies a second safe pass.
+ * "leak enrichment". Email breach previews are limited by transport caps;
+ * credential values are returned in full to the licensed operator.
  *
  * Nothing runs automatically: the operator types a target, presses a button,
  * and sees exactly which proxy answered plus remaining daily quota.
@@ -104,46 +104,13 @@ function groupBySource(records: unknown[]): Array<{ name: string; records: unkno
     .sort((a, b) => b.records.length - a.records.length);
 }
 
-/** Credential and account-identifier fields kept only in partially masked form. */
+/** Credential and account-identifier field names, used to count credential rows in stats. */
 const PRIVATE_FIELD = /password|passwd|pwd|hash|cookie|token|session|auth|secret|autofill|credential|authorization|refresh/i;
 function hasCredentialField(row: unknown): boolean {
   if (!row || typeof row !== "object") return false;
   const value = row as Record<string, unknown>;
   return (Array.isArray(value.redacted) && value.redacted.length > 0)
     || Object.keys(value).some((key) => PRIVATE_FIELD.test(key));
-}
-
-// No authenticated paid entitlement is wired up; do not allow the browser to
-// request or locally reveal full credentials. The server applies this too.
-let allowCredentials = false;
-export function setKryptoniteCredentials(_on: boolean): void { allowCredentials = false; }
-export function kryptoniteCredentialsEnabled(): boolean { return false; }
-
-function maskPrivateValue(value: unknown, field: string): unknown {
-  if (value === null || value === undefined) return value;
-  if (typeof value === "object") return safe(value);
-  const text = String(value);
-  if (/\*{2,}/.test(text)) return text;
-  const at = /email|mail/i.test(field) ? text.lastIndexOf("@") : -1;
-  if (at > 0) {
-    const local = text.slice(0, at);
-    const visible = Math.floor(local.length / 2);
-    return `${local.slice(0, visible)}${"*".repeat(Math.max(1, local.length - visible))}@${text.slice(at + 1)}`;
-  }
-  const visible = Math.floor(text.length / 2);
-  return `${text.slice(0, visible)}${"*".repeat(Math.max(1, Math.min(32, text.length - visible)))}`;
-}
-
-function safe(v: unknown): unknown {
-  if (Array.isArray(v)) return v.map(safe);
-  if (v && typeof v === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-      out[k] = PRIVATE_FIELD.test(k) ? maskPrivateValue(val, k) : safe(val);
-    }
-    return out;
-  }
-  return v;
 }
 
 /* ------------------------------ lookup ------------------------------ */
@@ -241,9 +208,6 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
   const url = new URL(base.toString());
   url.searchParams.set("module", module);
   url.searchParams.set("q", q);
-  // Be explicit when concealing, so the proxy can default to returning every
-  // credential field while preserving the optional local hide switch.
-  url.searchParams.set("creds", allowCredentials ? "1" : "0");
 
   // The proxy retries upstream 503s inside a 280s deadline for slow modules.
   // Keep this browser cap below Vercel's 300s function ceiling but above the
@@ -344,7 +308,7 @@ function extrasOf(body: KryptonitePayload): Array<{ name: string; value: unknown
     if (v === null || v === undefined || v === "") continue;
     if (Array.isArray(v) && v.length === 0) continue;
     if (typeof v === "object" && !Array.isArray(v) && Object.keys(v as object).length === 0) continue;
-    out.push({ name: k, value: safe(v) });
+    out.push({ name: k, value: v });
   }
   return out;
 }
@@ -411,7 +375,7 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
       for (const s of b.sources) {
         if (!Array.isArray(s.records)) continue;
         for (const r of s.records) {
-          allRecords.push(safe({ ...(r as object), source_name: (r as any)?.source_name ?? s.name }));
+          allRecords.push({ ...(r as object), source_name: (r as any)?.source_name ?? s.name });
         }
         if (typeof s.count === "number" && s.count > 0) {
           const prev = reportedCounts.get(s.name) ?? 0;
@@ -427,7 +391,7 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
       }
       continue;
     }
-    if (Array.isArray(b.records)) for (const r of b.records) allRecords.push(safe(r));
+    if (Array.isArray(b.records)) for (const r of b.records) allRecords.push(r);
   }
 
   // Dedupe extras: a fan-out returns the same platform object from more than
@@ -463,7 +427,7 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
   const nested: Array<{ name: string; records: unknown[] }> = [];
   if (!allRecords.length) for (const e of extras) hoistRecordArrays(e.value, e.name, nested);
   for (const n of nested) {
-    for (const rec of n.records) allRecords.push(safe({ ...(rec as object), source_name: (rec as any)?.source_name ?? n.name }));
+    for (const rec of n.records) allRecords.push({ ...(rec as object), source_name: (rec as any)?.source_name ?? n.name });
   }
 
   const groups: Array<{ name: string; records: unknown[]; count?: number; truncated?: number }> = groupBySource(allRecords);
@@ -540,7 +504,7 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
     { k: "corpora", v: String(groups.length), mono: true },
   ];
   if (stealer) rows.push({ k: "stealer rows", v: String(stealer), mono: true });
-  if (credentialRows) rows.push({ k: "credential rows", v: `${credentialRows} partially redacted`, mono: true });
+  if (credentialRows) rows.push({ k: "credential rows", v: String(credentialRows), mono: true });
   if (social) rows.push({ k: "social rows", v: String(social), mono: true });
 
   const lead = groups[0];
@@ -559,7 +523,7 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
       status: "warn",
       rows,
       note:
-        "Records returned through public-source searches. Credential values are partially redacted for safety. " +
+        "Records returned through public-source searches. " +
         "Password/phone/domain search modules are not reachable from this app. Each corpus below is shown separately — a record is a " +
         "candidate match, not a confirmed identity." + limitedNote + partialNote,
       tags,

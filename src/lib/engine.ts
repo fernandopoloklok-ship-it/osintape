@@ -819,19 +819,12 @@ function kryptoniteModuleMod(query: string, module: KryptoniteModule): Mod {
     try {
       const data = await kryptoniteLookup(DEFAULT_KRYPTONITE_PROXY, module, query);
       const rows = data.result.rows.map(({ k, v, mono }) => ({ k, v, ...(mono ? { mono } : {}) }));
-      if (module !== "username") {
-        for (const extra of data.extras ?? []) {
-          const value = typeof extra.value === "string" ? extra.value : JSON.stringify(extra.value);
-          rows.push({ k: extra.name, v: String(value) });
-        }
-      }
-      const list = module === "username" ? [] : (data.groups ?? []).flatMap((group) => group.records.map((record) => ({
-        a: `${group.name}: ${typeof record === "string" ? record : JSON.stringify(record)}`,
-      })));
+      // Every Kryptonite module renders through the sectioned evidence card:
+      // profile details plus source-grouped records, never raw JSON in rows/list.
       return {
         id: uid(), title: `Kryptonite · ${module[0].toUpperCase()}${module.slice(1)}`, source: "Kryptonite", status: data.result.status,
-        rows, list, note: data.result.note, tags: data.result.tags,
-        ...(module === "username" ? { kryptoniteEvidence: kryptoniteEvidence(data) } : {}),
+        rows, list: [], note: data.result.note, tags: data.result.tags,
+        kryptoniteEvidence: kryptoniteEvidence(data),
       };
     } catch (error) {
       return { id: uid(), title: `Kryptonite · ${module[0].toUpperCase()}${module.slice(1)}`, source: "Kryptonite", status: "err",
@@ -988,10 +981,10 @@ function rdapMod(domain: string): Mod {
       const registrar = j.entities?.find((x: any) => x.roles?.includes("registrar"));
       const regName = registrar?.vcardArray?.[1]?.find((v: any[]) => v[0] === "fn")?.[3];
       const rows: Row[] = [
-        { k: "registered", v: ev("registration") ?? "redacted", mono: true },
-        { k: "expires", v: ev("expiration") ?? "redacted", mono: true },
+        { k: "registered", v: ev("registration") ?? "not published", mono: true },
+        { k: "expires", v: ev("expiration") ?? "not published", mono: true },
         { k: "changed", v: ev("last changed") ?? "—", mono: true },
-        { k: "registrar", v: regName ?? "redacted" },
+        { k: "registrar", v: regName ?? "not published" },
         { k: "status", v: (j.status ?? []).slice(0, 3).join(", ") || "—", mono: true },
       ];
       const ns = (j.nameservers ?? []).map((n: any) => String(n.ldhName).toLowerCase()).slice(0, 4);

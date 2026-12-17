@@ -32,8 +32,8 @@ function AnimatedCount({ value }: { value: number }) {
   return <span aria-label={value.toLocaleString()}>{Math.round(count).toLocaleString()}</span>;
 }
 
-export default function EmailExposureDashboard({ data, summary, target, showCredentials }: {
-  data: KryptoniteLookupResult | null; summary: BreachResult; target: string; showCredentials: boolean;
+export default function EmailExposureDashboard({ data, summary, target }: {
+  data: KryptoniteLookupResult | null; summary: BreachResult; target: string;
 }) {
   const groups = data?.groups ?? [];
   const extras = data?.extras ?? [];
@@ -69,6 +69,7 @@ export default function EmailExposureDashboard({ data, summary, target, showCred
     return Object.keys(row).some((key) => /password|passwd|pwd|token|cookie|secret|credential/i.test(key))
       || (Array.isArray(row.redacted) && row.redacted.length > 0);
   }).length, 0);
+
   const categoryTotals = ["breach", "stealer", "social", "other"].map((section) => {
     const statValue = section === "breach" ? data?.stats?.breaches : section === "stealer" ? data?.stats?.stealer : section === "social" ? data?.stats?.social : data?.stats?.platforms;
     const fallback = groups.filter((group) => sectionOf(group.name, group.records) === section)
@@ -186,7 +187,7 @@ export default function EmailExposureDashboard({ data, summary, target, showCred
           <label className="relative block w-full sm:w-56"><Search size={12} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-500"/><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter returned fields" className="h-8 w-full rounded-lg border border-ink-700 bg-ink-950 pl-8 pr-3 text-[10px] text-ink-100 placeholder:text-ink-600 focus:border-ink-400 focus:outline-none" /></label>
         </header>
         <div className="max-h-[520px] space-y-1.5 overflow-auto p-3">
-          {rows.length ? rows.map((record, index) => <ExpandableGraphRecord key={`${selected.id}:${index}`} record={record} index={index} source={selected.name} showCredentials={showCredentials} />)
+          {rows.length ? rows.map((record, index) => <ExpandableGraphRecord key={`${selected.id}:${index}`} record={record} index={index} source={selected.name} />)
             : <div className="grid min-h-28 place-items-center rounded-xl border border-dashed border-ink-800 p-5 text-center"><div><Database size={19} className="mx-auto mb-2 text-ink-600"/><p className="text-xs text-ink-400">{selected.records.length ? "No records match that filter." : "This source returned no row details."}</p><p className="mt-1 text-[10px] text-ink-600">Counts and record details are kept separate; a count alone does not reveal rows.</p></div></div>}
         </div>
       </section>

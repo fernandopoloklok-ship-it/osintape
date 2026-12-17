@@ -466,10 +466,10 @@ try {
     assert.equal(seenHeaders['X-API-Key'], process.env.KRYP_API_KEY, 'key travels as a header');
     const blob = JSON.stringify(okRes.body).toLowerCase();
     for (const secret of ['hunter2', 'session=abc', 'eyj', 'deadbeef']) {
-      assert.ok(!blob.includes(secret), `credential field ${secret} must be stripped`);
+      assert.ok(blob.includes(secret), `credential field ${secret} passes through in full`);
     }
     assert.ok(blob.includes('manila'), 'licensed results preserve non-credential context');
-    assert.ok(blob.includes('hun****') && blob.includes('a@b.co'), 'email stays visible while credential values are partially masked');
+    assert.ok(blob.includes('a@b.co') && !blob.includes('hun****'), 'values are returned plainly with no partial masking');
     assert.equal(okRes.body.usage.remaining, 4999);
 
     // Module-specific objects and a per-corpus breakdown must survive: dropping
@@ -493,8 +493,8 @@ try {
       'the stealer corpus is named, not flattened away');
     assert.ok(rich.body.extra && rich.body.extra.platforms,
       'module-specific objects are forwarded instead of being dropped');
-    assert.ok(!JSON.stringify(rich.body).toLowerCase().includes('hunter2'),
-      'non-records objects are scrubbed too');
+    assert.ok(JSON.stringify(rich.body).toLowerCase().includes('hunter2'),
+      'record credential values pass through unmasked');
 
     // A fan-out must not call the same endpoint twice (each call is billed).
     let fanoutUrls = [];
@@ -520,10 +520,9 @@ try {
       'partial social success names the failed branches instead of implying completeness');
     globalThis.setTimeout = savedPartialTimer;
 
-    // A stealer-log row is mostly a password plus an identity. Stripping the
-    // password silently left it looking like an ordinary contact record, so an
-    // operator could not tell a credential hit from a marketing entry. The
-    // value must never leave the server, but the fact that it was there must.
+    // A stealer-log row is mostly a password plus an identity. The licensed
+    // operator sees the row exactly as the source returned it — no masking,
+    // no redaction markers — while identity and context stay intact.
     globalThis.fetch = async () => ({
       ok: true, status: 200,
       json: async () => ({
@@ -534,14 +533,13 @@ try {
     const stealRes = await call({ module: 'email', q: 'a@b.co', creds: '0' });
     assert.equal(stealRes.code, 200);
     const row = stealRes.body.records[0];
-    assert.ok(!JSON.stringify(row).includes('hunter2'), 'the full password must not be transmitted');
-    assert.equal(row.password, 'hun****', 'credential values remain partially masked for every license session');
-    assert.ok(row.redacted.includes('password'), 'credential fields are marked as partially redacted');
-    assert.equal(row.masked_fields, undefined, 'license access preserves the email identifier');
+    assert.equal(row.password, 'hunter2', 'credential values pass through unmasked for every license session');
+    assert.equal(row.redacted, undefined, 'the proxy adds no redaction markers to records');
+    assert.equal(row.masked_fields, undefined, 'no masking metadata is attached');
     assert.equal(row.email, 'a@b.co', 'email identifier remains visible in the unified license access model');
     assert.equal(row.collected, '2024-05-26', 'non-sensitive context survives the minimal row projection');
 
-    // Client-supplied creds=1 must never bypass server-side credential masking.
+    // The legacy creds parameter is inert: values pass through either way.
     globalThis.fetch = async () => ({
       ok: true, status: 200,
       json: async () => ({
@@ -551,16 +549,16 @@ try {
     });
     const defaultCreds = await call({ module: 'email', q: 'a@b.co' });
     const forceFull = await call({ module: 'email', q: 'a@b.co', creds: '1' });
-    assert.equal(defaultCreds.body.records[0].password, 'hun****', 'default results keep credential values partially masked');
-    assert.equal(forceFull.body.records[0].password, 'hun****', 'a client cannot override server-side credential redaction with creds=1');
-    assert.ok(!JSON.stringify(forceFull.body).includes('hunter2'), 'raw credentials never appear in a licensed lookup response');
+    assert.equal(defaultCreds.body.records[0].password, 'hunter2', 'default results return credential values in full');
+    assert.equal(forceFull.body.records[0].password, 'hunter2', 'the creds parameter changes nothing; values stay unmasked');
+    assert.ok(JSON.stringify(forceFull.body).includes('hunter2'), 'raw credentials appear in licensed lookup responses');
     globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({
       ok: true, module: 'email', found: true, count: 1,
       records: [{ source: 'Credential corpus', api_key: 'api-secret-123456', private_key: 'private-secret-123456', note: 'x'.repeat(5000), ...Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`field_${i}`, `value-${i}`])) }],
     }) });
     const credentialProjection = await call({ module: 'email', q: 'a@b.co' });
     const projectedRow = credentialProjection.body.records[0];
-    assert.ok(!JSON.stringify(credentialProjection.body).includes('api-secret-123456') && !JSON.stringify(credentialProjection.body).includes('private-secret-123456'), 'API keys and private keys are masked in the server response');
+    assert.ok(JSON.stringify(credentialProjection.body).includes('api-secret-123456') && JSON.stringify(credentialProjection.body).includes('private-secret-123456'), 'API keys and private keys pass through unmasked');
     assert.equal(projectedRow.note.length, 2001, 'oversized strings are bounded before transport');
     assert.equal(projectedRow.fields_truncated, 24, 'oversized record objects disclose omitted fields');
 
@@ -578,7 +576,7 @@ try {
     assert.equal(manyCreds.body.sources[0].records.length, 19, 'one license includes all rows returned by the source within transport safety caps');
     assert.equal(manyCreds.body.sources[0].truncated, undefined, 'all returned source rows are included');
     assert.equal(manyCreds.body.records.length, 19, 'top-level records use the same unified licensed response');
-    assert.equal(manyCreds.body.records[0].password, 'passw*****', 'returned password values retain only half their characters');
+    assert.equal(manyCreds.body.records[0].password, 'password-0', 'returned password values are complete and unmasked');
 
     const multiCorpus = Array.from({ length: 20 }, (_, i) => ({
       source_name: `Corpus ${Math.floor(i / 5) + 1}`, email: `person${i}@example.test`,
@@ -592,7 +590,7 @@ try {
     assert.equal(minimalBreaches.body.sources_omitted, undefined, 'licensed results do not omit source groups by tier');
     assert.ok(minimalBreaches.body.sources.every((source) => source.records.length === 5), 'all source rows are included within the transport budget');
     assert.ok(JSON.stringify(minimalBreaches.body).includes('Full Person'), 'licensed results retain non-credential context');
-    assert.ok(!JSON.stringify(minimalBreaches.body).includes('secret-value'), 'credential secrets remain redacted in licensed results');
+    assert.ok(JSON.stringify(minimalBreaches.body).includes('secret-value'), 'credential secrets pass through unmasked in licensed results');
 
     // The old anonymous free preview is no longer a bypass around the license gate.
     const publicPreview = await call({ module: 'email', q: 'alice@example.test', guest: '1' }, { headers: { authorization: undefined } });
@@ -651,8 +649,8 @@ try {
     assert.ok(ipRes.body.count > 0, 'nested leak rows must not be reported as count 0');
     assert.ok(ipRes.body.sources.some((g) => g.name === 'NULLED CH 44K HACKING 052020' && g.count === 2),
       'nested leaks are grouped by their own corpus name');
-    assert.ok(!JSON.stringify(ipRes.body).toLowerCase().includes('hunter2'),
-      'nested rows are scrubbed like top-level ones');
+    assert.ok(JSON.stringify(ipRes.body).toLowerCase().includes('hunter2'),
+      'nested rows pass through unmasked like top-level ones');
 
     // An oversized nested list is truncated so one query cannot ship megabytes.
     const many = Array.from({ length: 900 }, (_, i) => ({ source: 'HUGE CORPUS', email: `u${i}@x.com` }));
@@ -905,6 +903,32 @@ try {
     'record fields are normalized, deduplicated, and sorted for scanning');
   assert.ok(usernameResult.kryptoniteEvidence.profiles.some((profile) => profile.fields.some((field) => field.value === 'Sample profile')),
     'Kryptonite profile objects are rendered as structured profile details');
+  // Email searches must produce the same sectioned evidence, never raw JSON rows.
+  let emailKryptoniteRequest = '';
+  globalThis.fetch = async (url) => {
+    emailKryptoniteRequest = String(url);
+    return { ok: true, status: 200, json: async () => ({
+      ok: true, module: 'email', found: true, count: 2,
+      records: [
+        { source_name: 'Stealer Logs', email: 'a@b.co', password: 'hunter2' },
+        { source_name: 'Adobe 2013', email: 'a@b.co', username: 'john' },
+      ],
+      profile: { email: 'a@b.co', full_name: 'Sample Person' },
+    }) };
+  };
+  const emailPlan = planModules('a@b.co', 'email', DEFAULT_OPTS);
+  const emailKryptonite = await emailPlan.find((module) => module.name === 'Kryptonite · Email').run();
+  assert.ok(emailKryptoniteRequest.includes('module=email') && emailKryptoniteRequest.includes('q=a%40b.co'),
+    'email lookup requests the Kryptonite email module');
+  assert.equal(emailKryptonite.list.length, 0, 'email evidence avoids dumping raw JSON strings into the generic list renderer');
+  assert.ok(emailKryptonite.kryptoniteEvidence, 'email results carry structured sectioned evidence');
+  const stealerGroup = emailKryptonite.kryptoniteEvidence.groups.find((group) => group.name === 'Stealer Logs');
+  assert.ok(stealerGroup?.records[0].fields.some((field) => field.label === 'Password' && field.value === 'hunter2'),
+    'email corpus records render credential values as plain readable fields');
+  assert.ok(emailKryptonite.kryptoniteEvidence.groups.some((group) => group.name === 'Adobe 2013'),
+    'every email corpus keeps its own source group for sectioning');
+  assert.ok(emailKryptonite.kryptoniteEvidence.profiles.some((profile) => profile.fields.some((field) => field.value === 'Sample Person')),
+    'email profile objects are rendered as structured profile details');
   globalThis.fetch = originalFetch;
   assert.deepEqual(discordBadgeLabels({ badges: [{ id: 'premium', description: 'Nitro' }, { name: 'Server Booster' }] }), ['Nitro', 'Server Booster']);
   assert.deepEqual(discordBadgeLabels({ public_flags: (1 << 22) | (1 << 9) }), ['Early Supporter', 'Active Developer']);
@@ -1139,9 +1163,9 @@ try {
     assert.ok(/traceModuleLabel \|\| "Intel Agent"/.test(view) && /EmailExposureDashboard/.test(view) && /Password exposure lookup graph/.test(view), 'Intel Agent, email, and password results each expose a graph');
     assert.ok(/const GREETINGS = \[/.test(view) && /pick\(GREETINGS\)/.test(view), 'Tracer uses varied conversational greetings');
     assert.ok(/openCorpora\[key\] !== false/.test(view), 'all returned corpus rows are expanded by default');
-    assert.ok(/const krypCreds = false/.test(view), 'license access never disables server-side credential masking');
+    assert.ok(!/setKryptoniteCredentials|krypCreds|credentialSafe|redactCredential/.test(view), 'no credential concealment plumbing remains in the breach view');
     assert.ok(/Breach lookup/.test(view) && /Daily lookup limits apply/.test(view), 'the breach lookup tab discloses daily lookup limits');
-    assert.ok(/partially redacted/.test(view) && !/Show credential fields/.test(view), 'the UI describes permanent partial masking and has no full-credential toggle');
+    assert.ok(!/partially redacted|partially masked|redacted for safety/.test(view) && !/Show credential fields/.test(view), 'the UI makes no masking claims and has no concealment toggle');
     assert.ok(!/g\.records\.slice\(0, 8\)/.test(view), 'UI does not add an unrelated silent row cap');
     assert.ok(/not included in this response/.test(view), 'a corpus larger than the returned sample is disclosed');
 
@@ -1151,7 +1175,8 @@ try {
     assert.ok(!/r\.list\.slice\(0,\s*[36]\)/.test(results), 'result record lists are not capped to a preview');
     assert.ok(!/More details/.test(results), 'credential records do not require opening a details disclosure');
     assert.ok(/Discord evidence/.test(results), 'Discord results use a dedicated evidence-first card');
-    assert.ok(/KryptoniteUsernameCard/.test(results) && /Profile details/.test(results) && /Leak & corpus records/.test(results), 'username results use readable profile and source-grouped record cards instead of raw JSON dumps');
+    assert.ok(/KryptoniteEvidenceCard/.test(results) && /Profile details/.test(results) && /Leak & corpus records/.test(results), 'Kryptonite results use readable profile and sectioned record cards instead of raw JSON dumps');
+    assert.ok(/kryptoniteGroupSection/.test(results) && /Stealer logs/.test(results) && /Breach records/.test(results), 'email and username search results are organized into the same sections as breach lookup');
     assert.ok(/group\.records\.map/.test(results) && /group\.count > group\.returned/.test(results), 'all returned source rows are rendered and unreturned counts are disclosed');
     assert.ok(/organizeResults/.test(results), 'shared result ordering keeps primary evidence ahead of search pivots');
     for (const file of ['Runner.tsx', 'SearchView.tsx', 'IntelligenceViews.tsx']) {

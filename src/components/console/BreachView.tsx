@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { BarChart3, Bot, ChevronDown, ChevronUp, Database, ExternalLink, KeyRound, Lock, Radar, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, Skull, UserRound } from "lucide-react";
+import { BarChart3, Bot, ChevronDown, ChevronUp, Database, ExternalLink, KeyRound, Radar, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, Skull, UserRound } from "lucide-react";
 import type { BreachResult } from "../../lib/breach";
 import type { KryptoniteLookupResult } from "../../lib/kryptonite";
 import { DEFAULT_OPTS, planModules } from "../../lib/engine";
 import { routeTraceQuery, type TraceMode } from "../../lib/trace-routing";
 import {
-  KRYPTONITE_MODULES, kryptoniteLookup, loadKryptoniteProxy, setKryptoniteCredentials,
+  KRYPTONITE_MODULES, kryptoniteLookup, loadKryptoniteProxy,
 } from "../../lib/kryptonite";
 import { passwordCheck, passwordPrefix } from "../../lib/breach";
 import { useStore } from "../../lib/store";
@@ -14,7 +14,7 @@ import { ViewHead } from "./Shell";
 import { cn } from "../../utils/cn";
 import EmailExposureDashboard from "./EmailExposureDashboard";
 import LiveSignalGlobe from "../LiveSignalGlobe";
-import { fieldHint, isSensitiveField, maskedFieldSummary, readableFieldLabel } from "./ExposureGraphParts";
+import { fieldHint, isSensitiveField, readableFieldLabel } from "./ExposureGraphParts";
 
 /* ------------------------------ result card ------------------------------ */
 
@@ -147,7 +147,7 @@ function PasswordCountGraph({ result }: { result: BreachResult }) {
  */
 const SECTION_ORDER = [
   { id: "stealer", title: "Stealer logs", dot: "bg-danger", bar: "bg-danger",
-    note: "These source records can contain sensitive data. Credential values are partially masked for safety." },
+    note: "These source records can contain stolen credentials exactly as the source returned them." },
   { id: "breach", title: "Breach records", dot: "bg-amberish", bar: "bg-amberish",
     note: "Source labels and counts are reported by the public indexes." },
   { id: "social", title: "Social & platform hits", dot: "bg-signal", bar: "bg-signal",
@@ -220,21 +220,18 @@ function accountRows(value: unknown): Array<{ key: string; value: unknown }> {
   return parsed === undefined || parsed === null ? [] : [{ key: "details", value: parsed }];
 }
 
-function PossibleAccountCard({ record, index, showCredentials }: { record: unknown; index: number; showCredentials: boolean }) {
+function PossibleAccountCard({ record, index }: { record: unknown; index: number }) {
   const item = record && typeof record === "object" ? record as Record<string, unknown> : { value: record };
   const title = String(item.label ?? item.title ?? `Account ${index + 1}`);
   const kind = String(item.title ?? item.label ?? "Possible account");
   const subtitle = typeof item.subtitle === "string" ? item.subtitle : "";
   const profileUrl = safeHttpsUrl(item.profileUrl ?? item.url);
   const avatarUrl = safeHttpsUrl(item.avatarUrl);
-  const rows = accountRows(item.rows).map((row) => ({
-    ...row,
-    value: credentialSafe(row.value, showCredentials, row.key),
-  }));
+  const rows = accountRows(item.rows);
   const known = new Set(["title", "label", "subtitle", "rows", "profileUrl", "url", "avatarUrl"]);
   const otherFields = Object.entries(item)
     .filter(([key]) => !known.has(key))
-    .map(([key, value]) => [key, credentialSafe(value, showCredentials, key)] as [string, unknown]);
+    .map(([key, value]) => [key, value] as [string, unknown]);
   return (
     <article className="min-w-0 rounded-xl border border-ink-700 bg-gradient-to-br from-ink-850 to-ink-950 p-3.5 shadow-[0_8px_24px_rgba(0,0,0,.18)]">
       <div className="flex items-start gap-3">
@@ -267,52 +264,18 @@ function PossibleAccountCard({ record, index, showCredentials }: { record: unkno
   );
 }
 
-/** Which section a corpus belongs to. A withheld credential wins over the name. */
+/** Which section a corpus belongs to. A credential-bearing record wins over the name. */
 function sectionOf(name: string, records?: unknown[]): "stealer" | "breach" | "social" | "other" {
   const hasCred = Array.isArray(records)
-    && records.some((r) => Array.isArray((r as { redacted?: unknown[] })?.redacted) && (r as { redacted?: unknown[] }).redacted!.length);
+    && records.some((r) => r && typeof r === "object"
+      && Object.keys(r as Record<string, unknown>).some((key) => /pass|cookie|token|credential/i.test(key)));
   if (STEALER_NAME.test(name) || hasCred) return "stealer";
   if (SOCIAL_NAME.test(name)) return "social";
   if (/\d{4,}|breach|leak|dump|combo|marketing|hacking|shopping|gaming|tech/i.test(name)) return "breach";
   return "other";
 }
 
-/**
- * Tell the operator that credential rows are partially redacted for safety;
- * the UI never offers a control that reveals the original values.
- */
-function updateCredsHint(rows: unknown[], open: boolean, showCredentials: boolean): string {
-  const redacted = rows.filter(
-    (r) => Array.isArray((r as { redacted?: unknown[] })?.redacted) && (r as { redacted?: unknown[] }).redacted!.length,
-  ).length;
-  if (!redacted) return showCredentials ? (open ? "" : "credential fields are partially redacted") : "";
-  return `${redacted} row${redacted === 1 ? "" : "s"} contain partially redacted credential fields`;
-}
-
 const SENSITIVE_FIELD = /password|passwd|pwd|hash|token|cookie|secret|session|credential|authorization|refresh/i;
-const PRIVATE_DISPLAY_FIELD = /password|passwd|pwd|hash|token|cookie|secret|session|credential|authorization|refresh/i;
-function redactCredential(value: unknown, field: string): unknown {
-  if (value === null || value === undefined) return value;
-  if (typeof value === "object") return credentialSafe(value, false);
-  const text = String(value);
-  if (/\*{2,}/.test(text)) return text;
-  const at = /email|mail/i.test(field) ? text.lastIndexOf("@") : -1;
-  if (at > 0) {
-    const local = text.slice(0, at);
-    const visible = Math.floor(local.length / 2);
-    return `${local.slice(0, visible)}${"*".repeat(Math.max(1, local.length - visible))}@${text.slice(at + 1)}`;
-  }
-  const visible = Math.floor(text.length / 2);
-  return `${text.slice(0, visible)}${"*".repeat(Math.max(1, Math.min(32, text.length - visible)))}`;
-}
-function credentialSafe(value: unknown, show: boolean, field = ""): unknown {
-  if (value === null || value === undefined) return value;
-  if (Array.isArray(value)) return value.map((item) => credentialSafe(item, show, field));
-  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, nested]) => [
-    key, PRIVATE_DISPLAY_FIELD.test(key) ? redactCredential(nested, key) : credentialSafe(nested, show, key),
-  ]));
-  return !show && PRIVATE_DISPLAY_FIELD.test(field) ? redactCredential(value, field) : value;
-}
 function sensitiveFieldCount(value: unknown): number {
   if (Array.isArray(value)) return value.reduce((count, item) => count + sensitiveFieldCount(item), 0);
   if (!value || typeof value !== "object") return 0;
@@ -320,16 +283,14 @@ function sensitiveFieldCount(value: unknown): number {
     count + (SENSITIVE_FIELD.test(key) ? 1 : sensitiveFieldCount(nested)), 0);
 }
 
-function ExpandableGraphRecord({ record, index, source, showCredentials }: { record: unknown; index: number; source: string; showCredentials: boolean }) {
+function ExpandableGraphRecord({ record, index, source }: { record: unknown; index: number; source: string }) {
   const raw = record && typeof record === "object" && !Array.isArray(record)
     ? record as Record<string, unknown>
     : { value: record };
   const primary = ["username", "email", "user", "id", "title", "name", "date"]
     .map((key) => raw[key]).find((value) => value !== undefined && value !== null && value !== "");
-  const safe = credentialSafe(raw, showCredentials) as Record<string, unknown>;
-  const fields = Object.entries(safe).filter(([key, value]) =>
+  const fields = Object.entries(raw).filter(([key, value]) =>
     !["source", "source_name", "redacted", "links"].includes(key) && value !== null && value !== undefined && value !== "");
-  const redacted = Array.isArray(raw.redacted) ? raw.redacted.map(String) : [];
   const links = Array.isArray(raw.links) ? raw.links.flatMap((link) => {
     if (!link || typeof link !== "object") return [];
     const item = link as Record<string, unknown>;
@@ -345,7 +306,6 @@ function ExpandableGraphRecord({ record, index, source, showCredentials }: { rec
         <ChevronDown size={13} className="shrink-0 text-ink-500 transition-transform group-open:rotate-180" />
       </summary>
       <div className="intelz-dropdown-in border-t border-ink-800 px-3 py-3">
-        {redacted.length > 0 && <p className="mb-2 rounded-md border border-amberish/20 bg-amberish/5 px-2 py-1.5 text-[10px] text-amberish">Credential fields partially masked for safety: {maskedFieldSummary(redacted)}</p>}
         {fields.length ? (
           <dl className="grid grid-cols-[minmax(112px,.38fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5">
             {fields.map(([key, value]) => (
@@ -366,8 +326,8 @@ function ExpandableGraphRecord({ record, index, source, showCredentials }: { rec
   );
 }
 
-function CorporaCards({ data, onPivot, showCredentials }: {
-  data: KryptoniteLookupResult; onPivot?: (email: string) => void; showCredentials: boolean;
+function CorporaCards({ data, onPivot }: {
+  data: KryptoniteLookupResult; onPivot?: (email: string) => void;
 }) {
   const groups = data.groups ?? [];
   const extras = data.extras ?? [];
@@ -420,13 +380,10 @@ function CorporaCards({ data, onPivot, showCredentials }: {
         : fallbackSource ?? "";
     // Every field the API returned, not a truncated sample: "not complete" meant
     // the card showed the first few keys and dropped the rest on the floor.
-    const safeRow = credentialSafe(obj, showCredentials) as Record<string, unknown>;
-    const entries = Object.entries(safeRow)
+    const entries = Object.entries(obj)
       .filter(([k]) => k !== "source" && k !== "source_name" && k !== "redacted")
       .filter(([, v]) => v !== null && v !== undefined && v !== "");
-    const redacted = Array.isArray(obj.redacted) ? (obj.redacted as unknown[]).map(String) : [];
-    const hiddenFields = sensitiveFieldCount(obj);
-    const full = JSON.stringify(safeRow);
+    const full = JSON.stringify(obj);
     // A stealer row almost always carries an email. Being able to jump that
     // address straight into the breach checker is the difference between
     // "here is a credential" and "here is what else that account touched".
@@ -453,20 +410,12 @@ function CorporaCards({ data, onPivot, showCredentials }: {
             >copy full row</button>
           </div>
         </div>
-        {(redacted.length > 0 || (!showCredentials && hiddenFields > 0)) && (
-          <div className="mb-1 inline-flex items-center gap-1.5 rounded-lg border border-danger/30 bg-danger/10 px-2 py-1 text-xs text-danger">
-            <Lock size={11} />
-            {redacted.length > 0
-              ? `Credential fields partially masked · ${maskedFieldSummary(redacted)}`
-              : `${hiddenFields} credential field${hiddenFields === 1 ? "" : "s"} hidden`}
-          </div>
-        )}
         <dl className="grid grid-cols-[minmax(112px,.38fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg border border-ink-800 bg-ink-950/70 p-3">
           {entries.map(([k, v]) => (
             <div key={k} className="contents">
               <dt className="break-words text-[10px] font-medium leading-snug text-ink-400">{readableFieldLabel(k)}<span className="mt-0.5 block font-mono text-[8px] font-normal normal-case tracking-wide text-ink-600">{k.replace(/[_-]+/g, " ")}</span></dt>
               <dd className="min-w-0 break-words text-[11px] leading-relaxed text-ink-200">
-                {readableValue(credentialSafe(v, showCredentials, k))}
+                {readableValue(v)}
                 {isSensitiveField(k) && <span className="mt-0.5 block text-[9px] leading-snug text-ink-500">{fieldHint(k)}</span>}
               </dd>
             </div>
@@ -497,7 +446,7 @@ function CorporaCards({ data, onPivot, showCredentials }: {
             <span className="rounded-lg bg-ink-800 px-3 py-2 text-xs text-ink-300">Reported rows <b className="ml-1.5 text-ink-100">{stats.breaches.toLocaleString()}</b></span>
             <span className="rounded-lg bg-ink-800 px-3 py-2 text-xs text-ink-300">Sources <b className="ml-1.5 text-ink-100">{groups.length}</b></span>
             {!!stats.stealer && <span className="rounded-lg bg-danger/10 px-3 py-2 text-xs text-danger">Credential-source rows <b className="ml-1">{stats.stealer.toLocaleString()}</b></span>}
-            {!!stats.credentialRows && <span className="rounded-lg bg-danger/10 px-3 py-2 text-xs text-danger">Rows with credentials <b className="ml-1">{stats.credentialRows.toLocaleString()}</b> · {showCredentials ? "shown" : "hidden"}</span>}
+            {!!stats.credentialRows && <span className="rounded-lg bg-danger/10 px-3 py-2 text-xs text-danger">Rows with credentials <b className="ml-1">{stats.credentialRows.toLocaleString()}</b></span>}
             {!!stats.social && <span className="rounded-lg bg-signal/10 px-3 py-2 text-xs text-signal">Social rows <b className="ml-1">{stats.social.toLocaleString()}</b></span>}
             {!!stats.platforms && <span className="rounded-lg bg-ink-800 px-3 py-2 text-xs text-ink-300">Profile sections <b className="ml-1.5 text-ink-100">{stats.platforms}</b></span>}
           </div>
@@ -555,9 +504,6 @@ function CorporaCards({ data, onPivot, showCredentials }: {
                           : `show all ${g.records.length} rows${hidden > 0 ? ` (+${hidden} more)` : ""}`}
                       </button>
                     ) : null}
-                    <span className="font-mono text-[9.5px] text-ink-600 ml-auto">
-                      {updateCredsHint(shown, open, showCredentials)}
-                    </span>
                     {!!g.truncated && (
                       <span className="font-mono text-[9.5px] text-amberish">
                         {`${g.truncated.toLocaleString()} row${g.truncated === 1 ? "" : "s"} not included in this response (transport limit)`}
@@ -644,7 +590,7 @@ function CorporaCards({ data, onPivot, showCredentials }: {
           </div>
           <SectionCountGraph title="Possible Accounts" items={accountGraph} tone="bg-signal" />
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {possibleAccounts.map((account, index) => <PossibleAccountCard key={index} record={account} index={index} showCredentials={showCredentials} />)}
+            {possibleAccounts.map((account, index) => <PossibleAccountCard key={index} record={account} index={index} />)}
           </div>
         </section>
       )}
@@ -657,9 +603,7 @@ function CorporaCards({ data, onPivot, showCredentials }: {
           ? Object.entries(e.value as Record<string, unknown>)
           : null;
         const shownList = list ? (open ? list : list.slice(0, ROWS_PER_CARD)) : null;
-        const safeEntries = entries?.map(([key, value]) => [
-          key, credentialSafe(value, showCredentials, key),
-        ] as [string, unknown]);
+        const safeEntries = entries;
         const shownEntries = safeEntries ? (open ? safeEntries : safeEntries.slice(0, ROWS_PER_CARD)) : null;
         const total = list ? list.length : entries ? entries.length : 0;
         return card(
@@ -696,7 +640,7 @@ function CorporaCards({ data, onPivot, showCredentials }: {
 
 /* ------------------------------ tracer graph ------------------------------ */
 
-function LiveTraceGraph({ data, target, busy, showCredentials }: { data: KryptoniteLookupResult | null; target: string; busy: boolean; showCredentials: boolean }) {
+function LiveTraceGraph({ data, target, busy }: { data: KryptoniteLookupResult | null; target: string; busy: boolean }) {
   const [selectedSource, setSelectedSource] = useState<string | null>(null);
   const [visibleRows, setVisibleRows] = useState(100);
   useEffect(() => { setSelectedSource(data?.groups?.[0]?.name ?? data?.extras?.[0]?.name ?? null); setVisibleRows(100); }, [data]);
@@ -778,7 +722,7 @@ function LiveTraceGraph({ data, target, busy, showCredentials }: { data: Krypton
               {activeSource.records.length ? (
                 <div className="max-h-[420px] space-y-1.5 overflow-auto pr-1">
                   {activeSource.records.slice(0, visibleRows).map((record, index) => (
-                    <ExpandableGraphRecord key={`${activeSource.name}:${index}`} record={record} index={index} source={activeSource.name} showCredentials={showCredentials} />
+                    <ExpandableGraphRecord key={`${activeSource.name}:${index}`} record={record} index={index} source={activeSource.name} />
                   ))}
                   {visibleRows < activeSource.records.length && (
                     <button type="button" onClick={() => setVisibleRows((count) => Math.min(activeSource.records.length, count + 100))}
@@ -900,7 +844,6 @@ export function BreachView() {
   const [krypBusy, setKrypBusy] = useState(false);
   const [krypResult, setKrypResult] = useState<BreachResult | null>(null);
   const [krypData, setKrypData] = useState<KryptoniteLookupResult | null>(null);
-  const krypCreds = false;
   const [krypElapsed, setKrypElapsed] = useState(0);
   const [traceMessages, setTraceMessages] = useState<TraceMessage[]>(() => [
     { role: "assistant", text: pick(GREETINGS) },
@@ -941,7 +884,6 @@ export function BreachView() {
     setEmailKrypBusy(true);
     setEmailKrypData(null);
     setEmailKrypResult(null);
-    setKryptoniteCredentials(krypCreds);
     bumpSession();
     setResults([]);
     pushEvent("cmd", `email exposure check ${q} · Kryptonite`);
@@ -1011,7 +953,6 @@ export function BreachView() {
     setKrypResult(null);
     bumpSession();
     pushEvent("cmd", `trace ${route.label} → ${route.query}`);
-    setKryptoniteCredentials(krypCreds);
     setTraceMessages((messages) => [...messages, {
       role: "assistant",
       text: pick(ACKNOWLEDGEMENTS)(route.label),
@@ -1066,7 +1007,7 @@ export function BreachView() {
     <div>
       <ViewHead
         title="Breach lookup"
-        sub="Source-attributed exposure records; credential values remain partially redacted for safety"
+        sub="Source-attributed exposure records shown exactly as each source returned them"
         right={
           <label className="flex items-center gap-2 cursor-pointer">
             <Tag tone={enabled ? "green" : "amber"}>{enabled ? "live" : "off"}</Tag>
@@ -1135,20 +1076,20 @@ export function BreachView() {
                     </Btn>
                   </form>
                 </div>
-                <div className="px-4 pb-3 text-[10px] text-ink-500">Credential values stay partially masked for safety.</div>
+                <div className="px-4 pb-3 text-[10px] text-ink-500">Returned values are shown in full for the licensed operator.</div>
               </section>
               {(krypBusy || krypResult) && (
                 <GraphDisclosure defaultOpen
                   title={`${traceModuleLabel || "Intel Agent"} lookup graph`}
                   summary={krypBusy ? `Building the graph for ${traceModuleLabel || "this lookup"}…` : `${traceGroups.length} source groups · ${traceGroups.reduce((n, group) => n + group.records.length, 0).toLocaleString()} returned rows`}
                 >
-                  <LiveTraceGraph data={krypData} target={krypQ} busy={krypBusy} showCredentials={krypCreds} />
+                  <LiveTraceGraph data={krypData} target={krypQ} busy={krypBusy} />
                 </GraphDisclosure>
               )}
               {krypResult && (
                 <div className="space-y-3">
                   {(krypData?.groups?.length ?? 0) > 0 || (krypData?.extras?.length ?? 0) > 0 ? (
-                    <CorporaCards data={krypData!} showCredentials={krypCreds} onPivot={(address) => { setTab("email"); void runEmail(address); }} />
+                    <CorporaCards data={krypData!} onPivot={(address) => { setTab("email"); void runEmail(address); }} />
                   ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3"><BreachCard r={krypResult} /></div>
                   )}
@@ -1183,7 +1124,7 @@ export function BreachView() {
                 ))}
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[10px] text-ink-500">
-                <span>Daily lookup limits apply; credential values stay partially masked</span>
+                <span>Daily lookup limits apply</span>
                 <span>Breach lookups use Kryptonite only</span>
               </div>
             </>
@@ -1223,7 +1164,7 @@ export function BreachView() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {tab === "email" && emailKrypResult && (
                   <div className="md:col-span-2">
-                    <EmailExposureDashboard data={emailKrypData} summary={emailKrypResult} target={email} showCredentials={krypCreds} />
+                    <EmailExposureDashboard data={emailKrypData} summary={emailKrypResult} target={email} />
                   </div>
                 )}
                 {tab === "password" && results.map((r, i) => <BreachCard key={i} r={r} />)}
