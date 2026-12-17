@@ -20,7 +20,7 @@ export function Btn({ children, onClick, kind = "ghost", className, disabled, ti
         "intelz-control focusable inline-flex items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-medium transition-colors duration-150 select-none",
         "disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer",
         kind === "solid" && "bg-ink-100 text-ink-950 hover:bg-blood hover:text-ink-100 px-3.5 h-8",
-        kind === "fed" && "bg-blood text-ink-100 hover:bg-blood-deep px-3.5 h-8 shadow-[0_0_0_1px_rgba(169,85,85,0.34)]",
+        kind === "fed" && "bg-blood text-ink-100 hover:bg-blood-deep px-3.5 h-8 shadow-[0_0_0_1px_rgba(103,103,103,0.34)]",
         kind === "ghost" && "text-ink-300 hover:text-ink-100 hover:bg-ink-750 px-2.5 h-8",
         kind === "line" && "border border-ink-600 text-ink-200 hover:border-ink-500 hover:text-ink-100 bg-ink-850/60 px-3.5 h-8",
         kind === "danger" && "border border-danger/30 text-danger hover:bg-danger/10 px-3.5 h-8",
@@ -262,10 +262,10 @@ export function GithubGlyph({ size = 14, className }: { size?: number; className
 export function GoogleGlyph({ size = 14, className }: { size?: number; className?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" className={className}>
-      <path fill="#4285F4" d="M23.06 12.25c0-.85-.08-1.67-.22-2.45H12v4.64h6.2a5.3 5.3 0 0 1-2.3 3.48v2.9h3.72c2.18-2 3.44-4.96 3.44-8.57z" />
-      <path fill="#34A853" d="M12 24c3.11 0 5.72-1.03 7.62-2.79l-3.72-2.9c-1.03.69-2.35 1.1-3.9 1.1-3 0-5.54-2.03-6.45-4.75H1.7v2.98A11.99 11.99 0 0 0 12 24z" />
-      <path fill="#FBBC05" d="M5.55 14.66a7.2 7.2 0 0 1 0-4.6V7.08H1.7a12 12 0 0 0 0 10.56l3.85-2.98z" />
-      <path fill="#EA4335" d="M12 4.75c1.69 0 3.21.58 4.4 1.72l3.3-3.3C17.72 1.2 15.11 0 12 0 7.36 0 3.36 2.67 1.7 6.58l3.85 2.98C6.46 6.78 9 4.75 12 4.75z" />
+      <path fill="#7f7f7f" d="M23.06 12.25c0-.85-.08-1.67-.22-2.45H12v4.64h6.2a5.3 5.3 0 0 1-2.3 3.48v2.9h3.72c2.18-2 3.44-4.96 3.44-8.57z" />
+      <path fill="#898989" d="M12 24c3.11 0 5.72-1.03 7.62-2.79l-3.72-2.9c-1.03.69-2.35 1.1-3.9 1.1-3 0-5.54-2.03-6.45-4.75H1.7v2.98A11.99 11.99 0 0 0 12 24z" />
+      <path fill="#bcbcbc" d="M5.55 14.66a7.2 7.2 0 0 1 0-4.6V7.08H1.7a12 12 0 0 0 0 10.56l3.85-2.98z" />
+      <path fill="#656565" d="M12 4.75c1.69 0 3.21.58 4.4 1.72l3.3-3.3C17.72 1.2 15.11 0 12 0 7.36 0 3.36 2.67 1.7 6.58l3.85 2.98C6.46 6.78 9 4.75 12 4.75z" />
     </svg>
   );
 }

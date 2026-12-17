@@ -10,18 +10,20 @@
  * Returns (200, JSON):  { url, container, quality, bitrate, title, expiresAt }
  * Returns (200, file):  video/mp4 with Content-Disposition (remux path)
  * Errors (4xx/5xx):    { error: honest human-readable reason }
- * CORS is open on purpose so every deployment of the site can use it.
+ * CORS is restricted to configured site origins; API burst limits and strict
+ * YouTube/Googlevideo hostname checks protect the public converter.
  */
 
 import { Ytdl, chooseFormat, Quality } from "@distube/ytdl-core";
 // @ts-ignore — platform binary path, no bundled types
 import { path as ffmpegPath } from "@ffmpeg-installer/ffmpeg";
 import { spawn } from "node:child_process";
-import { createWriteStream, promises as fsp } from "node:fs";
+import { createReadStream, createWriteStream, promises as fsp } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { allowRequest } from "./_security";
 
 /** remux path can take ~40s on a cold start + large file */
 export const config = { maxDuration: 60 };
@@ -31,7 +33,14 @@ interface MediaBody {
   mode?: string;
 }
 
-const YT_HOSTS = /^(https?:\/\/)?(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//i;
+function isAllowedYouTubeUrl(raw: string): boolean {
+  try {
+    const url = new URL(raw);
+    const host = url.hostname.toLowerCase();
+    return url.protocol === "https:" && !url.username && !url.password &&
+      !url.port && (host === "youtube.com" || host === "www.youtube.com" || host === "m.youtube.com" || host === "music.youtube.com" || host === "youtu.be");
+  } catch { return false; }
+}
 
 /** Honest copy for ytdl error codes — never leak raw library text. */
 const CODE_MESSAGES: Record<string, string> = {
@@ -57,11 +66,20 @@ function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
 }
 
 /** Stream a URL to disk with a byte cap — both legs download in parallel. */
+function isAllowedStreamUrl(raw: string): boolean {
+  try {
+    const u = new URL(raw);
+    return u.protocol === "https:" && !u.username && !u.password &&
+      (u.hostname === "googlevideo.com" || u.hostname.endsWith(".googlevideo.com"));
+  } catch { return false; }
+}
+
 async function downloadToFile(url: string, dest: string, ms = 22000, maxBytes = 350_000_000): Promise<void> {
+  if (!isAllowedStreamUrl(url)) throw new Error("stream host is not allowed");
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms);
   try {
-    const res = await fetch(url, { signal: ctl.signal });
+    const res = await fetch(url, { signal: ctl.signal, redirect: "error" });
     if (!res.ok || !res.body) throw new Error(`source status ${res.status}`);
     const declared = Number(res.headers.get("content-length") || 0);
     if (declared > maxBytes) throw new Error("source too large to remux");
@@ -106,21 +124,39 @@ function videoIdOf(u: string): string {
 }
 
 export default async function handler(req: any, res: any) {
-  res.setHeader("Access-Control-Allow-Origin", "*");
+  res.setHeader("Vary", "Origin");
+  res.setHeader("Cache-Control", "no-store");
+  const allowedOrigins = (process.env.MEDIA_ALLOWED_ORIGINS || process.env.OAUTH_ALLOWED_ORIGINS ||
+    "https://fernandopoloklok-ship-it.github.io,https://authspy.vercel.app,https://osintape-api.vercel.app")
+    .split(",").map((value: string) => value.trim()).filter(Boolean);
+  const origin = req.headers?.origin;
+  if (typeof origin === "string" && origin !== "") {
+    if (!allowedOrigins.includes(origin)) { res.status(403).json({ error: "origin not allowed" }); return; }
+    res.setHeader("Access-Control-Allow-Origin", origin);
+  }
   res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "content-type");
 
   if (req.method === "OPTIONS") { res.status(204).end(); return; }
   if (req.method !== "POST") { res.status(405).json({ error: "method not allowed" }); return; }
+  if (!await allowRequest(req, res, "media", 5, 60_000)) return;
 
   let tmpDir: string | null = null;
   try {
+    if (Number(req.headers?.["content-length"] || 0) > 8192) {
+      res.status(413).json({ error: "request body too large" });
+      return;
+    }
     const body: MediaBody =
       typeof req.body === "object" && req.body ? req.body : JSON.parse(req.body || "{}");
-    const url = String(body.url || "").trim();
+    if (!body || typeof body !== "object" || Array.isArray(body) || typeof body.url !== "string" || body.url.length > 2048) {
+      res.status(400).json({ error: "invalid request" });
+      return;
+    }
+    const url = body.url.trim();
     const mode = body.mode === "mp3" ? "mp3" : "mp4";
 
-    if (!url || !YT_HOSTS.test(url)) {
+    if (!url || !isAllowedYouTubeUrl(url)) {
       res.status(400).json({ error: "that isn't a YouTube video link" });
       return;
     }
@@ -136,8 +172,8 @@ export default async function handler(req: any, res: any) {
           { hasAudio: true, hasVideo: false },
         ],
       });
-      if (!fmt.url) {
-        res.status(502).json({ error: "that audio is only served through YouTube's signed session — no public URL" });
+      if (!fmt.url || !isAllowedStreamUrl(fmt.url)) {
+        res.status(502).json({ error: "that audio is only served through YouTube's signed session — no approved public stream URL" });
         return;
       }
       res.status(200).json({
@@ -160,7 +196,7 @@ export default async function handler(req: any, res: any) {
           { hasVideo: true, hasAudio: true },
         ],
       });
-      if (fmt.url) {
+      if (fmt.url && isAllowedStreamUrl(fmt.url)) {
         res.status(200).json({
           url: fmt.url,
           container: fmt.container,
@@ -206,12 +242,12 @@ export default async function handler(req: any, res: any) {
     await Promise.all([downloadToFile(vUrl, vFile), downloadToFile(aUrl, aFile)]);
     await remux(vFile, aFile, outFile);
 
-    const bytes = await fsp.readFile(outFile);
-    res.status(200);
+    res.statusCode = 200;
     res.setHeader("Content-Type", "video/mp4");
-    res.setHeader("Content-Disposition", `attachment; filename="authspy-${videoIdOf(url)}.mp4"`);
+    res.setHeader("Content-Disposition", `attachment; filename="intelz-${videoIdOf(url)}.mp4"`);
     res.setHeader("X-Authspy-Source", "remux");
-    res.end(bytes);
+    // Stream from disk instead of buffering a potentially 350 MB response.
+    await pipeline(createReadStream(outFile), res);
   } catch (e: any) {
     const code = String(e?.code || "");
     const raw = String(e?.message || e);
@@ -221,11 +257,11 @@ export default async function handler(req: any, res: any) {
         ? "YouTube took too long to answer the converter"
         : /too large/i.test(raw)
           ? "that video is too large for the converter to remux"
-          : /ffmpeg|remux|source status|ENOENT|EACCES|pipeline|aborted/i.test(raw)
-            ? `mp4 remux failed — ${raw.slice(0, 140)}`
+          : /ffmpeg|remux|source status|ENOENT|EACCES|pipeline|aborted|stream host/i.test(raw)
+            ? "mp4 remux failed; retry later or use another format"
             : "the converter could not resolve that video");
     const status = code === "INVALID_URL" || code === "NOT_FOUND" ? 400 : 502;
-    if (!res.headersSent) res.status(status).json({ error: message, code: code || undefined });
+    if (!res.headersSent) res.status(status).json({ error: message, code: Object.prototype.hasOwnProperty.call(CODE_MESSAGES, code) ? code : undefined });
   } finally {
     if (tmpDir) { try { await fsp.rm(tmpDir, { recursive: true, force: true }); } catch { /* tmp cleaner */ } }
   }

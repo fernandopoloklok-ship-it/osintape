@@ -222,7 +222,7 @@ export function ChangelogModal({ open, onClose }: { open: boolean; onClose: () =
 /* ============================= topbar ============================= */
 
 export function Topbar({ onMenu }: { onMenu: () => void }) {
-  const { view, go, notifs, markNotifsRead, cloud } = useStore();
+  const { view, go, notifs, markNotifsRead, cloud, lookupUsage } = useStore();
   const crumb = findNav(view);
   const [pop, setPop] = useState<"bell" | "help" | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -253,6 +253,10 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
 
         <div className="flex-1" />
 
+        <span className="hidden md:inline-flex items-center rounded-lg border border-ink-700 bg-ink-850/50 px-2 py-1 font-mono text-[9px] text-ink-400" title="Daily lookup allowance resets at 00:00 UTC">
+          {lookupUsage.unlimited ? "Unlimited lookups" : `${lookupUsage.remaining}/60 today`}
+        </span>
+
         {/* account / sync chip */}
         <button
           onClick={() => go("history")}
@@ -261,7 +265,6 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
             ? `Signed in as ${cloud.user.login} — history synced to your GitHub database`
             : "History saved on this device — sign in to sync it to GitHub"}
         >
-          <Dot status={cloud.state === "on" ? "ok" : cloud.state === "connecting" ? "run" : "idle"} />
           <span className="truncate">{cloud.state === "on" && cloud.user ? cloud.user.login : cloud.state === "connecting" ? "connecting" : "local only"}</span>
         </button>
 

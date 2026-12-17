@@ -29,7 +29,7 @@ export default function LookupTraceGraph({ target, names, results, running }: {
           {steps.map((step, index) => {
             const y = 35 + index * rowHeight;
             const status = step.result?.status ?? (running && step.index === results.length ? "run" : "idle");
-            const color = status === "ok" ? "#34d399" : status === "warn" ? "#fbbf24" : status === "err" ? "#fb7185" : status === "run" ? "#60a5fa" : "#64748b";
+            const color = status === "ok" ? "#adadad" : status === "warn" ? "#c1c1c1" : status === "err" ? "#909090" : status === "run" ? "#9c9c9c" : "#727272";
             const title = step.name.replace(/[_-]+/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
             const activate = () => step.result && setSelected(selected === step.index ? null : step.index);
             return <g key={`${step.name}:${step.index}`} role={step.result ? "button" : undefined} tabIndex={step.result ? 0 : undefined}
@@ -37,15 +37,15 @@ export default function LookupTraceGraph({ target, names, results, running }: {
               onClick={activate} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); } }}
               className={step.result ? "cursor-pointer outline-none" : undefined}>
               <path d={`M 135 ${rootY} C 210 ${rootY}, 210 ${y}, 276 ${y}`} fill="none" stroke={color} strokeOpacity=".38" strokeWidth="1.5" />
-              <circle cx="282" cy={y} r="6" fill="#0f172a" stroke={selected === step.index ? "#fff" : color} strokeWidth={selected === step.index ? "3" : "2"} />
-              <text x="302" y={y + 4} fill="#e2e8f0" fontSize="12" fontWeight="600">{title.length > 34 ? `${title.slice(0, 32)}…` : title}</text>
+              <circle cx="282" cy={y} r="6" fill="#171717" stroke={selected === step.index ? "#ffffff" : color} strokeWidth={selected === step.index ? "3" : "2"} />
+              <text x="302" y={y + 4} fill="#e7e7e7" fontSize="12" fontWeight="600">{title.length > 34 ? `${title.slice(0, 32)}…` : title}</text>
               <text x="560" y={y + 4} fill={color} fontSize="10">{status === "run" ? "searching" : status}</text>
-              <text x="625" y={y + 4} fill="#94a3b8" fontSize="10">{step.result ? `${step.result.rows.length} fields · ${step.items} items` : "waiting"}</text>
+              <text x="625" y={y + 4} fill="#a1a1a1" fontSize="10">{step.result ? `${step.result.rows.length} fields · ${step.items} items` : "waiting"}</text>
             </g>;
           })}
-          <circle cx="112" cy={rootY} r="18" fill="#0f172a" stroke="#94a3b8" strokeOpacity=".7" />
-          <text x="112" y={rootY + 4} textAnchor="middle" fill="#e2e8f0" fontSize="11" fontWeight="700">Q</text>
-          <text x="10" y={rootY + 38} fill="#94a3b8" fontSize="10">{target.length > 16 ? `${target.slice(0, 14)}…` : target}</text>
+          <circle cx="112" cy={rootY} r="18" fill="#171717" stroke="#a1a1a1" strokeOpacity=".7" />
+          <text x="112" y={rootY + 4} textAnchor="middle" fill="#e7e7e7" fontSize="11" fontWeight="700">Q</text>
+          <text x="10" y={rootY + 38} fill="#a1a1a1" fontSize="10">{target.length > 16 ? `${target.slice(0, 14)}…` : target}</text>
         </svg>
       </div>
       {activeResult && <div className="mx-3 mb-3 rounded-xl border border-ink-750 bg-ink-950/70 p-3" aria-live="polite">

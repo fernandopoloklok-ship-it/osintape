@@ -67,7 +67,7 @@ export function RedditView() {
 /* ---------------- TikTok: index-only surface ---------------- */
 
 export function TikTokView() {
-  const { pushEvent, addHistory, bumpSession } = useStore();
+  const { pushEvent, addHistory, bumpSession, reserveLookup } = useStore();
   const [q, setQ] = useState("");
   const [results, setResults] = useState<ModuleResult[]>([]);
   const [meta, setMeta] = useState<{ q: string; ms: number } | null>(null);
@@ -75,7 +75,7 @@ export function TikTokView() {
 
   const run = async (raw: string) => {
     const handle = raw.trim().replace(/^@/, "");
-    if (!handle || running) return;
+    if (!handle || running || !reserveLookup()) return;
     setRunning(true);
     bumpSession();
     pushEvent("cmd", `tiktok probe → @${handle}`);

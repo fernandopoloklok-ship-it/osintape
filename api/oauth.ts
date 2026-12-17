@@ -11,6 +11,8 @@
  * browser bundle.
  */
 
+import { allowRequest } from "./_security";
+
 interface OAuthBody {
   code?: string;
   redirect_uri?: string;
@@ -21,7 +23,7 @@ interface OAuthBody {
 
 const CLIENT_ID = process.env.GITHUB_CLIENT_ID || "__GITHUB_CLIENT_ID__";
 const CLIENT_SECRET = process.env.GITHUB_CLIENT_SECRET || "__GITHUB_CLIENT_SECRET__";
-const CONFIGURED = CLIENT_ID.startsWith("__") === false || CLIENT_SECRET.startsWith("__") === false;
+const CONFIGURED = !CLIENT_ID.startsWith("__") && !CLIENT_SECRET.startsWith("__");
 
 export default async function handler(req: any, res: any) {
   res.setHeader("Cache-Control", "no-store");
@@ -43,6 +45,7 @@ export default async function handler(req: any, res: any) {
   res.setHeader("Access-Control-Allow-Headers", "content-type");
 
   if (req.method === "OPTIONS") { res.status(204).end(); return; }
+  if (!await allowRequest(req, res, "oauth", 10, 10 * 60_000)) return;
   if (req.method === "GET") {
     // Readiness probe: no secrets, just whether the exchange can work.
     res.status(200).json({
@@ -61,6 +64,10 @@ export default async function handler(req: any, res: any) {
   }
   if (req.method !== "POST") { res.status(405).json({ error: "method not allowed" }); return; }
 
+  if (Number(req.headers?.["content-length"] || 0) > 8192) {
+    res.status(413).json({ error: "request body too large" });
+    return;
+  }
   try {
     const body: OAuthBody = typeof req.body === "object" && req.body ? req.body : JSON.parse(req.body || "{}");
     const { code, redirect_uri } = body;

@@ -40,7 +40,7 @@ function HomeScrollReveal({ children, delay = 0 }: { children: ReactNode; delay?
 
 export default function SearchView() {
   const store = useStore();
-  const { opts, setOpts, pushEvent, addHistory, bumpSession, history, go, replay, setReplay } = store;
+  const { opts, setOpts, pushEvent, addHistory, bumpSession, reserveLookup, history, go, replay, setReplay } = store;
 
   const [q, setQ] = useState("");
   const [forced, setForced] = useState<SelType>("auto");
@@ -72,7 +72,7 @@ export default function SearchView() {
 
   const run = useCallback(async (raw: string, typeOverride?: SelType) => {
     const query = raw.trim();
-    if (!query || running) return;
+    if (!query || running || !reserveLookup()) return;
     setReplay(null);
     cancelRef.current = false;
     const ft = typeOverride ?? forced;
@@ -94,7 +94,7 @@ export default function SearchView() {
     setRunning(false);
     setMeta({ q: rec.q, type: rec.type, ms: rec.ms });
     if (rec.results.length) addHistory(rec);
-  }, [running, forced, opts, pushEvent, bumpSession, addHistory, setReplay]);
+  }, [running, forced, opts, pushEvent, bumpSession, reserveLookup, addHistory, setReplay]);
 
   const runRef = useRef(run);
   runRef.current = run;
@@ -297,37 +297,37 @@ export default function SearchView() {
               {EXAMPLES.map((ex) => (
                 <button
                   key={ex} onClick={() => { setQ(ex); inputRef.current?.focus(); }}
-                  className="focusable font-mono text-[10.5px] px-3 py-1.5 rounded-full border border-white/[.09] bg-ink-850/40 text-ink-400 hover:text-violet-100 hover:border-violet-300/35 hover:shadow-[0_0_20px_#b89bff12] transition-all cursor-pointer"
+                  className="focusable font-mono text-[10.5px] px-3 py-1.5 rounded-full border border-white/[.09] bg-ink-850/40 text-ink-400 hover:text-zinc-100 hover:border-zinc-300/35 hover:shadow-[0_0_20px_#a8a8a812] transition-all cursor-pointer"
                 >{ex}</button>
               ))}
             </div>
             {history.length > 0 && <HomeScrollReveal>
               <section aria-label="Recent lookups" className="mt-10 border-t border-white/[.07] pt-5">
-                <div className="mb-2 flex items-center justify-between"><h2 className="text-xs font-medium text-ink-300">Recent lookups</h2><button type="button" onClick={() => go("history")} className="focusable rounded-full px-2.5 py-1 text-[9px] text-ink-500 transition-colors hover:bg-white/[.04] hover:text-violet-200">View history</button></div>
+                <div className="mb-2 flex items-center justify-between"><h2 className="text-xs font-medium text-ink-300">Recent lookups</h2><button type="button" onClick={() => go("history")} className="focusable rounded-full px-2.5 py-1 text-[9px] text-ink-500 transition-colors hover:bg-white/[.04] hover:text-zinc-200">View history</button></div>
                 <div className="divide-y divide-white/[.05]">{history.slice(0, 3).map((record) => <button key={record.id} type="button" onClick={() => setReplay(record)} className="group flex w-full items-center gap-3 rounded-xl px-2.5 py-3 text-left transition-colors hover:bg-white/[.025]">
-                  <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-300 transition-colors group-hover:text-white">{record.q}</span><span className="rounded-full bg-violet-300/[.06] px-2 py-1 font-mono text-[8px] uppercase tracking-wide text-violet-200/70">{TYPE_LABEL[record.type]}</span><span className="hidden text-[9px] text-ink-600 sm:inline">{new Date(record.ts).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span><ArrowRight size={12} className="text-ink-700 transition-transform group-hover:translate-x-0.5 group-hover:text-violet-200"/>
+                  <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-300 transition-colors group-hover:text-white">{record.q}</span><span className="rounded-full bg-zinc-300/[.06] px-2 py-1 font-mono text-[8px] uppercase tracking-wide text-zinc-200/70">{TYPE_LABEL[record.type]}</span><span className="hidden text-[9px] text-ink-600 sm:inline">{new Date(record.ts).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span><ArrowRight size={12} className="text-ink-700 transition-transform group-hover:translate-x-0.5 group-hover:text-zinc-200"/>
                 </button>)}</div>
               </section>
             </HomeScrollReveal>}
             <section aria-labelledby="home-features-heading" className="mt-14 pb-12">
               <HomeScrollReveal>
                 <div className="mb-5 flex items-end justify-between gap-4">
-                  <div><p className="font-mono text-[9px] uppercase tracking-[.14em] text-violet-200/65">Research tools</p><h2 id="home-features-heading" className="mt-2 text-lg font-medium tracking-tight text-ink-100">Choose a tool</h2></div>
+                  <div><p className="font-mono text-[9px] uppercase tracking-[.14em] text-zinc-200/65">Research tools</p><h2 id="home-features-heading" className="mt-2 text-lg font-medium tracking-tight text-ink-100">Choose a tool</h2></div>
                   <span className="pb-0.5 font-mono text-[8px] text-ink-600">Expand for details</span>
                 </div>
               </HomeScrollReveal>
               <div className="space-y-2.5">
                 {HOME_FEATURES.map(({ icon: Icon, title, subtitle, detail, view }, index) => (
                   <HomeScrollReveal key={title} delay={index * 75}>
-                    <details className="intelz-home-feature group overflow-hidden rounded-xl border border-white/[.08] bg-gradient-to-br from-white/[.035] to-white/[.012] shadow-[inset_0_1px_#ffffff08] backdrop-blur-xl transition-colors open:border-violet-300/30 open:shadow-[0_0_28px_#b89bff12]">
+                    <details className="intelz-home-feature group overflow-hidden rounded-xl border border-white/[.08] bg-gradient-to-br from-white/[.035] to-white/[.012] shadow-[inset_0_1px_#ffffff08] backdrop-blur-xl transition-colors open:border-zinc-300/30 open:shadow-[0_0_28px_#a8a8a812]">
                       <summary className="focusable flex cursor-pointer list-none items-center gap-3 px-4 py-3.5 marker:hidden [&::-webkit-details-marker]:hidden">
-                        <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-violet-300/15 bg-violet-300/[.06] text-violet-200"><Icon size={15}/></span>
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-zinc-300/15 bg-zinc-300/[.06] text-zinc-200"><Icon size={15}/></span>
                         <span className="min-w-0 flex-1"><span className="block text-xs font-medium text-ink-100">{title}</span><span className="mt-1 block text-[10px] text-ink-500">{subtitle}</span></span>
-                        <ChevronDown size={14} className="shrink-0 text-ink-500 transition-transform duration-300 group-open:rotate-180 group-open:text-violet-200"/>
+                        <ChevronDown size={14} className="shrink-0 text-ink-500 transition-transform duration-300 group-open:rotate-180 group-open:text-zinc-200"/>
                       </summary>
                       <div className="intelz-home-feature-content px-4 pb-4 pl-16">
                         <p className="max-w-lg text-[11px] leading-5 text-ink-400">{detail}</p>
-                        <button type="button" onClick={() => go(view)} className="focusable mt-3 inline-flex items-center gap-1.5 text-[10px] font-medium text-violet-200 transition-colors hover:text-white">Open {title}<ArrowRight size={12}/></button>
+                        <button type="button" onClick={() => go(view)} className="focusable mt-3 inline-flex items-center gap-1.5 text-[10px] font-medium text-zinc-200 transition-colors hover:text-white">Open {title}<ArrowRight size={12}/></button>
                       </div>
                     </details>
                   </HomeScrollReveal>
