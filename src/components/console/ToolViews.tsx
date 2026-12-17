@@ -33,7 +33,7 @@ export function GeolocationView() {
 
   const locateIp = async (target?: string) => {
     const q = (target ?? ip).trim();
-    if (busy || !reserveLookup()) return;
+    if (busy || !(await reserveLookup())) return;
     setBusy(true);
     bumpSession();
     pushEvent("cmd", `geolocate ${q || "self"}`);

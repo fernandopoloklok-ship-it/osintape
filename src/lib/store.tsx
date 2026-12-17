@@ -5,7 +5,7 @@ import type { EngineOpts, EvKind, LookupRecord } from "./engine";
 import { cloudLoad, cloudScheduleSync, cloudSyncNow, connectGitHub, connectGoogle, disconnectCloud, getCloudStatus, subscribeCloud } from "./cloud";
 import type { CloudStatus, CloudUser } from "./cloud";
 import { ACCOUNT_SIGN_IN_ENABLED } from "./auth.config";
-import { loadLicenseToken, saveLicenseToken } from "./license";
+import { loadLicenseToken, reserveLicenseLookup, saveLicenseToken } from "./license";
 
 export interface ActivityEvent { id: string; ts: number; kind: EvKind; text: string }
 export interface Toast { id: string; text: string; kind: "ok" | "warn" | "err" | "info"; undo?: () => void }
@@ -110,7 +110,7 @@ interface Store {
   pushNotif: (title: string, body: string) => void;
   sessionLookups: number;
   bumpSession: () => void;
-  reserveLookup: () => boolean;
+  reserveLookup: (kind?: "general" | "agent") => Promise<boolean>;
   licenseToken: string | null;
   setLicenseToken: (token: string | null) => void;
   signOutLicense: () => void;
@@ -129,7 +129,7 @@ interface Store {
 const Ctx = createContext<Store | null>(null);
 
 const SEED_NOTIFS: Notif[] = [
-  { id: "n1", title: "One key. Unlimited lookups.", body: "No app-imposed daily caps. Source and provider restrictions still apply.", ts: Date.now() - 3600e3 * 2, read: false },
+  { id: "n1", title: "Daily lookup allowance", body: "Regular licenses get 60 lookups across modules and 10 Intel Agent lookups per day. Ownership access is unlimited.", ts: Date.now() - 3600e3 * 2, read: false },
   { id: "n2", title: "The Collector is watching", body: "Erasure engine online — the figure renders, seethes, and is unmade.", ts: Date.now() - 3600e3 * 9, read: false },
   { id: "n3", title: "New corpora wired", body: "Breach corpora, comment archives, TikTok relay, geo fallback.", ts: Date.now() - 3600e3 * 30, read: false },
   { id: "n4", title: "Zero-contact guarantee", body: "Every module queries public sources only. Targets are never touched.", ts: Date.now() - 3600e3 * 49, read: true },
@@ -208,7 +208,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     window.setTimeout(() => dismissToast(id), undo ? 6500 : 3800);
   }, [dismissToast]);
 
-  const reserveLookup = useCallback(() => true, []);
+  const reserveLookup = useCallback(async (kind: "general" | "agent" = "general") => {
+    if (!licenseToken) {
+      toast("Sign in with a valid license before running a lookup.", "warn");
+      return false;
+    }
+    try {
+      await reserveLicenseLookup(licenseToken, kind);
+      return true;
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : "Lookup reservation failed.";
+      toast(message, message.toLowerCase().includes("limit reached") ? "warn" : "err");
+      return false;
+    }
+  }, [licenseToken, toast]);
 
 
   const go = useCallback((v: string) => {

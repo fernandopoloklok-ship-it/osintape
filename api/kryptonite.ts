@@ -14,8 +14,8 @@
  *   501 no KRYP_API_KEY, 400 bad module/query, 401/403/429 forwarded, 502 other
  */
 
-import { allowLookup, allowRequest } from "./_security.js";
-import { hasValidLicense } from "./_license.js";
+import { allowLookup, allowRequest, consumeLookupTicket } from "./_security.js";
+import { hasValidLicense, licenseTokenFromRequest, verifyLicenseToken } from "./_license.js";
 
 const ALLOWED = new Set([
   "email", "username", "name", "footprint", "telegram", "social", "ip",
@@ -173,7 +173,7 @@ export default async function handler(req: any, res: any) {
     res.setHeader("Access-Control-Allow-Origin", origin);
   }
   res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "content-type, authorization");
+  res.setHeader("Access-Control-Allow-Headers", "content-type, authorization, x-lookup-reservation");
 
   if (req.method === "OPTIONS") { res.status(204).end(); return; }
   if (req.method !== "GET") { res.status(405).json({ error: "method not allowed" }); return; }
@@ -280,8 +280,18 @@ export default async function handler(req: any, res: any) {
     res.status(401).json({ error: "A valid license key session is required." });
     return;
   }
-  // There are no daily tiers. This shared gate only protects the provider from
-  // short-window bursts; upstream/provider restrictions still apply.
+  const licenseSession = verifyLicenseToken(licenseTokenFromRequest(req));
+  if (!licenseSession) { res.status(401).json({ error: "A valid license session is required." }); return; }
+  if (licenseSession.tier !== "owner") {
+    const ticket = req.headers?.["x-lookup-reservation"];
+    try {
+      const consumed = await consumeLookupTicket(licenseSession.quotaId ?? "", ticket);
+      if (!consumed) { res.status(429).json({ error: "Reserve a daily lookup before querying this source." }); return; }
+    } catch {
+      res.status(503).json({ error: "Shared quota storage is unavailable; this lookup is blocked to prevent bypass." });
+      return;
+    }
+  }
   if (!await allowLookup(req, res)) return;
 
   // Per the API reference: telegram strips a leading @, ip takes `address`

@@ -255,10 +255,6 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
 
         <div className="flex-1" />
 
-        <span className="hidden md:inline-flex items-center rounded-lg border border-ink-700 bg-ink-850/50 px-2 py-1 font-mono text-[9px] text-ink-400" title="No app-imposed daily lookup cap">
-          Unlimited lookups
-        </span>
-
         <button
           onClick={() => { signOutLicense(); window.location.hash = ""; }}
           className="focusable flex items-center gap-1.5 h-7 px-2 rounded-lg border border-ink-700 hover:border-ink-500 text-[9px] sm:text-[10.5px] font-mono text-ink-400 hover:text-ink-200 cursor-pointer"

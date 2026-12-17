@@ -288,7 +288,7 @@ function updateCredsHint(rows: unknown[], open: boolean, showCredentials: boolea
 }
 
 const SENSITIVE_FIELD = /password|passwd|pwd|hash|token|cookie|secret|session|credential|authorization|refresh/i;
-const PRIVATE_DISPLAY_FIELD = /password|passwd|pwd|hash|token|cookie|secret|session|credential|authorization|refresh|email|mail|username|login|account/i;
+const PRIVATE_DISPLAY_FIELD = /password|passwd|pwd|hash|token|cookie|secret|session|credential|authorization|refresh/i;
 function redactCredential(value: unknown, field: string): unknown {
   if (value === null || value === undefined) return value;
   if (typeof value === "object") return credentialSafe(value, false);
@@ -696,6 +696,7 @@ function CorporaCards({ data, onPivot, showCredentials }: {
 function LiveTraceGraph({ data, target, busy, showCredentials }: { data: KryptoniteLookupResult | null; target: string; busy: boolean; showCredentials: boolean }) {
   const [selectedSource, setSelectedSource] = useState<string | null>(null);
   const [visibleRows, setVisibleRows] = useState(100);
+  useEffect(() => { setSelectedSource(data?.groups?.[0]?.name ?? data?.extras?.[0]?.name ?? null); setVisibleRows(100); }, [data]);
   const baseSources = data?.groups ?? [];
   const extraSources = (data?.extras ?? [])
     .filter((extra) => !baseSources.some((group) => group.name === extra.name))
@@ -929,7 +930,7 @@ export function BreachView() {
 
   const runEmail = async (target?: string) => {
     const q = (target ?? email).trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(q) || busy || !reserveLookup()) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(q) || busy || !(await reserveLookup())) return;
     if (target) setEmail(target);
     setBusy(true);
     setEmailKrypBusy(true);
@@ -996,7 +997,7 @@ export function BreachView() {
       setTraceMessages((messages) => [...messages, { role: "assistant", text: route.error }]);
       return;
     }
-    if (!reserveLookup()) return;
+    if (!(await reserveLookup("agent"))) return;
 
     setTraceModuleLabel(route.label);
     setKrypQ(route.query);
@@ -1045,7 +1046,7 @@ export function BreachView() {
   };
 
   const runPassword = async () => {
-    if (password.length < 2 || busy || !reserveLookup()) return;
+    if (password.length < 2 || busy || !(await reserveLookup())) return;
     setBusy(true);
     bumpSession();
     setResults([]);
@@ -1132,7 +1133,7 @@ export function BreachView() {
                 <div className="px-4 pb-3 text-[10px] text-ink-500">Credential values stay partially masked for safety.</div>
               </section>
               {(krypBusy || krypResult) && (
-                <GraphDisclosure
+                <GraphDisclosure defaultOpen
                   title={`${traceModuleLabel || "Intel Agent"} lookup graph`}
                   summary={krypBusy ? `Building the graph for ${traceModuleLabel || "this lookup"}…` : `${traceGroups.length} source groups · ${traceGroups.reduce((n, group) => n + group.records.length, 0).toLocaleString()} returned rows`}
                 >
@@ -1177,7 +1178,7 @@ export function BreachView() {
                 ))}
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[10px] text-ink-500">
-                <span>One license · unlimited lookups; credential values stay partially masked</span>
+                <span>Daily lookup limits apply; credential values stay partially masked</span>
                 <span>Breach lookups use Kryptonite only</span>
               </div>
             </>
@@ -1223,7 +1224,7 @@ export function BreachView() {
                 {tab === "password" && results.map((r, i) => <BreachCard key={i} r={r} />)}
                 {tab === "password" && results[0] && (
                   <div className="md:col-span-2">
-                    <GraphDisclosure title="Password exposure lookup graph" summary="Open to view the corpus frequency returned for the locally hashed password.">
+                    <GraphDisclosure defaultOpen title="Password exposure lookup graph" summary="Open to view the corpus frequency returned for the locally hashed password.">
                       <PasswordCountGraph result={results[0]} />
                     </GraphDisclosure>
                   </div>

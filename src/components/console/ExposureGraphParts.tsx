@@ -9,7 +9,7 @@ export function sectionOf(name: string, records: unknown[] = []): "stealer" | "b
   return "other";
 }
 
-const PRIVATE_FIELD = /password|passwd|pwd|token|cookie|secret|session|credential|authorization|refresh|email|mail|username|login|account/i;
+const PRIVATE_FIELD = /password|passwd|pwd|hash|token|cookie|secret|session|credential|authorization|refresh/i;
 function partialMask(value: unknown, field: string): string {
   const text = String(value ?? "");
   if (/\*{2,}/.test(text)) return text;

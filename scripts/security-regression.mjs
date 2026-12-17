@@ -181,6 +181,7 @@ try {
   for (const bad of ['javascript:alert(1)', 'data:text/html,test', '//evil.example', 'https://user:pass@example.org', null]) assert.equal(safeExternalUrl(bad), undefined);
   assert.equal(safeExternalUrl('https://example.org/profile'), 'https://example.org/profile');
   const apiGuardImport = `from "${apiSecurityFile.href}"`;
+  const guard = await import(apiSecurityFile.href);
   const apiLicenseImport = `from "${apiLicenseCoreFile.href}"`;
   const authConfigImport = `from "${authConfigFile.href}"`;
   const { ACCOUNT_SIGN_IN_ENABLED } = await import(authConfigFile.href);
@@ -197,7 +198,12 @@ try {
     ['from "./_security.js"', apiGuardImport],
     ['from "./_license.js"', apiLicenseImport],
   ]);
+  process.env.NODE_ENV = 'test';
+  delete process.env.VERCEL;
+  delete process.env.UPSTASH_REDIS_REST_URL;
+  delete process.env.UPSTASH_REDIS_REST_TOKEN;
   process.env.LICENSE_KEY = 'security-regression-key';
+  process.env.OWNERSHIP_KEY = 'security-regression-owner-key';
   process.env.LICENSE_SESSION_SECRET = 'security-regression-session-secret-32bytes-minimum';
   const licenseCore = await import(apiLicenseCoreFile.href);
   const initialLicense = licenseCore.issueLicenseSession();
@@ -245,6 +251,24 @@ try {
   assert.ok(licenseLogin.body.token && !licenseLogin.body.token.includes('security-regression-key'), 'API returns a signed session without echoing the key');
   const licenseVerified = await licenseRequest({ action: 'verify' }, `Bearer ${licenseLogin.body.token}`);
   assert.equal(licenseVerified.code, 200, 'issued license session verifies through the API');
+  assert.equal(licenseVerified.body.tier, 'regular', 'regular login receives the quota-limited tier');
+  assert.equal((await licenseRequest({ action: 'login-owner', key: 'wrong-owner' })).code, 401, 'incorrect ownership key is refused');
+  const ownerLogin = await licenseRequest({ action: 'login-owner', key: 'security-regression-owner-key' });
+  assert.equal(ownerLogin.code, 200, 'configured ownership key can sign in');
+  assert.equal(ownerLogin.body.tier, 'owner', 'ownership key receives the unlimited owner tier');
+  const ownerVerified = await licenseRequest({ action: 'verify' }, `Bearer ${ownerLogin.body.token}`);
+  assert.equal(ownerVerified.body.tier, 'owner', 'owner tier survives signed-session verification');
+  const regularReserve = await licenseRequest({ action: 'reserve', kind: 'general' }, `Bearer ${licenseLogin.body.token}`);
+  assert.equal(regularReserve.code, 200, 'valid regular sessions reserve against the server-side daily quota');
+  const ownerReserve = await licenseRequest({ action: 'reserve', kind: 'agent' }, `Bearer ${ownerLogin.body.token}`);
+  assert.equal(ownerReserve.code, 200, 'signed owner tier is trusted for unlimited reservations');
+  const previousVercel = process.env.VERCEL;
+  process.env.VERCEL = '1';
+  const missingSharedQuotaStore = await licenseRequest({ action: 'reserve', kind: 'general' }, `Bearer ${licenseLogin.body.token}`);
+  assert.equal(missingSharedQuotaStore.code, 503, 'production refuses regular lookups rather than fail open without shared quota storage');
+  const ownerLoginWithoutSharedLimit = await licenseRequest({ action: 'login-owner', key: 'security-regression-owner-key' });
+  assert.equal(ownerLoginWithoutSharedLimit.code, 503, 'production refuses owner-key login rather than expose weak-key brute force without shared throttling');
+  if (previousVercel === undefined) delete process.env.VERCEL; else process.env.VERCEL = previousVercel;
   assert.equal((await licenseRequest({ action: 'verify' }, 'Bearer invalid-session')).code, 401, 'invalid session token is refused');
   assert.equal((await licenseRequest({ action: 'login', key: 'security-regression-key' }, undefined, 'https://evil.example')).code, 403, 'license endpoint enforces allowed browser origins');
 
@@ -264,6 +288,11 @@ try {
         authorization: `Bearer ${licenseToken}`,
         ...(opts.headers || {}),
       };
+      if (headers.authorization === `Bearer ${licenseToken}`) {
+        const claims = licenseCore.verifyLicenseToken(licenseToken);
+        const ticket = await guard.reserveDailyLookup(claims.quotaId, false);
+        headers['x-lookup-reservation'] = ticket.ticket;
+      }
       await kryptoniteProxy({ ...opts, method: opts.method || 'GET', headers, query }, r);
       return r;
     };
@@ -302,11 +331,18 @@ try {
     assert.equal(badOrigin.code, 403);
     assert.equal(upstreamCalls, 0);
 
+    // Valid sessions without a consumed quota reservation cannot call the proxy directly.
+    const bypass = mkRes();
+    await kryptoniteProxy({ method: 'GET', headers: { authorization: `Bearer ${licenseToken}`, 'x-real-ip': `proxy-test-${++proxyRequestNumber}` }, query: { module: 'email', q: 'a@b.co' } }, bypass);
+    assert.equal(bypass.code, 429, 'direct API access cannot bypass the server-side daily reservation');
+
     // Header-less callers are not a CORS surface but still need a license.
     let headerlessUpstream = 0;
     globalThis.fetch = async () => { headerlessUpstream++; throw new Error('stop'); };
     const headerless = mkRes();
-    await kryptoniteProxy({ method: 'GET', headers: { authorization: `Bearer ${licenseToken}` }, query: { module: 'email', q: 'a@b.co' } }, headerless);
+    const headerlessClaims = licenseCore.verifyLicenseToken(licenseToken);
+    const headerlessTicket = await guard.reserveDailyLookup(headerlessClaims.quotaId, false);
+    await kryptoniteProxy({ method: 'GET', headers: { authorization: `Bearer ${licenseToken}`, 'x-lookup-reservation': headerlessTicket.ticket }, query: { module: 'email', q: 'a@b.co' } }, headerless);
     assert.equal(headerless.code, 502, 'licensed header-less call reaches upstream, not 403');
     assert.equal(headerless.headers['Access-Control-Allow-Origin'], undefined,
       'no CORS grant is emitted for a header-less call');
@@ -691,7 +727,6 @@ try {
   const { agentConversationReply, extractAgentTarget, isAgentConfirmation, isAmbiguousBareUsername, detectAgentLanguage, agentThinkingText, agentLookupThinking } = await load('src/lib/agent-language.ts', [
     ['from "./engine"', `from "${engineFile.href}"`],
   ]);
-  const guard = await load('api/_security.ts');
   const guardNow = 1_800_000_000_000;
   assert.equal(guard.checkWindow('regression:burst', 2, 60_000, guardNow).allowed, true);
   assert.equal(guard.checkWindow('regression:burst', 2, 60_000, guardNow + 1).allowed, true);
@@ -701,6 +736,22 @@ try {
   for (let i = 0; i < 20; i++) assert.equal(await guard.allowLookup({ headers: { 'x-real-ip': 'licensed-burst-test' } }, burstResponse), true);
   assert.equal(await guard.allowLookup({ headers: { 'x-real-ip': 'licensed-burst-test' } }, burstResponse), false, 'the licensed API retains short-window burst protection');
   assert.equal(burstResponse.statusCode, 429);
+  const globalLoginResponse = { setHeader() {}, status(n) { this.statusCode = n; return this; }, json(body) { this.body = body; } };
+  assert.equal(await guard.allowRequest({ headers: { 'x-real-ip': '198.51.100.41' } }, globalLoginResponse, 'regression-owner-login', 2, 60_000, false, true), true);
+  assert.equal(await guard.allowRequest({ headers: { 'x-real-ip': '198.51.100.42' } }, globalLoginResponse, 'regression-owner-login', 2, 60_000, false, true), true);
+  assert.equal(await guard.allowRequest({ headers: { 'x-real-ip': '198.51.100.43' } }, globalLoginResponse, 'regression-owner-login', 2, 60_000, false, true), false, 'global owner-key throttling is shared across source IPs');
+  const quotaNow = Date.UTC(2026, 11, 11, 12);
+  const totalIdentity = 'test-daily-regular-identity-0123456789';
+  for (let i = 0; i < 60; i++) assert.equal((await guard.reserveDailyLookup(totalIdentity, false, quotaNow)).allowed, true);
+  assert.equal((await guard.reserveDailyLookup(totalIdentity, false, quotaNow)).reason, 'total', 'server quota refuses the 61st regular lookup');
+  const agentIdentity = 'test-daily-agent-identity-0123456789';
+  for (let i = 0; i < 10; i++) assert.equal((await guard.reserveDailyLookup(agentIdentity, true, quotaNow)).allowed, true);
+  assert.equal((await guard.reserveDailyLookup(agentIdentity, true, quotaNow)).reason, 'agent', 'server quota refuses the 11th Intel Agent lookup');
+  assert.equal((await guard.reserveDailyLookup(agentIdentity, false, quotaNow)).allowed, true, 'Intel Agent sub-limit does not consume the remaining general allowance');
+  assert.equal((await guard.reserveDailyLookup(totalIdentity, false, Date.UTC(2026, 11, 12, 0, 1))).allowed, true, 'UTC midnight starts a new daily quota window');
+  const oneUseTicket = await guard.reserveDailyLookup('test-ticket-identity-0123456789', false, Date.now());
+  assert.equal(await guard.consumeLookupTicket('test-ticket-identity-0123456789', oneUseTicket.ticket), true, 'a valid reservation ticket authorizes its one proxy request');
+  assert.equal(await guard.consumeLookupTicket('test-ticket-identity-0123456789', oneUseTicket.ticket), false, 'a consumed reservation ticket cannot be replayed');
   const redisUrlBefore = process.env.UPSTASH_REDIS_REST_URL;
   const redisTokenBefore = process.env.UPSTASH_REDIS_REST_TOKEN;
   const fetchBeforeRedis = globalThis.fetch;
@@ -710,12 +761,16 @@ try {
     globalThis.fetch = async (url, options) => {
       assert.equal(String(url), 'https://regression.upstash.io');
       assert.equal(options.method, 'POST');
-      assert.ok(String(options.body).includes('EVAL'), 'shared counters use one atomic Redis operation');
-      return { ok: true, json: async () => ({ result: [1, 59, 60] }) };
+      const command = JSON.parse(options.body);
+      assert.equal(command[0], 'EVAL', 'shared counters use one atomic Redis operation');
+      return { ok: true, json: async () => ({ result: command[2] === '3' ? [1, 0, 59, 10] : [1, 59, 60] }) };
     };
     const sharedResponse = { setHeader(k, v) { this[k] = v; }, status(n) { this.statusCode = n; return this; }, json(v) { this.body = v; } };
     assert.equal(await guard.allowRequest({ headers: { 'x-real-ip': '198.51.100.24' } }, sharedResponse, 'regression', 60, 60_000), true);
     assert.equal(sharedResponse['X-RateLimit-Storage'], 'shared');
+    const sharedQuota = await guard.reserveDailyLookup('test-shared-quota-identity-123456789', false, Date.now());
+    assert.equal(sharedQuota.allowed, true);
+    assert.ok(sharedQuota.ticket, 'atomic shared quota reservation returns a short-lived proxy ticket');
     globalThis.fetch = async () => ({ ok: false, json: async () => ({}) });
     const failedStore = { setHeader() {}, status(n) { this.statusCode = n; return this; }, json(v) { this.body = v; } };
     assert.equal(await guard.allowRequest({ headers: { 'x-real-ip': '198.51.100.25' } }, failedStore, 'regression', 60, 60_000), false);
@@ -992,8 +1047,8 @@ try {
     const landing = await readFile('src/components/Landing.tsx', 'utf8');
     assert.ok(/oath-inspired-home/.test(landing) && /oath-orbit/.test(landing) && /oath-search/.test(landing) && /requestSearch\(target\)/.test(landing), 'the landing page uses the compact starfield hero and functional quick-search layout');
     assert.ok(/Breach lookup/.test(landing) && /go\("breach"\)/.test(landing) && !/bg-emerald-300|animate-ping|shadow-\[0_0_12px/.test(landing), 'home links directly to breach lookup and has no glowing status indicators');
-    assert.ok(/unlimited lookups/i.test(landing) && /const reserveLookup = useCallback\(\(\) => true/.test(await readFile('src/lib/store.tsx', 'utf8')), 'home advertises unlimited lookups and app-level daily reservation is a no-op');
-    assert.ok(/License key access/.test(landing) && !/guestPreview|free redacted email lookup|No account required/.test(landing), 'landing page no longer advertises anonymous free previews');
+    assert.ok(/60 lookups\/day/.test(landing) && /10\/day/.test(landing), 'home presents the regular daily lookup limits');
+    assert.ok(/ownership access is unlimited/.test(landing) && !/guestPreview|free redacted email lookup|No account required/.test(landing), 'landing page describes licensed access without anonymous previews');
     assert.ok(/onSubmit=\{openSearch\}/.test(landing) && /requestSearch\(target\)/.test(landing) && !/Email preview/.test(landing), 'landing search routes into the license-protected workspace');
     assert.ok(/<form className="flex flex-col gap-2 sm:flex-row" onSubmit=/.test(view) && /<Btn type="submit" kind="solid"/.test(view) && !/onClick=\{runEmail\}/.test(view), 'email exposure check is a real submit button and works on click or Enter');
     const dropdownStyles = await readFile('src/index.css', 'utf8');
@@ -1017,23 +1072,28 @@ try {
       assert.ok(/from "\.\/_security\.js"/.test(source), `${file} uses Node-ESM-resolvable shared API imports`);
     }
     assert.ok(/hasValidLicense\(req\)/.test(licensedProxy) && /A valid license key session is required/.test(licensedProxy) && !/guestPreview/.test(licensedProxy), 'Kryptonite requests require a signed license session with no guest bypass');
-    assert.ok(/reserveLookup\(\)/.test(await readFile('src/components/console/Runner.tsx', 'utf8')) && /reserveLookup\(\)/.test(view), 'main search and breach requests pass through the unlimited reservation hook');
+    assert.ok(/reserveLookup\(\)/.test(await readFile('src/components/console/Runner.tsx', 'utf8')) && /reserveLookup\(\)/.test(view), 'main search and breach requests pass through lookup reservation');
     assert.ok(!/Research modes|A grounded workflow|Find a research mode|intelz-capability-extra/.test(landing), 'removed home-page feature cards and module directory do not return');
     const searchHome = await readFile('src/components/console/SearchView.tsx', 'utf8');
     assert.ok(/function HomeScrollReveal/.test(searchHome) && /HOME_FEATURES\.map/.test(searchHome) && /intelz-home-feature/.test(searchHome) && /go\(view\)/.test(searchHome), 'signed-in Search home includes scroll-revealed, expandable feature links');
     const agentView = await readFile('src/components/console/IntelligenceViews.tsx', 'utf8');
     const agentOnly = agentView.slice(agentView.indexOf('export function AgentView()'), agentView.indexOf('export function MachineView()'));
     const agentLanguage = await readFile('src/lib/agent-language.ts', 'utf8');
-    assert.ok(/reserveLookup\(\)/.test(agentOnly) && !/reserveAgentLookup\(\)/.test(agentOnly), 'Intel Agent uses the same unlimited lookup path as other surfaces');
-    assert.ok(/Unlimited/.test(agentOnly), 'Intel Agent displays unlimited usage');
+    assert.ok(/reserveLookup\(\"agent\"\)/.test(agentOnly), 'Intel Agent consumes its dedicated daily quota');
+    assert.ok(/10 \/ day/.test(agentOnly), 'Intel Agent displays its daily quota');
+    const authScreen = await readFile('src/components/LicenseGate.tsx', 'utf8');
+    assert.ok(/ownership-key/.test(authScreen) && /required=\{!ownershipKey.trim\(\)\}/.test(authScreen) && /animate-\[intelz-enter_/.test(authScreen) && /radial-gradient/.test(authScreen), 'authorization supports an optional owner key with matching glow and entrance motion');
+    assert.ok(/Ownership key<\/label>/.test(authScreen) && !/unlimited access/i.test(authScreen), 'ownership label does not include the removed unlimited-access text');
+    assert.ok(!/Damin900!/.test(authScreen), 'ownership key stays out of the client bundle');
     const licenseSource = await readFile('api/_license.ts', 'utf8');
     const licenseApiSource = await readFile('api/license.ts', 'utf8');
     assert.ok(/LICENSE_KEY/.test(licenseSource) && /LICENSE_SESSION_SECRET/.test(licenseSource) && /timingSafeEqual/.test(licenseSource), 'license key verification and signed sessions stay server-side');
-    assert.ok(/authenticateLicenseKey/.test(licenseApiSource) && /action === \"verify\"/.test(licenseApiSource), 'license endpoint supports key sign-in and session verification');
+    assert.ok(/authenticateLicenseKey/.test(licenseApiSource) && /authenticateOwnershipKey/.test(licenseApiSource) && /action === \"verify\"/.test(licenseApiSource), 'license endpoint supports regular and ownership-key sign-in plus session verification');
     const appStore = await readFile('src/lib/store.tsx', 'utf8');
-    assert.ok(!/lookupUsage|FREE_DAILY_LOOKUP_LIMIT|PRO_DAILY_LOOKUP_LIMIT|PRO_GITHUB_LOGINS/.test(appStore) && /const reserveLookup = useCallback\(\(\) => true/.test(appStore), 'the store has no plan/quota mapping and permits unlimited lookup use after sign-in');
+    assert.ok(/reserveLicenseLookup\(licenseToken, kind\)/.test(appStore) && !/osintape_lookup_quota_v1/.test(appStore), 'client storage is not the source of truth for lookup quotas');
+    assert.ok(/reserveDailyLookup/.test(await readFile('api/license.ts', 'utf8')) && /DAILY_QUOTA_LUA/.test(await readFile('api/_security.ts', 'utf8')) && /consumeLookupTicket/.test(licensedProxy), 'server applies daily quota and one-use proxy tickets when shared storage is configured');
     const securitySource = await readFile('api/_security.ts', 'utf8');
-    assert.ok(!/DAILY_LOOKUP_LIMIT|kryptonite:day/.test(securitySource) && /allowLookup/.test(securitySource), 'server lookup protection has no daily counters and retains only the burst guard');
+    assert.ok(/reserveDailyLookup/.test(securitySource) && /allowLookup/.test(securitySource), 'server combines durable daily quotas with a short-window burst guard');
     assert.ok(/extractAgentTarget\(lookupText\)/.test(agentView) && /runLookup\(targetQuery/.test(agentView) && /intelz-typing-dots/.test(agentView) && /aria-busy=\{running \|\| responding\}/.test(agentView), 'Intel Agent accepts natural lookup phrasing and exposes accessible progress grounded in actual source checks');
     assert.ok(/export function extractAgentTarget/.test(agentLanguage) && /export function agentConversationReply/.test(agentLanguage) && /Thinking…/.test(agentView) && /agentThinkingText\(/.test(agentView) && /agentLookupThinking\(/.test(agentView), 'conversational and lookup turns expose a longer, localized composing state');
     assert.ok(/isAmbiguousBareUsername\(query\)/.test(agentView) && /Search username/.test(agentView) && /No, just chatting/.test(agentView) && /nothing\|nothing else/.test(agentLanguage), 'a bare word is confirmed before lookup and “Nothing” is treated conversationally');
@@ -1046,7 +1106,7 @@ try {
     assert.ok(/const GREETINGS = \[/.test(view) && /pick\(GREETINGS\)/.test(view), 'Tracer uses varied conversational greetings');
     assert.ok(/openCorpora\[key\] !== false/.test(view), 'all returned corpus rows are expanded by default');
     assert.ok(/const krypCreds = false/.test(view), 'license access never disables server-side credential masking');
-    assert.ok(/Breach lookup/.test(view) && /One license · unlimited lookups/.test(view), 'the breach lookup tab presents the single unlimited license model');
+    assert.ok(/Breach lookup/.test(view) && /Daily lookup limits apply/.test(view), 'the breach lookup tab discloses daily lookup limits');
     assert.ok(/partially redacted/.test(view) && !/Show credential fields/.test(view), 'the UI describes permanent partial masking and has no full-credential toggle');
     assert.ok(!/g\.records\.slice\(0, 8\)/.test(view), 'UI does not add an unrelated silent row cap');
     assert.ok(/not included in this response/.test(view), 'a corpus larger than the returned sample is disclosed');

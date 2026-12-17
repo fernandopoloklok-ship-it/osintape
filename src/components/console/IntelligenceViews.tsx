@@ -69,7 +69,7 @@ export function AgentView() {
       setQ("");
       return;
     }
-    if (targetQuery && !reserveLookup()) return;
+    if (targetQuery && !(await reserveLookup("agent"))) return;
     setPendingUsername(null);
     if (!targetQuery) {
       setChat((messages) => [...messages, { role: "user", text: displayedMessage }]);
@@ -151,8 +151,8 @@ export function AgentView() {
             <h2 className="text-sm font-semibold text-ink-100">Intel Agent</h2>
             <p className="mt-0.5 text-[11px] text-ink-500">Conversational lookup · source-backed results</p>
           </div>
-          <span className="hidden rounded-full border border-white/[.08] bg-white/[.025] px-2.5 py-1 font-mono text-[9px] text-ink-500 sm:inline" aria-label="Unlimited lookups">
-            Unlimited
+          <span className="hidden rounded-full border border-white/[.08] bg-white/[.025] px-2.5 py-1 font-mono text-[9px] text-ink-500 sm:inline" aria-label="Daily Intel Agent quota: 10 lookups">
+            10 / day
           </span>
           <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider", (running || responding) ? "border-zinc-200/25 bg-zinc-300/[.08] text-zinc-100" : "border-white/[.08] bg-white/[.025] text-ink-500")}>
             <Activity size={11} className={(running || responding) ? "animate-pulse" : ""}/>{responding ? "Thinking…" : running ? `${results.length}/${names.length} live` : "Ready"}
@@ -387,7 +387,7 @@ export function MonitorView() {
   const t = target.trim() ? detectType(target) : null;
 
   const check = useCallback(async (item: WatchItem) => {
-    if (!reserveLookup()) return;
+    if (!(await reserveLookup())) return;
     setChecking((c) => ({ ...c, [item.id]: true }));
     pushEvent("info", `monitor probe → ${item.target}`);
     const prev = item.status;

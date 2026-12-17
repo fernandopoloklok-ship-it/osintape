@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Radar } from "lucide-react";
 import type { ModuleResult } from "../../lib/engine";
 import { cn } from "../../utils/cn";
@@ -7,12 +7,16 @@ export default function LookupTraceGraph({ target, names, results, running }: {
   target: string; names: string[]; results: ModuleResult[]; running: boolean;
 }) {
   const [selected, setSelected] = useState<number | null>(null);
+  useEffect(() => { if (selected === null && results.length) setSelected(0); }, [results.length, selected]);
   const steps = names.map((name, index) => ({ name, result: results[index], index, items: results[index]?.list?.length ?? 0 }))
     .sort((a, b) => b.items - a.items || a.name.localeCompare(b.name) || a.index - b.index);
   const rowHeight = 44;
   const height = Math.max(150, 70 + steps.length * rowHeight);
   const rootY = steps.length ? 35 + (steps.length - 1) * rowHeight / 2 : height / 2;
   const activeResult = selected === null ? null : results[selected];
+  const safeValue = (field: string, value: unknown) => /password|passwd|pwd|hash|token|cookie|secret|session|credential|authorization|refresh/i.test(field)
+    ? "•••••••• (redacted for safety)"
+    : String(value ?? "—");
 
   return (
     <section className="mb-4 overflow-hidden rounded-2xl border border-ink-800 bg-ink-900/60">
@@ -50,8 +54,8 @@ export default function LookupTraceGraph({ target, names, results, running }: {
       </div>
       {activeResult && <div className="mx-3 mb-3 rounded-xl border border-ink-750 bg-ink-950/70 p-3" aria-live="polite">
         <div className="mb-2 flex items-center gap-2"><strong className="text-xs text-ink-100">{activeResult.source} · returned data</strong><button type="button" onClick={() => setSelected(null)} className="ml-auto text-xs text-ink-400 hover:text-ink-100">Close</button></div>
-        <div className="grid gap-x-4 sm:grid-cols-2">{activeResult.rows.map((row, i) => <div key={`${row.k}:${i}`} className="flex gap-2 border-t border-ink-800 py-1.5 text-xs"><span className="shrink-0 text-ink-500">{row.k}</span><span className="break-all text-ink-200">{row.v}</span></div>)}</div>
-        {!!activeResult.list?.length && <div className="mt-2 space-y-1 border-t border-ink-800 pt-2">{activeResult.list.map((item, i) => <div key={`${item.a}:${i}`} className="break-all font-mono text-[11px] text-ink-300">{item.a}{item.b ? ` · ${item.b}` : ""}</div>)}</div>}
+        <div className="grid gap-x-4 sm:grid-cols-2">{activeResult.rows.map((row, i) => <div key={`${row.k}:${i}`} className="flex gap-2 border-t border-ink-800 py-1.5 text-xs"><span className="shrink-0 text-ink-500">{row.k}</span><span className="break-all text-ink-200">{safeValue(row.k, row.v)}</span></div>)}</div>
+        {!!activeResult.list?.length && <div className="mt-2 space-y-1 border-t border-ink-800 pt-2">{activeResult.list.map((item, i) => <div key={`${item.a}:${i}`} className="break-all font-mono text-[11px] text-ink-300">{safeValue(item.b && /password|passwd|pwd|token|cookie|secret|credential|authorization/i.test(item.a) ? item.a : "", item.a)}{item.b ? ` · ${safeValue(item.a, item.b)}` : ""}</div>)}</div>}
       </div>}
       <p className="border-t border-ink-800 px-4 py-2 text-xs text-ink-500">Counts include returned fields and list items; some lists are suggestions, not findings. Nothing here verifies identity.</p>
     </section>
