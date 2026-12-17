@@ -69,6 +69,16 @@ try {
   const emailTrace = await kryptoniteLookup('https://example.test/api/kryptonite', 'email', 'a@b.co');
   assert.ok(emailLookupUrl.includes('module=email') && emailLookupUrl.includes('q=a%40b.co'), 'explicit email mode reaches the allowlisted email endpoint');
   assert.equal(emailTrace.result.status, 'ok');
+  const krypHosts = [];
+  globalThis.fetch = async url => {
+    const host = new URL(String(url)).host;
+    krypHosts.push(host);
+    if (host === 'osintape-api.vercel.app') throw new TypeError('Failed to fetch');
+    return { ok: true, status: 200, json: async () => ({ ok: true, module: 'email', found: false, count: 0, records: [], sources: [] }) };
+  };
+  const mirrorTrace = await kryptoniteLookup(DEFAULT_KRYPTONITE_PROXY, 'email', 'a@b.co');
+  assert.deepEqual(krypHosts, ['osintape-api.vercel.app', 'osintape-api-fernandopoloklok-5962s-projects.vercel.app'], 'network failure on the branded API host retries through its stable production project alias');
+  assert.equal(mirrorTrace.result.status, 'ok', 'a working API alias rescues an unreachable primary host');
   const { routeTraceQuery } = await load('src/lib/trace-routing.ts', [[
     'from "./engine"', `from "${engineFile.href}"`,
   ]]);

@@ -19,6 +19,8 @@
 import type { BreachResult, BreachRow } from "./breach";
 
 export const DEFAULT_KRYPTONITE_PROXY = "https://osintape-api.vercel.app/api/kryptonite";
+/** Stable Vercel project alias used only when the custom production alias is unreachable. */
+const KRYPTONITE_PROXY_MIRROR = "https://osintape-api-fernandopoloklok-5962s-projects.vercel.app/api/kryptonite";
 
 export type KryptoniteModule =
   | "email" | "username" | "name" | "footprint" | "telegram" | "ip" | "social";
@@ -206,7 +208,13 @@ export async function kryptoniteLookup(
     return { result: { source: "Tracer", status: "err", rows: [{ k: "status", v: "Choose Email or Footprint mode for an email address." }] } };
   }
 
-  const settled = await Promise.all(targets.map((m) => fetchOne(base, m, q.trim())));
+  // The stable project alias reaches the same production deployment as the
+  // branded alias. Some networks fail on one Vercel hostname while the other
+  // remains reachable, so fail over only after a network-level fetch failure.
+  const primary = new URL(DEFAULT_KRYPTONITE_PROXY);
+  const useMirror = base.origin === primary.origin && base.pathname === primary.pathname;
+  const bases = useMirror ? [base, new URL(KRYPTONITE_PROXY_MIRROR)] : [base];
+  const settled = await Promise.all(targets.map((m) => fetchWithFailover(bases, m, q.trim())));
   const ok = settled.filter((part) => part.body);
   if (!ok.length) {
     // Every fan-out branch failed: report the first real error rather than a
@@ -217,7 +225,16 @@ export async function kryptoniteLookup(
   return aggregate(module, ok);
 }
 
-interface OneResult { module: KryptoniteModule; body: KryptonitePayload | null; usage?: KryptoniteUsage; failure?: BreachResult }
+interface OneResult { module: KryptoniteModule; body: KryptonitePayload | null; usage?: KryptoniteUsage; failure?: BreachResult; networkFailure?: boolean }
+
+async function fetchWithFailover(bases: URL[], module: KryptoniteModule, q: string): Promise<OneResult> {
+  let last: OneResult | undefined;
+  for (const base of bases) {
+    last = await fetchOne(base, module, q);
+    if (!last.networkFailure) return last;
+  }
+  return last!;
+}
 
 async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise<OneResult> {
   const url = new URL(base.toString());
@@ -267,6 +284,7 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
     return {
       module,
       body: null,
+      networkFailure: lastError === "unreachable",
       failure: {
         source: "Tracer",
         status: "err",
