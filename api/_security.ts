@@ -5,6 +5,7 @@
  * share it, so that fallback is not a durable production quota.
  */
 import { createHash } from "node:crypto";
+import { getDailyLookupLimit } from "../src/lib/lookup-quota.js";
 
 type Bucket = { count: number; resetAt: number };
 type SecurityGlobal = typeof globalThis & { __osintapeBuckets?: Map<string, Bucket> };
@@ -118,16 +119,17 @@ export async function allowLookup(req: any, res: any): Promise<{ allowed: boolea
     }
     const owner = identity?.login === "fernandopoloklok";
     if (owner) return { allowed: true, owner: true, remaining: Number.POSITIVE_INFINITY };
+    const dailyLimit = getDailyLookupLimit("github", identity?.login);
     const now = new Date();
     const dayKey = now.toISOString().slice(0, 10);
     const untilUtcReset = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1) - now.getTime();
     const key = identity ? `kryptonite:day:${dayKey}:github:${identity.id}` : `kryptonite:day:${dayKey}:ip:${ip}`;
-    const daily = await consume(key, 60, untilUtcReset);
-    res.setHeader("X-RateLimit-Daily-Limit", "60");
+    const daily = await consume(key, dailyLimit, untilUtcReset);
+    res.setHeader("X-RateLimit-Daily-Limit", String(dailyLimit));
     res.setHeader("X-RateLimit-Daily-Remaining", String(daily.remaining));
     res.setHeader("X-RateLimit-Storage", process.env.UPSTASH_REDIS_REST_URL ? "shared" : "local-fallback");
     if (!daily.allowed) {
-      rateLimitResponse(res, daily.retryAfter, "Daily lookup limit reached (60). Resets at 00:00 UTC.");
+      rateLimitResponse(res, daily.retryAfter, `Daily lookup limit reached (${dailyLimit}). Resets at 00:00 UTC.`);
       return { allowed: false, owner: false, remaining: 0 };
     }
     return { allowed: true, owner: false, remaining: daily.remaining };

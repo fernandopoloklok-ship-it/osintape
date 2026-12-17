@@ -15,7 +15,7 @@ import LookupTraceGraph from "./LookupTraceGraph";
 /* ============================= AGENT ============================= */
 
 export function AgentView() {
-  const { opts, pushEvent, addHistory, bumpSession, reserveAgentLookup, agentLookupUsage } = useStore();
+  const { opts, pushEvent, addHistory, bumpSession, reserveLookup, lookupUsage } = useStore();
   const [q, setQ] = useState("");
   const [results, setResults] = useState<ModuleResult[]>([]);
   const [names, setNames] = useState<string[]>([]);
@@ -68,10 +68,10 @@ export function AgentView() {
       setQ("");
       return;
     }
-    if (targetQuery && !reserveAgentLookup()) {
+    if (targetQuery && !reserveLookup()) {
       setChat((messages) => [...messages,
         { role: "user", text: displayedMessage },
-        { role: "assistant", text: "Intel Agent’s daily limit is 10 lookups. It resets at 00:00 UTC." },
+        { role: "assistant", text: `Your ${lookupUsage.plan} plan’s daily limit is ${lookupUsage.limit} lookups. It resets at 00:00 UTC.` },
       ]);
       setQ("");
       return;
@@ -142,7 +142,7 @@ export function AgentView() {
     const ending = agentLookupComplete(displayedMessage, outcome, rec.results.length, failed, partial);
     setChat((messages) => [...messages, { role: "assistant", text: ending }]);
     pushEvent("cmd", "trace complete");
-  }, [q, running, responding, pendingUsername, opts, pushEvent, addHistory, bumpSession, reserveAgentLookup]);
+  }, [q, running, responding, pendingUsername, opts, pushEvent, addHistory, bumpSession, reserveLookup, lookupUsage.limit, lookupUsage.plan]);
 
   return (
     <div className="mx-auto max-w-6xl">
@@ -155,7 +155,7 @@ export function AgentView() {
             <p className="mt-0.5 text-[11px] text-ink-500">Conversational lookup · source-backed results</p>
           </div>
           <span className="hidden rounded-full border border-white/[.08] bg-white/[.025] px-2.5 py-1 font-mono text-[9px] text-ink-500 sm:inline" aria-label="Intel Agent daily lookup allowance">
-            {agentLookupUsage.unlimited ? "Unlimited" : `${agentLookupUsage.remaining}/10 today`}
+            {lookupUsage.unlimited ? "Unlimited" : `${lookupUsage.remaining}/${lookupUsage.limit} today`}
           </span>
           <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider", (running || responding) ? "border-zinc-200/25 bg-zinc-300/[.08] text-zinc-100" : "border-white/[.08] bg-white/[.025] text-ink-500")}>
             <Activity size={11} className={(running || responding) ? "animate-pulse" : ""}/>{responding ? "Thinking…" : running ? `${results.length}/${names.length} live` : "Ready"}

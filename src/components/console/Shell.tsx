@@ -254,7 +254,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
         <div className="flex-1" />
 
         <span className="hidden md:inline-flex items-center rounded-lg border border-ink-700 bg-ink-850/50 px-2 py-1 font-mono text-[9px] text-ink-400" title="Daily lookup allowance resets at 00:00 UTC">
-          {lookupUsage.unlimited ? "Unlimited lookups" : `${lookupUsage.remaining}/60 today`}
+          {lookupUsage.unlimited ? "Unlimited lookups" : `${lookupUsage.remaining}/${lookupUsage.limit} today`}
         </span>
 
         {/* account / sync chip */}

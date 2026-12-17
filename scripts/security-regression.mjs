@@ -2,9 +2,16 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile, unlink } from 'node:fs/promises';
 import ts from 'typescript';
 const temp = [];
+const quotaModuleFile = new URL('../.security-test-lookup-quota.mjs', import.meta.url);
+temp.push(quotaModuleFile);
+await writeFile(quotaModuleFile, ts.transpileModule(await readFile('src/lib/lookup-quota.ts', 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText);
 const apiSecurityFile = new URL('../.security-test-api-security.mjs', import.meta.url);
 temp.push(apiSecurityFile);
-await writeFile(apiSecurityFile, ts.transpileModule(await readFile('api/_security.ts', 'utf8'), {
+const apiSecuritySource = (await readFile('api/_security.ts', 'utf8'))
+  .replace('from "../src/lib/lookup-quota.js"', `from "${quotaModuleFile.href}"`);
+await writeFile(apiSecurityFile, ts.transpileModule(apiSecuritySource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText);
 const legacyBrowserSettings = new Map([
@@ -631,24 +638,29 @@ try {
   const { agentConversationReply, extractAgentTarget, isAgentConfirmation, isAmbiguousBareUsername } = await load('src/lib/agent-language.ts', [
     ['from "./engine"', `from "${engineFile.href}"`],
   ]);
-  const { DAILY_AGENT_LOOKUP_LIMIT, DAILY_LOOKUP_LIMIT, isUnlimitedLookupUser, reserveDailyLookup } = await load('src/lib/lookup-quota.ts');
-  assert.equal(DAILY_LOOKUP_LIMIT, 60, 'standard free lookup allowance stays at 60 per UTC day');
-  assert.equal(DAILY_AGENT_LOOKUP_LIMIT, 10, 'Intel Agent has a separate allowance of 10 per UTC day');
-  assert.ok(isUnlimitedLookupUser('github', 'FERNANDOPOLOKLOK'), 'the confirmed GitHub owner bypass is case-insensitive');
-  assert.equal(isUnlimitedLookupUser('github', 'necroworksss'), false, 'the account shown in the screenshot is not allowlisted');
+  const { FREE_DAILY_LOOKUP_LIMIT, PRO_DAILY_LOOKUP_LIMIT, DAILY_LOOKUP_LIMIT, PRO_GITHUB_LOGINS, getDailyLookupLimit, isProLookupUser, isUnlimitedLookupUser, reserveDailyLookup } = await import(quotaModuleFile.href);
+  assert.equal(FREE_DAILY_LOOKUP_LIMIT, 10, 'free accounts receive 10 total lookups per UTC day');
+  assert.equal(PRO_DAILY_LOOKUP_LIMIT, 60, 'Pro accounts receive 60 total lookups per UTC day');
+  assert.equal(DAILY_LOOKUP_LIMIT, PRO_DAILY_LOOKUP_LIMIT, 'usage storage supports the highest plan limit');
+  assert.ok(isUnlimitedLookupUser('github', 'FERNANDOPOLOKLOK'), 'the owner bypass is case-insensitive');
   assert.equal(isUnlimitedLookupUser('google', 'fernandopoloklok'), false, 'the owner bypass requires GitHub identity');
+  assert.equal(getDailyLookupLimit(null, null), 10, 'anonymous users receive the free plan limit');
+  assert.equal(isProLookupUser('github', 'protest'), false, 'GitHub logins are free unless explicitly allowlisted');
+  PRO_GITHUB_LOGINS.add('protest');
+  assert.equal(isProLookupUser('github', 'PROTEST'), true, 'Pro allowlist matching is case-insensitive');
+  assert.equal(getDailyLookupLimit('github', 'protest'), 60, 'allowlisted Pro users receive 60 lookups');
+  assert.equal(getDailyLookupLimit('google', 'protest'), 10, 'Pro access requires GitHub identity');
   const day = new Date('2026-12-11T12:00:00Z');
-  const sixtieth = reserveDailyLookup({ day: '2026-12-11', used: 59 }, day);
-  assert.equal(sixtieth.allowed, true);
-  assert.equal(sixtieth.usage.used, 60);
-  assert.equal(reserveDailyLookup(sixtieth.usage, day).allowed, false, 'lookup 61 is blocked for a free account');
-  assert.equal(reserveDailyLookup(sixtieth.usage, new Date('2026-12-12T00:00:00Z')).usage.used, 1, 'daily allowance resets at UTC midnight');
-  const tenthAgentLookup = reserveDailyLookup({ day: '2026-12-11', used: 9 }, day, DAILY_AGENT_LOOKUP_LIMIT);
-  assert.equal(tenthAgentLookup.allowed, true);
-  assert.equal(tenthAgentLookup.usage.used, 10);
-  assert.equal(reserveDailyLookup(tenthAgentLookup.usage, day, DAILY_AGENT_LOOKUP_LIMIT).allowed, false, 'Intel Agent blocks its 11th lookup in a UTC day');
-  assert.equal(reserveDailyLookup(tenthAgentLookup.usage, new Date('2026-12-12T00:00:00Z'), DAILY_AGENT_LOOKUP_LIMIT).usage.used, 1, 'Intel Agent allowance resets at UTC midnight');
-  const guard = await load('api/_security.ts');
+  const tenthFreeLookup = reserveDailyLookup({ day: '2026-12-11', used: 9 }, day, FREE_DAILY_LOOKUP_LIMIT);
+  assert.equal(tenthFreeLookup.allowed, true);
+  assert.equal(tenthFreeLookup.usage.used, 10);
+  assert.equal(reserveDailyLookup(tenthFreeLookup.usage, day, FREE_DAILY_LOOKUP_LIMIT).allowed, false, 'free lookup 11 is blocked');
+  const sixtiethProLookup = reserveDailyLookup({ day: '2026-12-11', used: 59 }, day, PRO_DAILY_LOOKUP_LIMIT);
+  assert.equal(sixtiethProLookup.allowed, true);
+  assert.equal(sixtiethProLookup.usage.used, 60);
+  assert.equal(reserveDailyLookup(sixtiethProLookup.usage, day, PRO_DAILY_LOOKUP_LIMIT).allowed, false, 'Pro lookup 61 is blocked');
+  assert.equal(reserveDailyLookup(tenthFreeLookup.usage, new Date('2026-12-12T00:00:00Z'), FREE_DAILY_LOOKUP_LIMIT).usage.used, 1, 'plan quotas reset at UTC midnight');
+  const guard = await load('api/_security.ts', [['from "../src/lib/lookup-quota.js"', `from "${quotaModuleFile.href}"`]]);
   const guardNow = 1_800_000_000_000;
   assert.equal(guard.checkWindow('regression:burst', 2, 60_000, guardNow).allowed, true);
   assert.equal(guard.checkWindow('regression:burst', 2, 60_000, guardNow + 1).allowed, true);
@@ -664,6 +676,45 @@ try {
     assert.deepEqual(await guard.verifiedGitHubLogin({ headers: { authorization: 'Bearer verified-token' } }), { login: 'fernandopoloklok', id: 42 }, 'owner status comes from GitHub token verification');
     assert.equal(await guard.verifiedGitHubLogin({ headers: { login: 'fernandopoloklok' } }), null, 'a client-supplied username alone never authenticates an owner');
   } finally { globalThis.fetch = guardFetch; }
+  const redisUrlBeforePlanTests = process.env.UPSTASH_REDIS_REST_URL;
+  const redisTokenBeforePlanTests = process.env.UPSTASH_REDIS_REST_TOKEN;
+  const fetchBeforePlanTests = globalThis.fetch;
+  try {
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    let requestNo = 0;
+    globalThis.fetch = async (_url, options) => {
+      const token = options.headers.Authorization;
+      if (token === 'Bearer free-token') return { ok: true, json: async () => ({ login: 'free-regression', id: 71001 }) };
+      if (token === 'Bearer pro-token') return { ok: true, json: async () => ({ login: 'protest', id: 71002 }) };
+      if (token === 'Bearer owner-token') return { ok: true, json: async () => ({ login: 'fernandopoloklok', id: 42 }) };
+      return { ok: false, json: async () => ({}) };
+    };
+    const callLookup = async (token) => {
+      const response = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(n) { this.statusCode = n; return this; }, json(body) { this.body = body; } };
+      const allowed = await guard.allowLookup({ headers: { authorization: `Bearer ${token}`, 'x-real-ip': `plan-test-${++requestNo}` } }, response);
+      return { allowed, response };
+    };
+    for (let i = 0; i < 10; i++) {
+      const result = await callLookup('free-token');
+      assert.equal(result.allowed.allowed, true, `free lookup ${i + 1} is allowed`);
+      assert.equal(result.response.headers['X-RateLimit-Daily-Limit'], '10');
+    }
+    assert.equal((await callLookup('free-token')).allowed.allowed, false, 'server blocks free lookup 11');
+    for (let i = 0; i < 60; i++) {
+      const result = await callLookup('pro-token');
+      assert.equal(result.allowed.allowed, true, `Pro lookup ${i + 1} is allowed`);
+      assert.equal(result.response.headers['X-RateLimit-Daily-Limit'], '60');
+    }
+    assert.equal((await callLookup('pro-token')).allowed.allowed, false, 'server blocks Pro lookup 61');
+    const ownerLookup = await callLookup('owner-token');
+    assert.equal(ownerLookup.allowed.allowed, true, 'the owner has unlimited daily server lookups');
+    assert.equal(ownerLookup.response.headers['X-RateLimit-Daily-Limit'], undefined);
+  } finally {
+    globalThis.fetch = fetchBeforePlanTests;
+    if (redisUrlBeforePlanTests === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = redisUrlBeforePlanTests;
+    if (redisTokenBeforePlanTests === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN; else process.env.UPSTASH_REDIS_REST_TOKEN = redisTokenBeforePlanTests;
+  }
   const redisUrlBefore = process.env.UPSTASH_REDIS_REST_URL;
   const redisTokenBefore = process.env.UPSTASH_REDIS_REST_TOKEN;
   const fetchBeforeRedis = globalThis.fetch;
@@ -971,8 +1022,12 @@ try {
     const agentView = await readFile('src/components/console/IntelligenceViews.tsx', 'utf8');
     const agentOnly = agentView.slice(agentView.indexOf('export function AgentView()'), agentView.indexOf('export function MachineView()'));
     const agentLanguage = await readFile('src/lib/agent-language.ts', 'utf8');
-    assert.ok(/reserveAgentLookup\(\)/.test(agentOnly) && !/reserveLookup\(\)/.test(agentOnly), 'Intel Agent uses its independent daily quota instead of consuming the other lookup pool');
-    assert.ok(/agentLookupUsage\.remaining/.test(agentView) && /\/10 today/.test(agentView) && /Intel Agent’s daily limit is 10 lookups/.test(agentView), 'Intel Agent displays its remaining daily allowance and explains the cap');
+    assert.ok(/reserveLookup\(\)/.test(agentOnly) && !/reserveAgentLookup\(\)/.test(agentOnly), 'Intel Agent draws from the same plan-wide daily quota as other lookup surfaces');
+    assert.ok(/lookupUsage\.remaining/.test(agentOnly) && /lookupUsage\.limit/.test(agentOnly) && /lookupUsage\.plan/.test(agentOnly), 'Intel Agent displays the active plan allowance and explains the cap dynamically');
+    const lookupQuotaSource = await readFile('src/lib/lookup-quota.ts', 'utf8');
+    assert.ok(/FREE_DAILY_LOOKUP_LIMIT = 10/.test(lookupQuotaSource) && /PRO_DAILY_LOOKUP_LIMIT = 60/.test(lookupQuotaSource) && /PRO_GITHUB_LOGINS/.test(lookupQuotaSource), 'tier definitions implement 10/day Free, 60/day allowlisted Pro, and owner unlimited');
+    const securitySource = await readFile('api/_security.ts', 'utf8');
+    assert.ok(/getDailyLookupLimit\("github", identity\?\.login\)/.test(securitySource) && /consume\(key, dailyLimit, untilUtcReset\)/.test(securitySource), 'server-side Kryptonite quota follows verified Free/Pro GitHub tiers');
     assert.ok(/extractAgentTarget\(lookupText\)/.test(agentView) && /runLookup\(targetQuery/.test(agentView) && /intelz-typing-dots/.test(agentView) && /aria-busy=\{running \|\| responding\}/.test(agentView), 'Intel Agent accepts natural lookup phrasing and exposes accessible progress grounded in actual source checks');
     assert.ok(/export function extractAgentTarget/.test(agentLanguage) && /export function agentConversationReply/.test(agentLanguage) && /Thinking…/.test(agentView) && /agentThinkingText\(/.test(agentView) && /agentLookupThinking\(/.test(agentView), 'conversational and lookup turns expose a longer, localized composing state');
     assert.ok(/isAmbiguousBareUsername\(query\)/.test(agentView) && /Search username/.test(agentView) && /No, just chatting/.test(agentView) && /nothing\|nothing else/.test(agentLanguage), 'a bare word is confirmed before lookup and “Nothing” is treated conversationally');
