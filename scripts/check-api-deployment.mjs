@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { writeFileSync } from "node:fs";
 /**
  * check-api-deployment.mjs — verifies the live API deployment is complete.
  *
@@ -31,6 +32,7 @@ const PROBES = [
 ];
 
 let failed = 0;
+const compactFailures = [];
 
 for (const probe of PROBES) {
   const url = `${BASE}${probe.path}`;
@@ -55,6 +57,10 @@ for (const probe of PROBES) {
       const requestId = res.headers.get("x-vercel-id");
       const errorCode = res.headers.get("x-vercel-error");
       const preview = body.replace(/\s+/g, " ").slice(0, 500);
+      compactFailures.push(
+        `${probe.name}: HTTP ${res.status}; type=${ctype || "none"}; CORS=${acao || "none"}; ` +
+        `Vercel=${errorCode || "none"}; id=${requestId || "none"}; body=${preview.slice(0, 120)}`,
+      );
       console.error(`FAIL  ${probe.name.padEnd(20)} ${problems.join("; ")}`);
       if (errorCode || requestId) console.error(`      Vercel error=${errorCode || "none"} request=${requestId || "none"}`);
       if (preview) console.error(`      body: ${preview}`);
@@ -63,8 +69,15 @@ for (const probe of PROBES) {
     }
   } catch (e) {
     failed++;
-    console.error(`FAIL  ${probe.name.padEnd(20)} unreachable: ${e instanceof Error ? e.message : String(e)}`);
+    const reason = e instanceof Error ? e.message : String(e);
+    compactFailures.push(`${probe.name}: unreachable: ${reason}`);
+    console.error(`FAIL  ${probe.name.padEnd(20)} unreachable: ${reason}`);
   }
+}
+
+if (process.env.API_SMOKE_SUMMARY_FILE) {
+  const summary = compactFailures[0] || `All ${PROBES.length} endpoint checks passed on ${BASE}.`;
+  writeFileSync(process.env.API_SMOKE_SUMMARY_FILE, summary.slice(0, 500), { mode: 0o600 });
 }
 
 if (failed) {
