@@ -202,6 +202,14 @@ try {
       return r;
     };
 
+    const originalBreachOrigins = process.env.BREACH_ALLOWED_ORIGINS;
+    process.env.BREACH_ALLOWED_ORIGINS = 'https://custom.example';
+    const preflight = await call({}, { method: 'OPTIONS' });
+    assert.equal(preflight.code, 204, 'the shipped GitHub Pages origin remains allowed when a custom origin is configured');
+    assert.equal(preflight.headers['Access-Control-Allow-Origin'], origin);
+    if (originalBreachOrigins === undefined) delete process.env.BREACH_ALLOWED_ORIGINS;
+    else process.env.BREACH_ALLOWED_ORIGINS = originalBreachOrigins;
+
     // No key configured → honest 501, never a fake empty result.
     delete process.env.KRYP_API_KEY;
     let upstreamCalls = 0;
@@ -917,7 +925,12 @@ try {
     assert.ok(/Breach lookup/.test(landing) && /go\("breach"\)/.test(landing) && !/bg-emerald-300|animate-ping|shadow-\[0_0_12px/.test(landing), 'home links directly to breach lookup and has no glowing status indicators');
     assert.ok(/lookupUsage\.remaining/.test(landing) && /reserveLookup\(\)/.test(await readFile('src/components/console/SearchView.tsx', 'utf8')), 'daily quota is visible on home and applied before search requests');
     assert.ok(/Try one free redacted email lookup/.test(landing) && /guestPreviewUsed/.test(landing) && /guestPreview/.test(landing) && /guest", "1"/.test(landing), 'home offers one anonymous email preview and presents the limited response inline');
+    assert.ok(landing.includes(String.raw`if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(target))`), 'landing preview validates email addresses with whitespace-aware regex escapes');
+    assert.ok(/onSubmit=\{openSearch\}/.test(landing) && /void runGuestPreview\(\)/.test(landing) && /Email preview/.test(landing), 'submitting an email from the landing search keeps the visitor on the home page');
+    assert.ok(/<form className="flex flex-col gap-2 sm:flex-row" onSubmit=/.test(view) && /<Btn type="submit" kind="solid"/.test(view) && !/onClick=\{runEmail\}/.test(view), 'email exposure check is a real submit button and works on click or Enter');
+    assert.ok(!/Using Kryptonite|Querying Kryptonite|Searching Kryptonite|Kryptonite email query/i.test(view + landing), 'user-facing lookup UI avoids prohibited provider progress wording');
     const guestProxy = await readFile('api/kryptonite.ts', 'utf8');
+    assert.ok(/new Set\(\[/.test(guestProxy) && /process\.env\.BREACH_ALLOWED_ORIGINS/.test(guestProxy) && /allowedOrigins\.has\(origin\)/.test(guestProxy), 'deployment origins extend rather than override the known app origins');
     assert.ok(/guestPreview \? 1/.test(guestProxy) && /allowGuestPreview/.test(guestProxy) && /guestPreview && module !== "email"/.test(guestProxy), 'guest requests are server-limited to one minimized email source row');
     assert.ok(/reserveLookup\(\)/.test(await readFile('src/components/console/Runner.tsx', 'utf8')) && /reserveLookup\(\)/.test(view), 'main search and breach requests enforce the lookup quota');
     assert.ok(!/Research modes|A grounded workflow|Find a research mode|intelz-capability-extra/.test(landing), 'removed home-page feature cards and module directory do not return');

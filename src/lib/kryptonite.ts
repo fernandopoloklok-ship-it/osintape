@@ -286,15 +286,21 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
 
   const fail = (v: string): OneResult => ({ module, body: null, failure: { source: "Tracer", status: "err", rows: [{ k: "status", v }] } });
 
-  if (res.status === 501) return fail("This search is temporarily unavailable. Try again later.");
+  const serviceMessage = [body?.error_description, body?.error]
+    .find((message): message is string => typeof message === "string" && message.trim().length > 0);
+  const unavailable = (fallback: string) => fail(serviceMessage
+    ? `Search unavailable: ${serviceMessage.replace(/\s+/g, " ").slice(0, 240)}`
+    : fallback);
+
+  if (res.status === 501) return unavailable("This search is temporarily unavailable. Try again later.");
   if (res.status === 504) {
     // The proxy cut the lookup off, not the browser. Say which, so nobody
     // goes looking for a key problem that isn't there.
     return fail("This source took too long to respond. Try again later or use a narrower identifier.");
   }
   if (!res.ok) {
-    const msg = res.status === 429 ? "Search limit reached. Try again later."
-      : res.status === 401 || res.status === 403 ? "This search is not available right now."
+    const msg = res.status === 429 ? (serviceMessage ? `Search limit reached: ${serviceMessage.slice(0, 200)}` : "Search limit reached. Try again later.")
+      : res.status === 401 || res.status === 403 ? (serviceMessage ? `Search not available: ${serviceMessage.replace(/\s+/g, " ").slice(0, 240)}` : "This search is not available right now.")
       : `Search source returned an error (HTTP ${res.status}).`;
     return fail(msg);
   }

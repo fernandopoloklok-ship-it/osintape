@@ -87,7 +87,7 @@ function EmailScanStatus({ seconds }: { seconds: number }) {
         </div>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <h3 className="text-sm font-semibold text-ink-100">Searching Kryptonite</h3>
+            <h3 className="text-sm font-semibold text-ink-100">Checking exposure</h3>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-signal/20 bg-signal/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-signal"><span className="size-1.5 rounded-full bg-signal animate-pulse" />live</span>
           </div>
           <p className="mt-1 text-xs leading-relaxed text-ink-400">Waiting for the source response. A result or an explicit error will appear here; no reply is not treated as a clean result.</p>
@@ -944,7 +944,7 @@ export function BreachView() {
       setResults([kryptoniteCard]);
       pushEvent(
         kryptoniteCard.status === "ok" ? "ok" : kryptoniteCard.status === "warn" ? "warn" : "err",
-        `Kryptonite email query → ${kryptoniteCard.status.toUpperCase()}`,
+        `Email exposure check → ${kryptoniteCard.status.toUpperCase()}`,
       );
       const hasHits = (kryptonite.groups ?? []).some((group) => (group.count ?? group.records.length) > 0)
         || !!kryptonite.extras?.length;
@@ -952,7 +952,7 @@ export function BreachView() {
         pushNotif("Breach exposure found", `${q} appears in Kryptonite-indexed records.`);
         toast("Exposure found — review the Kryptonite source card", "warn");
       } else if (kryptoniteCard.status === "err") {
-        toast("Kryptonite email query failed", "info");
+        toast("Email exposure check failed", "info");
       } else {
         toast("No matches returned by Kryptonite", "ok");
       }
@@ -1159,15 +1159,14 @@ export function BreachView() {
             </>
           ) : tab === "email" ? (
             <>
-              <div className="flex flex-col sm:flex-row gap-2">
+              <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => { event.preventDefault(); void runEmail(); }}>
                 <input value={email} onChange={(e) => setEmail(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && runEmail()}
                   placeholder="target@domain.tld" spellCheck={false} autoFocus
                   className={cn(inputCls, "h-10 flex-1 font-mono")} />
-                <Btn kind="solid" className="h-10 px-5" disabled={!emailValid || busy || !enabled} onClick={runEmail}>
+                <Btn type="submit" kind="solid" className="h-10 px-5" disabled={!emailValid || busy || !enabled}>
                   {busy ? <><RefreshCw size={13} className="animate-spin" /> Checking</> : <><Search size={13} /> Check exposure</>}
                 </Btn>
-              </div>
+              </form>
               <div className="mt-3 flex flex-wrap items-center gap-1.5">
                 <span className="font-mono text-[9.5px] uppercase tracking-widest text-ink-600 mr-1">try</span>
                 {["test@example.com", "account@adobe.com"].map((ex) => (
