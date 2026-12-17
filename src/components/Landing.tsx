@@ -38,6 +38,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
     setGuestPreviewBusy(true);
     setGuestPreviewUsed(true);
     try { localStorage.setItem("intelz_guest_email_preview_v1", "used"); } catch { /* server also limits by network */ }
+    let responseReceived = false;
     try {
       const url = new URL(loadKryptoniteProxy());
       url.searchParams.set("module", "email");
@@ -48,6 +49,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
         redirect: "error",
         signal: AbortSignal.timeout(290_000),
       });
+      responseReceived = true;
       const payload = await response.json().catch(() => null) as any;
       if (!response.ok) {
         if (response.status === 501 || response.status === 503) {
@@ -61,7 +63,16 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
       }
       setGuestPreview(payload);
     } catch (error) {
-      setGuestPreviewError(error instanceof Error ? error.message : "The preview could not be completed.");
+      if (!responseReceived) {
+        // A browser-level network/CORS/protection failure never reached the
+        // preview handler; don't strand the visitor behind the local one-use
+        // marker. The API still enforces its own one-use counter if it did run.
+        setGuestPreviewUsed(false);
+        try { localStorage.removeItem("intelz_guest_email_preview_v1"); } catch { /* ignore */ }
+        setGuestPreviewError("The preview service could not be reached. Check that its public access is enabled, then retry.");
+      } else {
+        setGuestPreviewError(error instanceof Error ? error.message : "The preview could not be completed.");
+      }
     } finally {
       setGuestPreviewBusy(false);
     }
