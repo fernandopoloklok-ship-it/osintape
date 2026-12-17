@@ -4,9 +4,8 @@ import { DEFAULT_OPTS, uid } from "./engine";
 import type { EngineOpts, EvKind, LookupRecord } from "./engine";
 import { cloudLoad, cloudScheduleSync, cloudSyncNow, connectGitHub, connectGoogle, disconnectCloud, getCloudStatus, subscribeCloud } from "./cloud";
 import type { CloudStatus, CloudUser } from "./cloud";
-import { DAILY_LOOKUP_LIMIT, DAILY_LOOKUP_LIMIT_ENABLED, FREE_DAILY_LOOKUP_LIMIT, getDailyLookupLimit, isUnlimitedLookupUser, normalizeDailyUsage, reserveDailyLookup } from "./lookup-quota";
-import type { DailyLookupUsage } from "./lookup-quota";
 import { ACCOUNT_SIGN_IN_ENABLED } from "./auth.config";
+import { loadLicenseToken, saveLicenseToken } from "./license";
 
 export interface ActivityEvent { id: string; ts: number; kind: EvKind; text: string }
 export interface Toast { id: string; text: string; kind: "ok" | "warn" | "err" | "info"; undo?: () => void }
@@ -25,13 +24,7 @@ interface Persisted {
 }
 
 const KEY = "proxy_v1";
-const LOOKUP_USAGE_KEY = "intelz_lookup_usage_v1";
 const HISTORY_CAP = 150;
-
-function storedLookupUsage(): DailyLookupUsage {
-  try { return normalizeDailyUsage(JSON.parse(localStorage.getItem(LOOKUP_USAGE_KEY) ?? "null")); }
-  catch { return normalizeDailyUsage(null); }
-}
 
 const DEFAULTS: Persisted = {
   motion: true,
@@ -117,8 +110,10 @@ interface Store {
   pushNotif: (title: string, body: string) => void;
   sessionLookups: number;
   bumpSession: () => void;
-  lookupUsage: { used: number; remaining: number; limit: number; unlimited: boolean; plan: "free" | "pro" | "owner" };
   reserveLookup: () => boolean;
+  licenseToken: string | null;
+  setLicenseToken: (token: string | null) => void;
+  signOutLicense: () => void;
   searchSeed: string | null;
   requestSearch: (q: string) => void;
   clearSeed: () => void;
@@ -134,7 +129,7 @@ interface Store {
 const Ctx = createContext<Store | null>(null);
 
 const SEED_NOTIFS: Notif[] = [
-  { id: "n1", title: "All tiers burned", body: "Quotas, credits and paywalls removed. Every module is unrestricted.", ts: Date.now() - 3600e3 * 2, read: false },
+  { id: "n1", title: "One key. Unlimited lookups.", body: "No app-imposed daily caps. Source and provider restrictions still apply.", ts: Date.now() - 3600e3 * 2, read: false },
   { id: "n2", title: "The Collector is watching", body: "Erasure engine online — the figure renders, seethes, and is unmade.", ts: Date.now() - 3600e3 * 9, read: false },
   { id: "n3", title: "New corpora wired", body: "Breach corpora, comment archives, TikTok relay, geo fallback.", ts: Date.now() - 3600e3 * 30, read: false },
   { id: "n4", title: "Zero-contact guarantee", body: "Every module queries public sources only. Targets are never touched.", ts: Date.now() - 3600e3 * 49, read: true },
@@ -151,7 +146,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [notifs, setNotifs] = useState<Notif[]>(init.current.notifs);
   const [sessionLookups, setSessionLookups] = useState(0);
-  const [dailyUsage, setDailyUsage] = useState<DailyLookupUsage>(storedLookupUsage);
+  const [licenseToken, setLicenseTokenState] = useState<string | null>(loadLicenseToken);
+  const setLicenseToken = useCallback((token: string | null) => {
+    saveLicenseToken(token);
+    setLicenseTokenState(token);
+  }, []);
+  const signOutLicense = useCallback(() => setLicenseToken(null), [setLicenseToken]);
   const [searchSeed, setSearchSeed] = useState<string | null>(null);
   const [replay, setReplay] = useState<LookupRecord | null>(null);
   const [cloud, setCloud] = useState<CloudStatus>(getCloudStatus());
@@ -208,36 +208,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     window.setTimeout(() => dismissToast(id), undo ? 6500 : 3800);
   }, [dismissToast]);
 
-  const unlimitedLookup = !DAILY_LOOKUP_LIMIT_ENABLED || isUnlimitedLookupUser(cloud.user?.provider, cloud.user?.login);
-  const dailyLimit = getDailyLookupLimit(cloud.user?.provider, cloud.user?.login);
-  const lookupUsage = {
-    used: dailyUsage.used,
-    remaining: unlimitedLookup ? Number.POSITIVE_INFINITY : Math.max(0, dailyLimit - dailyUsage.used),
-    limit: dailyLimit,
-    unlimited: unlimitedLookup,
-    plan: isUnlimitedLookupUser(cloud.user?.provider, cloud.user?.login) ? "owner" as const : dailyLimit === DAILY_LOOKUP_LIMIT ? "pro" as const : "free" as const,
-  };
-  const reserveLookup = useCallback(() => {
-    const unlimited = !DAILY_LOOKUP_LIMIT_ENABLED || isUnlimitedLookupUser(cloud.user?.provider, cloud.user?.login);
-    if (unlimited) return true;
-    const limit = getDailyLookupLimit(cloud.user?.provider, cloud.user?.login);
-    const persisted = storedLookupUsage();
-    const current = persisted.day === dailyUsage.day && persisted.used < dailyUsage.used ? dailyUsage : persisted;
-    const result = reserveDailyLookup(current, new Date(), limit);
-    setDailyUsage(result.usage);
-    if (!result.allowed) {
-      toast(`Daily limit reached: ${limit} lookups. Resets at 00:00 UTC.${limit === FREE_DAILY_LOOKUP_LIMIT && !ACCOUNT_SIGN_IN_ENABLED ? " Account sign-in is temporarily paused." : limit === FREE_DAILY_LOOKUP_LIMIT ? " Sign in with a Pro GitHub account for 60/day." : ""}`, "warn");
-      return false;
-    }
-    try { localStorage.setItem(LOOKUP_USAGE_KEY, JSON.stringify(result.usage)); } catch { /* quota still applies for this app session */ }
-    return true;
-  }, [cloud.user?.login, cloud.user?.provider, dailyUsage, toast]);
+  const reserveLookup = useCallback(() => true, []);
 
-  useEffect(() => {
-    const refresh = () => setDailyUsage(storedLookupUsage());
-    const timer = window.setInterval(refresh, 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   const go = useCallback((v: string) => {
     setView(v);
@@ -288,8 +260,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     pushNotif: (title, body) => setNotifs((n) => [{ id: uid(), title, body, ts: Date.now(), read: false }, ...n]),
     sessionLookups,
     bumpSession: () => setSessionLookups((n) => n + 1),
-    lookupUsage,
     reserveLookup,
+    licenseToken,
+    setLicenseToken,
+    signOutLicense,
     searchSeed,
     requestSearch: (q) => { setSearchSeed(q); setReplay(null); setView("search"); },
     clearSeed: () => setSearchSeed(null),
@@ -299,7 +273,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     signInGoogle: () => ACCOUNT_SIGN_IN_ENABLED ? connectGoogle() : Promise.reject(new Error("Account sign-in is temporarily disabled.")),
     signOut: () => { cloudHydrated.current = false; disconnectCloud(); },
     syncNow: () => cloudSyncNow(),
-  }), [view, go, motion, opts, history, watchlist, activity, toasts, notifs, sessionLookups, lookupUsage.used, lookupUsage.remaining, lookupUsage.limit, lookupUsage.unlimited, lookupUsage.plan, reserveLookup, searchSeed, replay, cloud, pushEvent, toast, dismissToast]);
+  }), [view, go, motion, opts, history, watchlist, activity, toasts, notifs, sessionLookups, reserveLookup, licenseToken, setLicenseToken, signOutLicense, searchSeed, replay, cloud, pushEvent, toast, dismissToast]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

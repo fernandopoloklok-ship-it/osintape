@@ -5,6 +5,7 @@ import Console from "./components/console/Console";
 import { CaptureScreen } from "./components/console/Grabify";
 import { decodeGrab } from "./lib/engine";
 import type { GrabPayload } from "./lib/engine";
+import LicenseGate from "./components/LicenseGate";
 
 function readGrab(): GrabPayload | null {
   const m = window.location.hash.match(/^#(?:grab|v)=(.+)$/);
@@ -55,7 +56,7 @@ export default function App() {
 
   return (
     <StoreProvider>
-      <Shell />
+      <LicenseGate><Shell /></LicenseGate>
     </StoreProvider>
   );
 }

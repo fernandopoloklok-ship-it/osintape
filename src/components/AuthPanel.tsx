@@ -143,8 +143,8 @@ export function AuthCard() {
   if (!ACCOUNT_SIGN_IN_ENABLED) {
     return (
       <Panel className="mb-4">
-        <div className="text-[13px] font-semibold text-ink-100">Account sign-in temporarily paused</div>
-        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-400">Anonymous lookups remain available. History is saved on this device; account sync is paused.</p>
+        <div className="text-[13px] font-semibold text-ink-100">License key access active</div>
+        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-400">One key signs in to the workspace. Lookups have no app-imposed daily cap; source and provider restrictions still apply.</p>
       </Panel>
     );
   }

@@ -17,6 +17,7 @@
  */
 
 import type { BreachResult, BreachRow } from "./breach";
+import { loadLicenseToken } from "./license";
 
 export const DEFAULT_KRYPTONITE_PROXY = "https://osintape-api.vercel.app/api/kryptonite";
 /** Stable Vercel project alias used only when the custom production alias is unreachable. */
@@ -263,8 +264,8 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
     try {
       const headers: Record<string, string> = {};
       try {
-        const token = localStorage.getItem("proxy_gh_token_v1");
-        if (token && token.length <= 4096) headers.Authorization = `Bearer ${token}`;
+        const token = loadLicenseToken();
+        if (token) headers.Authorization = `Bearer ${token}`;
       } catch { /* private browsing: continue anonymously */ }
       res = await fetch(url.toString(), {
         credentials: "omit",
@@ -317,8 +318,9 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
     return fail("This source took too long to respond. Try again later or use a narrower identifier.");
   }
   if (!res.ok) {
-    const msg = res.status === 429 ? (serviceMessage ? `Search limit reached: ${serviceMessage.slice(0, 200)}` : "Search limit reached. Try again later.")
-      : res.status === 401 || res.status === 403 ? (serviceMessage ? `Search not available: ${serviceMessage.replace(/\s+/g, " ").slice(0, 240)}` : "This search is not available right now.")
+    const msg = res.status === 429 ? (serviceMessage ? `Upstream limit reached: ${serviceMessage.slice(0, 200)}` : "Too many requests in a short time. Wait and retry.")
+      : res.status === 401 ? "License session expired. Sign out and enter your key again."
+      : res.status === 403 ? (serviceMessage ? `Search not available: ${serviceMessage.replace(/\s+/g, " ").slice(0, 240)}` : "This search is not available right now.")
       : `Search source returned an error (HTTP ${res.status}).`;
     return fail(msg);
   }
@@ -388,7 +390,7 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
   const bodies = parts.map((p) => p.body).filter(Boolean) as KryptonitePayload[];
   const partialErrors = bodies.flatMap((body) => Array.isArray(body.partial_errors) ? body.partial_errors : []);
   const sourcesOmitted = bodies.reduce((count, body) => count + (Number(body.sources_omitted) || 0), 0);
-  const limitedNote = sourcesOmitted ? ` Free preview omits ${sourcesOmitted} additional source group${sourcesOmitted === 1 ? "" : "s"}.` : "";
+  const limitedNote = sourcesOmitted ? ` This response omits ${sourcesOmitted} additional source group${sourcesOmitted === 1 ? "" : "s"}.` : "";
   const partialNote = partialErrors.length
     ? ` Partial result: ${partialErrors.length} upstream branch${partialErrors.length === 1 ? "" : "es"} failed${partialErrors.some((e) => e.status) ? ` (HTTP ${[...new Set(partialErrors.map((e) => e.status).filter(Boolean))].join(", ")})` : ""}; this is not a complete social search.`
     : "";
@@ -555,7 +557,7 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
       status: "warn",
       rows,
       note:
-        "Records returned through public-source searches. Credential values are partially redacted in this free preview. " +
+        "Records returned through public-source searches. Credential values are partially redacted for safety. " +
         "Password/phone/domain search modules are not reachable from this app. Each corpus below is shown separately — a record is a " +
         "candidate match, not a confirmed identity." + limitedNote + partialNote,
       tags,

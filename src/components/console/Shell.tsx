@@ -3,7 +3,7 @@ import type { ComponentType, ReactNode } from "react";
 import {
   Search, Bot, Cpu, Eye, Radar, Mail, Globe, MapPin, UserSearch, Split, Bitcoin, ShieldAlert,
   Network, FolderOpen, History, Bell, Megaphone, CircleHelp, Home, ChevronRight,
-  ChevronDown, Menu, Link2, FileSearch, ImageDown, Clapperboard,
+  ChevronDown, Menu, Link2, FileSearch, ImageDown, Clapperboard, KeyRound,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { useStore } from "../../lib/store";
@@ -156,6 +156,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.34", date: "2026-12-11", items: ["Replaced Free/Pro lookup tiers with license-key sign-in and unlimited app lookups", "Kept server-side burst protection, provider limits, and permanent credential masking", "Added signed, expiring license sessions without storing the key in the browser"] },
   { v: "v2.33", date: "2026-12-11", items: ["Intel Agent now accepts simple natural-language lookup prompts and extracts the target before checking sources", "Added live typing, per-source progress, automatic chat scrolling, and grounded conversational summaries", "Rounded the agent workspace and added softer violet motion while respecting reduced-motion settings"] },
   { v: "v2.32", date: "2026-12-11", items: ["Softened the workspace with rounder surfaces and less rigid panel styling", "Reworked Search home feature accordions with a subtle violet edge glow and smooth hover response", "Removed the decorative landing-page grid and floating callout chips"] },
   { v: "v2.31", date: "2026-12-11", items: ["Added scroll-triggered, expandable feature cards to the signed-in Search home", "Home cards open the corresponding Intel Agent, email, domain, or breach research views", "Home scroll/dropdown motion follows reduced-motion preferences"] },
@@ -222,7 +223,7 @@ export function ChangelogModal({ open, onClose }: { open: boolean; onClose: () =
 /* ============================= topbar ============================= */
 
 export function Topbar({ onMenu }: { onMenu: () => void }) {
-  const { view, go, notifs, markNotifsRead, cloud, lookupUsage } = useStore();
+  const { view, go, notifs, markNotifsRead, signOutLicense } = useStore();
   const crumb = findNav(view);
   const [pop, setPop] = useState<"bell" | "help" | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -253,19 +254,16 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
 
         <div className="flex-1" />
 
-        <span className="hidden md:inline-flex items-center rounded-lg border border-ink-700 bg-ink-850/50 px-2 py-1 font-mono text-[9px] text-ink-400" title="Daily lookup allowance resets at 00:00 UTC">
-          {lookupUsage.unlimited ? "Unlimited lookups" : `${lookupUsage.remaining}/${lookupUsage.limit} today`}
+        <span className="hidden md:inline-flex items-center rounded-lg border border-ink-700 bg-ink-850/50 px-2 py-1 font-mono text-[9px] text-ink-400" title="No app-imposed daily lookup cap">
+          Unlimited lookups
         </span>
 
-        {/* account / sync chip */}
         <button
-          onClick={() => go("history")}
-          className="focusable hidden sm:flex items-center gap-1.5 h-7 px-2 rounded-lg border border-ink-700 hover:border-ink-500 text-[10.5px] font-mono text-ink-400 hover:text-ink-200 cursor-pointer max-w-[180px]"
-          title={cloud.state === "on" && cloud.user
-            ? `Signed in as ${cloud.user.login} — history synced to your GitHub database`
-            : "Account sign-in is paused — history remains on this device"}
+          onClick={() => { signOutLicense(); window.location.hash = ""; }}
+          className="focusable flex items-center gap-1.5 h-7 px-2 rounded-lg border border-ink-700 hover:border-ink-500 text-[9px] sm:text-[10.5px] font-mono text-ink-400 hover:text-ink-200 cursor-pointer"
+          title="Sign out of this license session"
         >
-          <span className="truncate">{cloud.state === "on" && cloud.user ? cloud.user.login : cloud.state === "connecting" ? "connecting" : "local only"}</span>
+          <KeyRound size={12}/><span>License active · Sign out</span>
         </button>
 
         {/* actions */}

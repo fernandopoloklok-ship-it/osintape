@@ -145,7 +145,7 @@ function PasswordCountGraph({ result }: { result: BreachResult }) {
  */
 const SECTION_ORDER = [
   { id: "stealer", title: "Stealer logs", dot: "bg-danger", bar: "bg-danger",
-    note: "These rows can contain credentials. The free preview shows only a few records and partially masks account and credential values." },
+    note: "These source records can contain sensitive data. Credential values are partially masked for safety." },
   { id: "breach", title: "Breach records", dot: "bg-amberish", bar: "bg-amberish",
     note: "Source labels and counts are reported by the public indexes." },
   { id: "social", title: "Social & platform hits", dot: "bg-signal", bar: "bg-signal",
@@ -276,8 +276,8 @@ function sectionOf(name: string, records?: unknown[]): "stealer" | "breach" | "s
 }
 
 /**
- * Tell the operator that credential rows are partially redacted in the free
- * preview; the UI never offers a control that reveals the original values.
+ * Tell the operator that credential rows are partially redacted for safety;
+ * the UI never offers a control that reveals the original values.
  */
 function updateCredsHint(rows: unknown[], open: boolean, showCredentials: boolean): string {
   const redacted = rows.filter(
@@ -343,7 +343,7 @@ function ExpandableGraphRecord({ record, index, source, showCredentials }: { rec
         <ChevronDown size={13} className="shrink-0 text-ink-500 transition-transform group-open:rotate-180" />
       </summary>
       <div className="intelz-dropdown-in border-t border-ink-800 px-3 py-3">
-        {redacted.length > 0 && <p className="mb-2 rounded-md border border-amberish/20 bg-amberish/5 px-2 py-1.5 text-[10px] text-amberish">Fields partially masked in this free preview: {redacted.join(", ")}</p>}
+        {redacted.length > 0 && <p className="mb-2 rounded-md border border-amberish/20 bg-amberish/5 px-2 py-1.5 text-[10px] text-amberish">Credential fields partially masked for safety: {redacted.join(", ")}</p>}
         {fields.length ? (
           <dl className="grid grid-cols-[minmax(90px,.35fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5">
             {fields.map(([key, value]) => (
@@ -879,7 +879,7 @@ async function publicDiscordProfileLookup(id: string): Promise<KryptoniteLookupR
 
 
 export function BreachView() {
-  const { pushEvent, pushNotif, bumpSession, reserveLookup, lookupUsage, opts, toast, setOpts } = useStore();
+  const { pushEvent, pushNotif, bumpSession, reserveLookup, opts, toast, setOpts } = useStore();
   const enabled = opts.breach !== false;
   const [tab, setTab] = useState<Tab>("tracer");
   const [email, setEmail] = useState("");
@@ -996,11 +996,7 @@ export function BreachView() {
       setTraceMessages((messages) => [...messages, { role: "assistant", text: route.error }]);
       return;
     }
-    if (!reserveLookup()) {
-      setTraceMessages((messages) => [...messages, { role: "assistant", text: `Your ${lookupUsage.plan} plan’s daily limit is ${lookupUsage.limit} lookups. It resets at 00:00 UTC.` }]);
-      setKrypQ("");
-      return;
-    }
+    if (!reserveLookup()) return;
 
     setTraceModuleLabel(route.label);
     setKrypQ(route.query);
@@ -1030,7 +1026,7 @@ export function BreachView() {
       const summary = status === "err"
         ? displayResult.rows.find((row) => row.k === "status")?.v ?? "The search could not be completed."
         : returned
-          ? `Found ${returned.toLocaleString()} returned record${returned === 1 ? "" : "s"} across ${sourceCount} source${sourceCount === 1 ? "" : "s"}${omitted ? `; ${omitted.toLocaleString()} additional rows were counted but their details are not in this response` : ""}${data.sourcesOmitted ? `; ${data.sourcesOmitted} more source groups are omitted by the free preview` : ""}. The graph and returned rows are below.`
+          ? `Found ${returned.toLocaleString()} returned record${returned === 1 ? "" : "s"} across ${sourceCount} source${sourceCount === 1 ? "" : "s"}${omitted ? `; ${omitted.toLocaleString()} additional rows were counted but their details are not in this response` : ""}${data.sourcesOmitted ? `; ${data.sourcesOmitted} additional source groups were not included in this response` : ""}. The graph and returned rows are below.`
           : reported
             ? `Sources reported ${reported.toLocaleString()} matching rows, but no record details were returned. Nothing has been filled in or guessed.`
             : "No matching rows were returned. That does not prove the identifier is absent from every source.";
@@ -1064,7 +1060,7 @@ export function BreachView() {
     <div>
       <ViewHead
         title="Breach lookup"
-        sub="Limited free preview of source-attributed exposure records; credential values are partially redacted"
+        sub="Source-attributed exposure records; credential values remain partially redacted for safety"
         right={
           <label className="flex items-center gap-2 cursor-pointer">
             <Tag tone={enabled ? "green" : "amber"}>{enabled ? "live" : "off"}</Tag>
@@ -1133,7 +1129,7 @@ export function BreachView() {
                     </Btn>
                   </form>
                 </div>
-                <div className="px-4 pb-3 text-[10px] text-ink-500">Credential and account identifiers stay partially redacted in this free preview.</div>
+                <div className="px-4 pb-3 text-[10px] text-ink-500">Credential values stay partially masked for safety.</div>
               </section>
               {(krypBusy || krypResult) && (
                 <GraphDisclosure
@@ -1181,7 +1177,7 @@ export function BreachView() {
                 ))}
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[10px] text-ink-500">
-                <span>Free preview · up to 3 source groups, 2 rows each; credentials are half-redacted</span>
+                <span>One license · unlimited lookups; credential values stay partially masked</span>
                 <span>Breach lookups use Kryptonite only</span>
               </div>
             </>

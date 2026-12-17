@@ -2,21 +2,25 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile, unlink } from 'node:fs/promises';
 import ts from 'typescript';
 const temp = [];
-const quotaModuleFile = new URL('../.security-test-lookup-quota.mjs', import.meta.url);
-temp.push(quotaModuleFile);
-await writeFile(quotaModuleFile, ts.transpileModule(await readFile('src/lib/lookup-quota.ts', 'utf8'), {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-}).outputText);
 const authConfigFile = new URL('../.security-test-auth-config.mjs', import.meta.url);
 temp.push(authConfigFile);
 await writeFile(authConfigFile, ts.transpileModule(await readFile('src/lib/auth.config.ts', 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText);
+const clientLicenseFile = new URL('../.security-test-client-license.mjs', import.meta.url);
+temp.push(clientLicenseFile);
+await writeFile(clientLicenseFile, ts.transpileModule(await readFile('src/lib/license.ts', 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText);
 const apiSecurityFile = new URL('../.security-test-api-security.mjs', import.meta.url);
 temp.push(apiSecurityFile);
-const apiSecuritySource = (await readFile('api/_security.ts', 'utf8'))
-  .replace('from "../src/lib/lookup-quota.js"', `from "${quotaModuleFile.href}"`);
+const apiSecuritySource = await readFile('api/_security.ts', 'utf8');
 await writeFile(apiSecurityFile, ts.transpileModule(apiSecuritySource, {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText);
+const apiLicenseCoreFile = new URL('../.security-test-api-license-core.mjs', import.meta.url);
+temp.push(apiLicenseCoreFile);
+await writeFile(apiLicenseCoreFile, ts.transpileModule(await readFile('api/_license.ts', 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText);
 const legacyBrowserSettings = new Map([
@@ -47,7 +51,7 @@ temp.push(breachFile);
 const krypFile = new URL('../.security-test-kryptonite.mjs', import.meta.url);
 temp.push(krypFile);
 await writeFile(krypFile, ts.transpileModule(
-  (await readFile('src/lib/kryptonite.ts', 'utf8')).replace('from "./breach"', `from "${breachFile.href}"`),
+  (await readFile('src/lib/kryptonite.ts', 'utf8')).replace('from "./breach"', `from "${breachFile.href}"`).replace('from "./license"', `from "${clientLicenseFile.href}"`),
   { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } },
 ).outputText);
 await writeFile(engineFile, ts.transpileModule(
@@ -177,6 +181,7 @@ try {
   for (const bad of ['javascript:alert(1)', 'data:text/html,test', '//evil.example', 'https://user:pass@example.org', null]) assert.equal(safeExternalUrl(bad), undefined);
   assert.equal(safeExternalUrl('https://example.org/profile'), 'https://example.org/profile');
   const apiGuardImport = `from "${apiSecurityFile.href}"`;
+  const apiLicenseImport = `from "${apiLicenseCoreFile.href}"`;
   const authConfigImport = `from "${authConfigFile.href}"`;
   const { ACCOUNT_SIGN_IN_ENABLED } = await import(authConfigFile.href);
   assert.equal(ACCOUNT_SIGN_IN_ENABLED, false, 'account sign-in is centrally disabled while the temporary freeze is active');
@@ -184,7 +189,23 @@ try {
     ['from "./_security.js"', apiGuardImport],
     ['from "../src/lib/auth.config.js"', authConfigImport],
   ]);
-  const { default: kryptoniteProxy } = await load('api/kryptonite.ts', [['from "./_security.js"', apiGuardImport]]);
+  const { default: kryptoniteProxy } = await load('api/kryptonite.ts', [
+    ['from "./_security.js"', apiGuardImport],
+    ['from "./_license.js"', apiLicenseImport],
+  ]);
+  const { default: licenseApi } = await load('api/license.ts', [
+    ['from "./_security.js"', apiGuardImport],
+    ['from "./_license.js"', apiLicenseImport],
+  ]);
+  process.env.LICENSE_KEY = 'security-regression-key';
+  process.env.LICENSE_SESSION_SECRET = 'security-regression-session-secret-32bytes-minimum';
+  const licenseCore = await import(apiLicenseCoreFile.href);
+  const initialLicense = licenseCore.issueLicenseSession();
+  assert.ok(initialLicense?.token, 'server issues a signed license session when configured');
+  const licenseToken = initialLicense.token;
+  assert.ok(licenseCore.verifyLicenseToken(licenseToken), 'signed license session validates');
+  assert.equal(licenseCore.verifyLicenseToken(`${licenseToken.split('.')[0]}x.${licenseToken.split('.')[1]}`), null, 'tampered license session is rejected');
+  assert.equal(licenseCore.verifyLicenseToken(licenseToken, Date.now() + 8 * 24 * 60 * 60 * 1000), null, 'expired license session is rejected');
   let called = false;
   globalThis.fetch = async () => { called = true; return { json: async () => ({ access_token: 'test' }) }; };
   let requestId = 0;
@@ -212,6 +233,21 @@ try {
   assert.equal(health.body.server_credentials.client_secret, 'missing');
   assert.equal(JSON.stringify(health.body).includes('__GITHUB'), false);
 
+  async function licenseRequest(body, authorization, requestOrigin = origin) {
+    const r = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(n) { this.code = n; return this; }, json(j) { this.body = j; }, end() {} };
+    await licenseApi({ method: 'POST', headers: { origin: requestOrigin, authorization, 'x-real-ip': `license-test-${++requestId}` }, body }, r);
+    return r;
+  }
+  assert.equal((await licenseRequest({ action: 'login', key: 'wrong' })).code, 401, 'incorrect license key is refused');
+  assert.equal((await licenseRequest({ action: 'verify' })).code, 401, 'license verification requires a signed session');
+  const licenseLogin = await licenseRequest({ action: 'login', key: 'security-regression-key' });
+  assert.equal(licenseLogin.code, 200, 'the configured license key can sign in');
+  assert.ok(licenseLogin.body.token && !licenseLogin.body.token.includes('security-regression-key'), 'API returns a signed session without echoing the key');
+  const licenseVerified = await licenseRequest({ action: 'verify' }, `Bearer ${licenseLogin.body.token}`);
+  assert.equal(licenseVerified.code, 200, 'issued license session verifies through the API');
+  assert.equal((await licenseRequest({ action: 'verify' }, 'Bearer invalid-session')).code, 401, 'invalid session token is refused');
+  assert.equal((await licenseRequest({ action: 'login', key: 'security-regression-key' }, undefined, 'https://evil.example')).code, 403, 'license endpoint enforces allowed browser origins');
+
   /* ---------------- kryptonite proxy ---------------- */
   {
     // Fresh handler state per case; env is process-wide, set explicitly.
@@ -222,7 +258,13 @@ try {
     let proxyRequestNumber = 0;
     const call = async (query = {}, opts = {}) => {
       const r = mkRes();
-      await kryptoniteProxy({ method: 'GET', headers: { origin, 'x-real-ip': `proxy-test-${++proxyRequestNumber}` }, query, ...opts }, r);
+      const headers = {
+        origin,
+        'x-real-ip': `proxy-test-${++proxyRequestNumber}`,
+        authorization: `Bearer ${licenseToken}`,
+        ...(opts.headers || {}),
+      };
+      await kryptoniteProxy({ ...opts, method: opts.method || 'GET', headers, query }, r);
       return r;
     };
 
@@ -248,6 +290,9 @@ try {
     assert.equal(upstreamCalls, 0);
 
     process.env.KRYP_API_KEY = 'KRYP-' + 'TESTFIXTUREONLY'.repeat(2) + 'ABCDEFGHIJ';
+    const noLicense = await call({ module: 'email', q: 'a@b.co' }, { headers: { authorization: undefined } });
+    assert.equal(noLicense.code, 401, 'Kryptonite lookups require a valid license session');
+    assert.equal(upstreamCalls, 0, 'unauthenticated lookups never reach the provider');
     process.env.KRYP_API_BASE = 'https://www.kryptonite.wtf/api/v1';
 
     // Origin gating before anything else: a *browser* origin that is not on
@@ -257,13 +302,12 @@ try {
     assert.equal(badOrigin.code, 403);
     assert.equal(upstreamCalls, 0);
 
-    // Header-less callers (curl, uptime probes, server-to-server) are not a
-    // CORS surface: they pass the origin gate, and the key still gates them.
+    // Header-less callers are not a CORS surface but still need a license.
     let headerlessUpstream = 0;
     globalThis.fetch = async () => { headerlessUpstream++; throw new Error('stop'); };
     const headerless = mkRes();
-    await kryptoniteProxy({ method: 'GET', headers: {}, query: { module: 'email', q: 'a@b.co' } }, headerless);
-    assert.equal(headerless.code, 502, 'header-less call reaches upstream, not 403');
+    await kryptoniteProxy({ method: 'GET', headers: { authorization: `Bearer ${licenseToken}` }, query: { module: 'email', q: 'a@b.co' } }, headerless);
+    assert.equal(headerless.code, 502, 'licensed header-less call reaches upstream, not 403');
     assert.equal(headerless.headers['Access-Control-Allow-Origin'], undefined,
       'no CORS grant is emitted for a header-less call');
     assert.equal(headerlessUpstream, 1);
@@ -376,8 +420,8 @@ try {
     for (const secret of ['hunter2', 'session=abc', 'eyj', 'deadbeef']) {
       assert.ok(!blob.includes(secret), `credential field ${secret} must be stripped`);
     }
-    assert.ok(!blob.includes('manila'), 'free email preview omits nonessential record details');
-    assert.ok(blob.includes('hun****') && blob.includes('*@b.co'), 'essential identifiers survive only in partially masked form');
+    assert.ok(blob.includes('manila'), 'licensed results preserve non-credential context');
+    assert.ok(blob.includes('hun****') && blob.includes('a@b.co'), 'email stays visible while credential values are partially masked');
     assert.equal(okRes.body.usage.remaining, 4999);
 
     // Module-specific objects and a per-corpus breakdown must survive: dropping
@@ -443,13 +487,13 @@ try {
     assert.equal(stealRes.code, 200);
     const row = stealRes.body.records[0];
     assert.ok(!JSON.stringify(row).includes('hunter2'), 'the full password must not be transmitted');
-    assert.equal(row.password, 'hun****', 'the free preview retains only the first half of the password');
+    assert.equal(row.password, 'hun****', 'credential values remain partially masked for every license session');
     assert.ok(row.redacted.includes('password'), 'credential fields are marked as partially redacted');
-    assert.ok(row.masked_fields.includes('email'), 'account identifiers carry separate masking metadata');
-    assert.equal(row.email, '*@b.co', 'email local-part is partially masked');
+    assert.equal(row.masked_fields, undefined, 'license access preserves the email identifier');
+    assert.equal(row.email, 'a@b.co', 'email identifier remains visible in the unified license access model');
     assert.equal(row.collected, '2024-05-26', 'non-sensitive context survives the minimal row projection');
 
-    // Client-supplied creds=1 must never bypass server-side free-preview masking.
+    // Client-supplied creds=1 must never bypass server-side credential masking.
     globalThis.fetch = async () => ({
       ok: true, status: 200,
       json: async () => ({
@@ -459,12 +503,20 @@ try {
     });
     const defaultCreds = await call({ module: 'email', q: 'a@b.co' });
     const forceFull = await call({ module: 'email', q: 'a@b.co', creds: '1' });
-    assert.equal(defaultCreds.body.records[0].password, 'hun****', 'default email results are half-redacted');
-    assert.equal(forceFull.body.records[0].password, 'hun****', 'a client cannot override the redaction policy with creds=1');
-    assert.ok(!JSON.stringify(forceFull.body).includes('hunter2'), 'raw credentials never appear in a free email response');
+    assert.equal(defaultCreds.body.records[0].password, 'hun****', 'default results keep credential values partially masked');
+    assert.equal(forceFull.body.records[0].password, 'hun****', 'a client cannot override server-side credential redaction with creds=1');
+    assert.ok(!JSON.stringify(forceFull.body).includes('hunter2'), 'raw credentials never appear in a licensed lookup response');
+    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({
+      ok: true, module: 'email', found: true, count: 1,
+      records: [{ source: 'Credential corpus', api_key: 'api-secret-123456', private_key: 'private-secret-123456', note: 'x'.repeat(5000), ...Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`field_${i}`, `value-${i}`])) }],
+    }) });
+    const credentialProjection = await call({ module: 'email', q: 'a@b.co' });
+    const projectedRow = credentialProjection.body.records[0];
+    assert.ok(!JSON.stringify(credentialProjection.body).includes('api-secret-123456') && !JSON.stringify(credentialProjection.body).includes('private-secret-123456'), 'API keys and private keys are masked in the server response');
+    assert.equal(projectedRow.note.length, 2001, 'oversized strings are bounded before transport');
+    assert.equal(projectedRow.fields_truncated, 24, 'oversized record objects disclose omitted fields');
 
-    // Free email breach preview caps rows per source while preserving the full
-    // source count and exposing that the returned rows are a limited sample.
+    // Licensed lookups include all source rows within transport safety bounds.
     const credentialRows = Array.from({ length: 19 }, (_, i) => ({
       source: 'Stealer Logs', email: `person${i}@example.test`, password: `password-${i}`,
     }));
@@ -475,9 +527,9 @@ try {
     const manyCreds = await call({ module: 'email', q: 'a@b.co', creds: '1' });
     assert.equal(manyCreds.body.sources.length, 1, 'the rows remain grouped under their source corpus');
     assert.equal(manyCreds.body.sources[0].count, 19, 'the reported corpus count is accurate');
-    assert.equal(manyCreds.body.sources[0].records.length, 2, 'free email lookup returns at most two rows per source');
-    assert.equal(manyCreds.body.sources[0].truncated, 17, 'the omitted row count is disclosed');
-    assert.equal(manyCreds.body.records.length, 6, 'the top-level record list is capped at six records total');
+    assert.equal(manyCreds.body.sources[0].records.length, 19, 'one license includes all rows returned by the source within transport safety caps');
+    assert.equal(manyCreds.body.sources[0].truncated, undefined, 'all returned source rows are included');
+    assert.equal(manyCreds.body.records.length, 19, 'top-level records use the same unified licensed response');
     assert.equal(manyCreds.body.records[0].password, 'passw*****', 'returned password values retain only half their characters');
 
     const multiCorpus = Array.from({ length: 20 }, (_, i) => ({
@@ -488,32 +540,15 @@ try {
       json: async () => ({ ok: true, module: 'email', found: true, count: 20, records: multiCorpus }),
     });
     const minimalBreaches = await call({ module: 'email', q: 'person@example.test', creds: '1' });
-    assert.equal(minimalBreaches.body.sources.length, 3, 'free email preview returns at most three source groups');
-    assert.equal(minimalBreaches.body.sources_omitted, 1, 'omitted source groups are disclosed');
-    assert.ok(minimalBreaches.body.sources.every((source) => source.records.length <= 2), 'every source returns no more than two rows');
-    assert.ok(!JSON.stringify(minimalBreaches.body).includes('Full Person'), 'nonessential profile detail is omitted from the minimal preview');
-    assert.ok(!JSON.stringify(minimalBreaches.body).includes('secret-value'), 'no full secret can escape the free preview');
+    assert.equal(minimalBreaches.body.sources.length, 4, 'all returned source groups are included for the single license');
+    assert.equal(minimalBreaches.body.sources_omitted, undefined, 'licensed results do not omit source groups by tier');
+    assert.ok(minimalBreaches.body.sources.every((source) => source.records.length === 5), 'all source rows are included within the transport budget');
+    assert.ok(JSON.stringify(minimalBreaches.body).includes('Full Person'), 'licensed results retain non-credential context');
+    assert.ok(!JSON.stringify(minimalBreaches.body).includes('secret-value'), 'credential secrets remain redacted in licensed results');
 
-    // The anonymous home preview can be repeated; it still returns only one
-    // minimized, partially-redacted source row per response.
-    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({
-      ok: true, module: 'email', found: true, count: 3,
-      records: [
-        { source_name: 'Guest corpus A', email: 'alice@example.test', password: 'supersecret1', full_name: 'Alice Example' },
-        { source_name: 'Guest corpus B', email: 'bob@example.test', password: 'anothersecret2', full_name: 'Bob Example' },
-      ],
-    }) });
-    const guestIp = 'guest-once-regression';
-    const guestOptions = { headers: { origin, 'x-real-ip': guestIp } };
-    const guestPreview = await call({ module: 'email', q: 'alice@example.test', guest: '1' }, guestOptions);
-    assert.equal(guestPreview.code, 200);
-    assert.equal(guestPreview.body.sources.length, 1, 'guest preview returns one source only');
-    assert.equal(guestPreview.body.sources[0].records.length, 1, 'guest preview returns one row only');
-    assert.equal(guestPreview.body.records.length, 1, 'top-level guest records are also capped to one');
-    assert.ok(!JSON.stringify(guestPreview.body).includes('supersecret1'), 'guest results are redacted server-side');
-    const repeatedGuestPreview = await call({ module: 'email', q: 'bob@example.test', guest: '1' }, guestOptions);
-    assert.equal(repeatedGuestPreview.code, 200, 'anonymous email previews can be repeated without a one-time quota');
-    assert.equal(repeatedGuestPreview.body.records.length, 1, 'repeat previews retain the small-response privacy cap');
+    // The old anonymous free preview is no longer a bypass around the license gate.
+    const publicPreview = await call({ module: 'email', q: 'alice@example.test', guest: '1' }, { headers: { authorization: undefined } });
+    assert.equal(publicPreview.code, 401, 'anonymous preview parameters cannot bypass license sign-in');
 
     // A 503 from upstream is transient per their docs; the proxy must retry
     // rather than hand the operator a timeout on the first attempt. Skip real
@@ -642,95 +677,25 @@ try {
   const consoleSource = await readFile('src/components/console/Console.tsx', 'utf8');
   assert.ok(!consoleSource.includes('proxy_gate_bypass'));
   assert.ok(!consoleSource.includes('seeing-bypass'));
-  assert.ok(!/SignInGate|sign-in required/.test(consoleSource), 'anonymous visitors can enter the console without an account');
+  assert.ok(/LicenseGate/.test(await readFile('src/App.tsx', 'utf8')), 'the workspace requires license-key sign-in');
   const authPanelSource = await readFile('src/components/AuthPanel.tsx', 'utf8');
-  assert.ok(/ACCOUNT_SIGN_IN_ENABLED/.test(authPanelSource) && /Account sign-in temporarily paused/.test(authPanelSource), 'account sign-in controls are replaced with a temporary pause notice');
+  assert.ok(/License key access active/.test(authPanelSource), 'history settings reflect the unified license-key access model');
   const authConfigSource = await readFile('src/lib/auth.config.ts', 'utf8');
   assert.ok(/ACCOUNT_SIGN_IN_ENABLED = false/.test(authConfigSource), 'the central switch pauses GitHub and Google account sign-in');
   const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels, isPublicLookupIPv4 } = await import(engineFile.href);
   const { agentConversationReply, extractAgentTarget, isAgentConfirmation, isAmbiguousBareUsername } = await load('src/lib/agent-language.ts', [
     ['from "./engine"', `from "${engineFile.href}"`],
   ]);
-  const { DAILY_LOOKUP_LIMIT_ENABLED, FREE_DAILY_LOOKUP_LIMIT, PRO_DAILY_LOOKUP_LIMIT, DAILY_LOOKUP_LIMIT, PRO_GITHUB_LOGINS, getDailyLookupLimit, isProLookupUser, isUnlimitedLookupUser, reserveDailyLookup } = await import(quotaModuleFile.href);
-  assert.equal(DAILY_LOOKUP_LIMIT_ENABLED, false, 'daily quotas are disabled for all plans');
-  assert.equal(FREE_DAILY_LOOKUP_LIMIT, 10, 'legacy free tier limit remains defined but disabled');
-  assert.equal(PRO_DAILY_LOOKUP_LIMIT, 60, 'legacy Pro tier limit remains defined but disabled');
-  assert.equal(DAILY_LOOKUP_LIMIT, PRO_DAILY_LOOKUP_LIMIT, 'usage storage supports the highest plan limit');
-  assert.ok(isUnlimitedLookupUser('github', 'FERNANDOPOLOKLOK'), 'the owner bypass is case-insensitive');
-  assert.equal(isUnlimitedLookupUser('google', 'fernandopoloklok'), false, 'the owner bypass requires GitHub identity');
-  assert.equal(getDailyLookupLimit(null, null), 10, 'legacy anonymous tier limit remains defined');
-  for (const login of ['necroworkss', 'fernandopoloklok-ship-it']) {
-    assert.equal(isProLookupUser('github', login), true, `${login} is allowlisted for Pro`);
-    assert.equal(getDailyLookupLimit('github', login), 60, `${login} retains the legacy Pro tier mapping`);
-  }
-  assert.equal(isProLookupUser('github', 'protest'), false, 'other GitHub logins are free unless explicitly allowlisted');
-  PRO_GITHUB_LOGINS.add('protest');
-  assert.equal(isProLookupUser('github', 'PROTEST'), true, 'Pro allowlist matching is case-insensitive');
-  assert.equal(getDailyLookupLimit('github', 'protest'), 60, 'allowlisted Pro users retain the legacy tier mapping');
-  assert.equal(getDailyLookupLimit('google', 'protest'), 10, 'Pro access requires GitHub identity');
-  const day = new Date('2026-12-11T12:00:00Z');
-  const tenthFreeLookup = reserveDailyLookup({ day: '2026-12-11', used: 9 }, day, FREE_DAILY_LOOKUP_LIMIT);
-  assert.equal(tenthFreeLookup.allowed, true);
-  assert.equal(tenthFreeLookup.usage.used, 10);
-  assert.equal(reserveDailyLookup(tenthFreeLookup.usage, day, FREE_DAILY_LOOKUP_LIMIT).allowed, false, 'free lookup 11 is blocked');
-  const sixtiethProLookup = reserveDailyLookup({ day: '2026-12-11', used: 59 }, day, PRO_DAILY_LOOKUP_LIMIT);
-  assert.equal(sixtiethProLookup.allowed, true);
-  assert.equal(sixtiethProLookup.usage.used, 60);
-  assert.equal(reserveDailyLookup(sixtiethProLookup.usage, day, PRO_DAILY_LOOKUP_LIMIT).allowed, false, 'Pro lookup 61 is blocked');
-  assert.equal(reserveDailyLookup(tenthFreeLookup.usage, new Date('2026-12-12T00:00:00Z'), FREE_DAILY_LOOKUP_LIMIT).usage.used, 1, 'plan quotas reset at UTC midnight');
-  const guard = await load('api/_security.ts', [['from "../src/lib/lookup-quota.js"', `from "${quotaModuleFile.href}"`]]);
+  const guard = await load('api/_security.ts');
   const guardNow = 1_800_000_000_000;
   assert.equal(guard.checkWindow('regression:burst', 2, 60_000, guardNow).allowed, true);
   assert.equal(guard.checkWindow('regression:burst', 2, 60_000, guardNow + 1).allowed, true);
-  assert.equal(guard.checkWindow('regression:burst', 2, 60_000, guardNow + 2).allowed, false, 'the server burst limiter blocks excess requests');
-  assert.equal(guard.checkWindow('regression:burst', 2, 60_000, guardNow + 60_001).allowed, true, 'expired server rate buckets reset');
-  const guardFetch = globalThis.fetch;
-  try {
-    globalThis.fetch = async (url, options) => {
-      assert.equal(String(url), 'https://api.github.com/user');
-      assert.equal(options.headers.Authorization, 'Bearer verified-token');
-      return { ok: true, json: async () => ({ login: 'fernandopoloklok', id: 42 }) };
-    };
-    assert.deepEqual(await guard.verifiedGitHubLogin({ headers: { authorization: 'Bearer verified-token' } }), { login: 'fernandopoloklok', id: 42 }, 'owner status comes from GitHub token verification');
-    assert.equal(await guard.verifiedGitHubLogin({ headers: { login: 'fernandopoloklok' } }), null, 'a client-supplied username alone never authenticates an owner');
-  } finally { globalThis.fetch = guardFetch; }
-  const redisUrlBeforePlanTests = process.env.UPSTASH_REDIS_REST_URL;
-  const redisTokenBeforePlanTests = process.env.UPSTASH_REDIS_REST_TOKEN;
-  const fetchBeforePlanTests = globalThis.fetch;
-  try {
-    delete process.env.UPSTASH_REDIS_REST_URL;
-    delete process.env.UPSTASH_REDIS_REST_TOKEN;
-    let requestNo = 0;
-    globalThis.fetch = async (_url, options) => {
-      const token = options.headers.Authorization;
-      if (token === 'Bearer free-token') return { ok: true, json: async () => ({ login: 'free-regression', id: 71001 }) };
-      if (token === 'Bearer pro-token') return { ok: true, json: async () => ({ login: 'protest', id: 71002 }) };
-      if (token === 'Bearer owner-token') return { ok: true, json: async () => ({ login: 'fernandopoloklok', id: 42 }) };
-      return { ok: false, json: async () => ({}) };
-    };
-    const callLookup = async (token) => {
-      const response = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(n) { this.statusCode = n; return this; }, json(body) { this.body = body; } };
-      const allowed = await guard.allowLookup({ headers: { authorization: `Bearer ${token}`, 'x-real-ip': `plan-test-${++requestNo}` } }, response);
-      return { allowed, response };
-    };
-    for (let i = 0; i < 70; i++) {
-      const result = await callLookup('free-token');
-      assert.equal(result.allowed.allowed, true, `anonymous/free daily lookup ${i + 1} is allowed`);
-      assert.equal(result.response.headers['X-RateLimit-Daily-Limit'], 'unlimited');
-    }
-    for (let i = 0; i < 70; i++) {
-      const result = await callLookup('pro-token');
-      assert.equal(result.allowed.allowed, true, `Pro daily lookup ${i + 1} is allowed`);
-      assert.equal(result.response.headers['X-RateLimit-Daily-Limit'], 'unlimited');
-    }
-    const ownerLookup = await callLookup('owner-token');
-    assert.equal(ownerLookup.allowed.allowed, true, 'the owner has unlimited daily server lookups');
-    assert.equal(ownerLookup.response.headers['X-RateLimit-Daily-Limit'], 'unlimited');
-  } finally {
-    globalThis.fetch = fetchBeforePlanTests;
-    if (redisUrlBeforePlanTests === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = redisUrlBeforePlanTests;
-    if (redisTokenBeforePlanTests === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN; else process.env.UPSTASH_REDIS_REST_TOKEN = redisTokenBeforePlanTests;
-  }
+  assert.equal(guard.checkWindow('regression:burst', 2, 60_000, guardNow + 2).allowed, false, 'the server short-window limiter still blocks bursts');
+  assert.equal(guard.checkWindow('regression:burst', 2, 60_000, guardNow + 60_001).allowed, true, 'expired rate buckets reset');
+  const burstResponse = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(n) { this.statusCode = n; return this; }, json(body) { this.body = body; } };
+  for (let i = 0; i < 20; i++) assert.equal(await guard.allowLookup({ headers: { 'x-real-ip': 'licensed-burst-test' } }, burstResponse), true);
+  assert.equal(await guard.allowLookup({ headers: { 'x-real-ip': 'licensed-burst-test' } }, burstResponse), false, 'the licensed API retains short-window burst protection');
+  assert.equal(burstResponse.statusCode, 429);
   const redisUrlBefore = process.env.UPSTASH_REDIS_REST_URL;
   const redisTokenBefore = process.env.UPSTASH_REDIS_REST_TOKEN;
   const fetchBeforeRedis = globalThis.fetch;
@@ -756,7 +721,7 @@ try {
     if (redisTokenBefore === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN; else process.env.UPSTASH_REDIS_REST_TOKEN = redisTokenBefore;
   }
   const guardSource = await readFile('api/_security.ts', 'utf8');
-  assert.ok(/x-real-ip/.test(guardSource) && /api\.github\.com\/user/.test(guardSource) && /kryptonite:day/.test(guardSource), 'server-side guards key by edge address or verified GitHub ID');
+  assert.ok(/x-real-ip/.test(guardSource) && /allowLookup/.test(guardSource) && !/kryptonite:day|api\.github\.com\/user/.test(guardSource), 'server-side lookup guard uses edge-address burst limits and no identity-based daily tiers');
   const mediaApi = await readFile('api/media.ts', 'utf8');
   assert.ok(/isAllowedYouTubeUrl/.test(mediaApi) && /isAllowedStreamUrl/.test(mediaApi) && /redirect: "error"/.test(mediaApi) && /allowRequest\(req, res, "media"/.test(mediaApi), 'media proxy validates YouTube and stream hosts, blocks redirects, and rate-limits');
   assert.ok(agentConversationReply('Nothing') && extractAgentTarget('Nothing') === null,
@@ -1006,32 +971,31 @@ try {
     const landing = await readFile('src/components/Landing.tsx', 'utf8');
     assert.ok(/oath-inspired-home/.test(landing) && /oath-orbit/.test(landing) && /oath-search/.test(landing) && /requestSearch\(target\)/.test(landing), 'the landing page uses the compact starfield hero and functional quick-search layout');
     assert.ok(/Breach lookup/.test(landing) && /go\("breach"\)/.test(landing) && !/bg-emerald-300|animate-ping|shadow-\[0_0_12px/.test(landing), 'home links directly to breach lookup and has no glowing status indicators');
-    assert.ok(/lookupUsage\.unlimited/.test(landing) && /reserveLookup\(\)/.test(await readFile('src/components/console/SearchView.tsx', 'utf8')), 'home advertises unlimited daily usage while lookup surfaces use the shared reservation hook');
-    assert.ok(/Try a free redacted email lookup/.test(landing) && !/guestPreviewUsed/.test(landing) && /guestPreview/.test(landing) && /guest", "1"/.test(landing), 'home offers repeatable anonymous email previews with minimized results');
-    assert.ok(landing.includes(String.raw`if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(target))`), 'landing preview validates email addresses with whitespace-aware regex escapes');
-    assert.ok(/onSubmit=\{openSearch\}/.test(landing) && /void runGuestPreview\(\)/.test(landing) && /Email preview/.test(landing), 'submitting an email from the landing search keeps the visitor on the home page');
-    assert.ok(/if \(!responseReceived\)/.test(landing) && !/GUEST_PREVIEW_STORAGE_KEY|intelz_guest_email_preview_v2|one-time preview/i.test(landing), 'preview failures remain retryable and no one-use marker remains');
+    assert.ok(/unlimited lookups/i.test(landing) && /const reserveLookup = useCallback\(\(\) => true/.test(await readFile('src/lib/store.tsx', 'utf8')), 'home advertises unlimited lookups and app-level daily reservation is a no-op');
+    assert.ok(/License key access/.test(landing) && !/guestPreview|free redacted email lookup|No account required/.test(landing), 'landing page no longer advertises anonymous free previews');
+    assert.ok(/onSubmit=\{openSearch\}/.test(landing) && /requestSearch\(target\)/.test(landing) && !/Email preview/.test(landing), 'landing search routes into the license-protected workspace');
     assert.ok(/<form className="flex flex-col gap-2 sm:flex-row" onSubmit=/.test(view) && /<Btn type="submit" kind="solid"/.test(view) && !/onClick=\{runEmail\}/.test(view), 'email exposure check is a real submit button and works on click or Enter');
     const dropdownStyles = await readFile('src/index.css', 'utf8');
     const graphParts = await readFile('src/components/console/ExposureGraphParts.tsx', 'utf8');
     assert.ok(/@keyframes intelz-dropdown-in/.test(dropdownStyles) && /prefers-reduced-motion: reduce/.test(dropdownStyles) && /intelz-dropdown-in/.test(view) && /intelz-dropdown-in/.test(graphParts), 'credential detail dropdowns animate down and honor reduced-motion preferences');
     assert.ok(!/Using Kryptonite|Querying Kryptonite|Searching Kryptonite|Kryptonite email query/i.test(view + landing), 'user-facing lookup UI avoids prohibited provider progress wording');
-    const guestProxy = await readFile('api/kryptonite.ts', 'utf8');
-    assert.ok(/new Set\(\[/.test(guestProxy) && /process\.env\.BREACH_ALLOWED_ORIGINS/.test(guestProxy) && /allowedOrigins\.has\(origin\)/.test(guestProxy), 'deployment origins extend rather than override the known app origins');
+    const licensedProxy = await readFile('api/kryptonite.ts', 'utf8');
+    assert.ok(/new Set\(\[/.test(licensedProxy) && /process\.env\.BREACH_ALLOWED_ORIGINS/.test(licensedProxy) && /allowedOrigins\.has\(origin\)/.test(licensedProxy), 'deployment origins extend rather than override the known app origins');
     const apiDiagnostics = await readFile('api/diag.ts', 'utf8');
     assert.ok(/kryptonitePreflight/.test(apiDiagnostics) && /module=password&q=diag/.test(apiDiagnostics) && /expectedOrigin: BROWSER_ORIGIN/.test(apiDiagnostics), 'API diagnostic checks Kryptonite route presence and the published origin CORS path without making a provider lookup');
     assert.ok(/const MIRROR = "https:\/\/osintape-api-fernandopoloklok-5962s-projects\.vercel\.app"/.test(apiDiagnostics) && /mirrorPreflight/.test(apiDiagnostics) && !/authspy\.vercel\.app/.test(apiDiagnostics), 'sign-in diagnostics probe the owned stable fallback instead of a third-party service');
     const deploymentSmoke = await readFile('scripts/check-api-deployment.mjs', 'utf8');
     assert.ok(!/removed legacy email breach endpoint/.test(deploymentSmoke), 'production smoke only checks supported API routes, not an intentionally removed endpoint');
-    assert.ok(/kryptonite \/me readiness/.test(deploymentSmoke), 'production smoke verifies the quota-free upstream credential readiness endpoint');
+    assert.ok(/kryptonite \/me readiness/.test(deploymentSmoke), 'production smoke verifies the upstream credential readiness endpoint');
+    assert.ok(/license key sign-in gate/.test(deploymentSmoke) && /license session verification gate/.test(deploymentSmoke), 'production smoke validates both license authentication paths without a real key');
     for (const module of ['email', 'username', 'name', 'footprint', 'telegram', 'social', 'ip']) {
       assert.ok(new RegExp(`${module} lookup gate`).test(deploymentSmoke), `production smoke validates the ${module} lookup route without calling the provider`);
     }
-    for (const file of ['api/diag.ts', 'api/kryptonite.ts', 'api/media.ts', 'api/oauth.ts']) {
+    for (const file of ['api/diag.ts', 'api/kryptonite.ts', 'api/license.ts', 'api/media.ts', 'api/oauth.ts']) {
       const source = await readFile(file, 'utf8');
       assert.ok(/from "\.\/_security\.js"/.test(source), `${file} uses Node-ESM-resolvable shared API imports`);
     }
-    assert.ok(/guestPreview \? 1/.test(guestProxy) && !/allowGuestPreview/.test(guestProxy), 'guest preview requests may repeat and each response stays minimized');
+    assert.ok(/hasValidLicense\(req\)/.test(licensedProxy) && /A valid license key session is required/.test(licensedProxy) && !/guestPreview/.test(licensedProxy), 'Kryptonite requests require a signed license session with no guest bypass');
     assert.ok(/reserveLookup\(\)/.test(await readFile('src/components/console/Runner.tsx', 'utf8')) && /reserveLookup\(\)/.test(view), 'main search and breach requests pass through the unlimited reservation hook');
     assert.ok(!/Research modes|A grounded workflow|Find a research mode|intelz-capability-extra/.test(landing), 'removed home-page feature cards and module directory do not return');
     const searchHome = await readFile('src/components/console/SearchView.tsx', 'utf8');
@@ -1039,12 +1003,16 @@ try {
     const agentView = await readFile('src/components/console/IntelligenceViews.tsx', 'utf8');
     const agentOnly = agentView.slice(agentView.indexOf('export function AgentView()'), agentView.indexOf('export function MachineView()'));
     const agentLanguage = await readFile('src/lib/agent-language.ts', 'utf8');
-    assert.ok(/reserveLookup\(\)/.test(agentOnly) && !/reserveAgentLookup\(\)/.test(agentOnly), 'Intel Agent draws from the same plan-wide daily quota as other lookup surfaces');
-    assert.ok(/lookupUsage\.unlimited/.test(agentOnly), 'Intel Agent displays unlimited daily usage');
-    const lookupQuotaSource = await readFile('src/lib/lookup-quota.ts', 'utf8');
-    assert.ok(/DAILY_LOOKUP_LIMIT_ENABLED = false/.test(lookupQuotaSource) && /FREE_DAILY_LOOKUP_LIMIT = 10/.test(lookupQuotaSource) && /PRO_DAILY_LOOKUP_LIMIT = 60/.test(lookupQuotaSource) && /PRO_GITHUB_LOGINS/.test(lookupQuotaSource), 'daily app quotas are disabled while preserving existing plan definitions');
+    assert.ok(/reserveLookup\(\)/.test(agentOnly) && !/reserveAgentLookup\(\)/.test(agentOnly), 'Intel Agent uses the same unlimited lookup path as other surfaces');
+    assert.ok(/Unlimited/.test(agentOnly), 'Intel Agent displays unlimited usage');
+    const licenseSource = await readFile('api/_license.ts', 'utf8');
+    const licenseApiSource = await readFile('api/license.ts', 'utf8');
+    assert.ok(/LICENSE_KEY/.test(licenseSource) && /LICENSE_SESSION_SECRET/.test(licenseSource) && /timingSafeEqual/.test(licenseSource), 'license key verification and signed sessions stay server-side');
+    assert.ok(/authenticateLicenseKey/.test(licenseApiSource) && /action === \"verify\"/.test(licenseApiSource), 'license endpoint supports key sign-in and session verification');
+    const appStore = await readFile('src/lib/store.tsx', 'utf8');
+    assert.ok(!/lookupUsage|FREE_DAILY_LOOKUP_LIMIT|PRO_DAILY_LOOKUP_LIMIT|PRO_GITHUB_LOGINS/.test(appStore) && /const reserveLookup = useCallback\(\(\) => true/.test(appStore), 'the store has no plan/quota mapping and permits unlimited lookup use after sign-in');
     const securitySource = await readFile('api/_security.ts', 'utf8');
-    assert.ok(/DAILY_LOOKUP_LIMIT_ENABLED/.test(securitySource) && /X-RateLimit-Daily-Limit/.test(securitySource) && /consume\(key, dailyLimit, untilUtcReset\)/.test(securitySource), 'server advertises unlimited daily lookups while retaining the enabled-quota implementation');
+    assert.ok(!/DAILY_LOOKUP_LIMIT|kryptonite:day/.test(securitySource) && /allowLookup/.test(securitySource), 'server lookup protection has no daily counters and retains only the burst guard');
     assert.ok(/extractAgentTarget\(lookupText\)/.test(agentView) && /runLookup\(targetQuery/.test(agentView) && /intelz-typing-dots/.test(agentView) && /aria-busy=\{running \|\| responding\}/.test(agentView), 'Intel Agent accepts natural lookup phrasing and exposes accessible progress grounded in actual source checks');
     assert.ok(/export function extractAgentTarget/.test(agentLanguage) && /export function agentConversationReply/.test(agentLanguage) && /Thinking…/.test(agentView) && /agentThinkingText\(/.test(agentView) && /agentLookupThinking\(/.test(agentView), 'conversational and lookup turns expose a longer, localized composing state');
     assert.ok(/isAmbiguousBareUsername\(query\)/.test(agentView) && /Search username/.test(agentView) && /No, just chatting/.test(agentView) && /nothing\|nothing else/.test(agentLanguage), 'a bare word is confirmed before lookup and “Nothing” is treated conversationally');
@@ -1056,8 +1024,8 @@ try {
     assert.ok(/traceModuleLabel \|\| "Intel Agent"/.test(view) && /EmailExposureDashboard/.test(view) && /Password exposure lookup graph/.test(view), 'Intel Agent, email, and password results each expose a graph');
     assert.ok(/const GREETINGS = \[/.test(view) && /pick\(GREETINGS\)/.test(view), 'Tracer uses varied conversational greetings');
     assert.ok(/openCorpora\[key\] !== false/.test(view), 'all returned corpus rows are expanded by default');
-    assert.ok(/const krypCreds = false/.test(view), 'the free preview cannot locally enable full credentials');
-    assert.ok(/Breach lookup/.test(view) && /up to 3 source groups, 2 rows each/.test(view), 'the breach lookup tab advertises its minimal free result cap');
+    assert.ok(/const krypCreds = false/.test(view), 'license access never disables server-side credential masking');
+    assert.ok(/Breach lookup/.test(view) && /One license · unlimited lookups/.test(view), 'the breach lookup tab presents the single unlimited license model');
     assert.ok(/partially redacted/.test(view) && !/Show credential fields/.test(view), 'the UI describes permanent partial masking and has no full-credential toggle');
     assert.ok(!/g\.records\.slice\(0, 8\)/.test(view), 'UI does not add an unrelated silent row cap');
     assert.ok(/not included in this response/.test(view), 'a corpus larger than the returned sample is disclosed');
