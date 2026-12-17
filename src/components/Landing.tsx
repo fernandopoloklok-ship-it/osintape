@@ -13,6 +13,8 @@ const QUICK_FACTS = [
   { icon: LockKeyhole, label: "Privacy-aware", detail: "Sensitive checks stay local when possible" },
 ];
 
+const GUEST_PREVIEW_STORAGE_KEY = "intelz_guest_email_preview_v2";
+
 export default function Landing({ onEnter }: { onEnter: () => void }) {
   const { requestSearch, go, lookupUsage } = useStore();
   const [query, setQuery] = useState("");
@@ -22,7 +24,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
   const [guestPreview, setGuestPreview] = useState<{ sources?: Array<{ name: string; count: number; records: unknown[] }>; count?: number } | null>(null);
 
   useEffect(() => {
-    try { setGuestPreviewUsed(localStorage.getItem("intelz_guest_email_preview_v1") === "used"); }
+    try { setGuestPreviewUsed(localStorage.getItem(GUEST_PREVIEW_STORAGE_KEY) === "used"); }
     catch { setGuestPreviewUsed(false); }
   }, []);
 
@@ -37,7 +39,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
     setGuestPreview(null);
     setGuestPreviewBusy(true);
     setGuestPreviewUsed(true);
-    try { localStorage.setItem("intelz_guest_email_preview_v1", "used"); } catch { /* server also limits by network */ }
+    try { localStorage.setItem(GUEST_PREVIEW_STORAGE_KEY, "used"); } catch { /* server also limits by network */ }
     let responseReceived = false;
     try {
       const url = new URL(loadKryptoniteProxy());
@@ -54,7 +56,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
       if (!response.ok) {
         if (response.status === 501 || response.status === 503) {
           setGuestPreviewUsed(false);
-          try { localStorage.removeItem("intelz_guest_email_preview_v1"); } catch { /* ignore */ }
+          try { localStorage.removeItem(GUEST_PREVIEW_STORAGE_KEY); } catch { /* ignore */ }
         }
         if (response.status === 429) throw new Error("This network has already used its one anonymous preview.");
         throw new Error(response.status === 501 || response.status === 503
@@ -68,7 +70,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
         // preview handler; don't strand the visitor behind the local one-use
         // marker. The API still enforces its own one-use counter if it did run.
         setGuestPreviewUsed(false);
-        try { localStorage.removeItem("intelz_guest_email_preview_v1"); } catch { /* ignore */ }
+        try { localStorage.removeItem(GUEST_PREVIEW_STORAGE_KEY); } catch { /* ignore */ }
         setGuestPreviewError("The preview service could not be reached. Check that its public access is enabled, then retry.");
       } else {
         setGuestPreviewError(error instanceof Error ? error.message : "The preview could not be completed.");
