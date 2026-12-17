@@ -678,12 +678,16 @@ try {
   assert.ok(!consoleSource.includes('proxy_gate_bypass'));
   assert.ok(!consoleSource.includes('seeing-bypass'));
   assert.ok(/LicenseGate/.test(await readFile('src/App.tsx', 'utf8')), 'the workspace requires license-key sign-in');
+  const licenseGateSource = await readFile('src/components/LicenseGate.tsx', 'utf8');
+  assert.ok(/AllSeeingEye/.test(licenseGateSource) && />Authorize<\/div>/.test(licenseGateSource)
+    && !/One license key|Your key is verified|emerald-300/.test(licenseGateSource),
+    'license authorization uses the site emblem, monochrome palette, and simplified header/footer');
   const authPanelSource = await readFile('src/components/AuthPanel.tsx', 'utf8');
   assert.ok(/License key access active/.test(authPanelSource), 'history settings reflect the unified license-key access model');
   const authConfigSource = await readFile('src/lib/auth.config.ts', 'utf8');
   assert.ok(/ACCOUNT_SIGN_IN_ENABLED = false/.test(authConfigSource), 'the central switch pauses GitHub and Google account sign-in');
   const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels, isPublicLookupIPv4 } = await import(engineFile.href);
-  const { agentConversationReply, extractAgentTarget, isAgentConfirmation, isAmbiguousBareUsername } = await load('src/lib/agent-language.ts', [
+  const { agentConversationReply, extractAgentTarget, isAgentConfirmation, isAmbiguousBareUsername, detectAgentLanguage, agentThinkingText, agentLookupThinking } = await load('src/lib/agent-language.ts', [
     ['from "./engine"', `from "${engineFile.href}"`],
   ]);
   const guard = await load('api/_security.ts');
@@ -735,8 +739,24 @@ try {
     'natural-language username commands extract their identifier');
   assert.equal(extractAgentTarget('Hey, could you please search for the username @northstar on GitHub?'), '@northstar',
     'polite conversational wrappers and platform qualifiers do not contaminate the extracted handle');
+  assert.equal(extractAgentTarget('What can you find about Jane Doe?'), 'Jane Doe',
+    'question-form research requests extract a multiword target');
+  assert.equal(extractAgentTarget('Could you check whether user northstar has any public profiles?'), 'northstar',
+    'indirect check-if requests reduce to the named target rather than the whole sentence');
+  assert.equal(extractAgentTarget('Could you see if there’s anything on the account belonging to northstar and tell me what turns up?'), 'northstar',
+    'long polite requests with follow-up wording still extract the intended account');
+  assert.equal(extractAgentTarget('Could you look up someone?'), null,
+    'an unspecified person is not submitted as a literal username');
   assert.ok(agentConversationReply('THANK YOU SO MUCH!') && agentConversationReply('how are you today?'),
     'the local conversation matcher normalizes casing, punctuation, and common phrase variants');
+  assert.ok(agentConversationReply("Hey Tracer, how’s your day going?") && agentConversationReply("Hello, hope you’re doing well!"),
+    'greetings and friendly multiword openers receive conversational replies');
+  assert.match(agentConversationReply("I’m new here, what kinds of things can you check?") || '', /source-backed lookups/i,
+    'open-ended onboarding questions explain supported search tasks');
+  assert.equal(detectAgentLanguage('Kamusta, Tracer!'), 'tl', 'Tagalog greeting variants are detected');
+  assert.equal(agentThinkingText('hello', 2), 'Putting together a clear, source-aware reply…', 'the composed state advances through staged reply preparation');
+  assert.match(agentLookupThinking('check @northstar', 2), /Preparing the enabled source checks/,
+    'lookup preparation explains the source-planning stage without claiming generative reasoning');
   for (const [phrase, notEnglish] of [
     ['Hola', 'Hey!'], ['Nada', 'No problem'], ['Gracias', 'You’re welcome'],
     ['Kumusta', 'Hey!'], ['Wala muna', 'No problem'], ['Salamat', 'You’re welcome'],
