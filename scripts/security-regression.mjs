@@ -650,8 +650,10 @@ try {
   assert.ok(isUnlimitedLookupUser('github', 'FERNANDOPOLOKLOK'), 'the owner bypass is case-insensitive');
   assert.equal(isUnlimitedLookupUser('google', 'fernandopoloklok'), false, 'the owner bypass requires GitHub identity');
   assert.equal(getDailyLookupLimit(null, null), 10, 'anonymous users receive the free plan limit');
-  assert.equal(isProLookupUser('github', 'necroworkss'), true, 'the requested GitHub login is allowlisted for Pro');
-  assert.equal(getDailyLookupLimit('github', 'necroworkss'), 60, 'the Pro allowlist grants the 60/day tier');
+  for (const login of ['necroworkss', 'fernandopoloklok-ship-it']) {
+    assert.equal(isProLookupUser('github', login), true, `${login} is allowlisted for Pro`);
+    assert.equal(getDailyLookupLimit('github', login), 60, `${login} receives the Pro 60/day tier`);
+  }
   assert.equal(isProLookupUser('github', 'protest'), false, 'other GitHub logins are free unless explicitly allowlisted');
   PRO_GITHUB_LOGINS.add('protest');
   assert.equal(isProLookupUser('github', 'PROTEST'), true, 'Pro allowlist matching is case-insensitive');
