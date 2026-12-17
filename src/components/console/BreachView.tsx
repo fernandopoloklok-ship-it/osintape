@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { BarChart3, Bot, ChevronDown, ChevronUp, Database, ExternalLink, KeyRound, Lock, MessageCircle, Radar, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, Skull, UserRound } from "lucide-react";
+import { BarChart3, Bot, ChevronDown, ChevronUp, Database, ExternalLink, KeyRound, Lock, Radar, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, Skull, UserRound } from "lucide-react";
 import type { BreachResult } from "../../lib/breach";
 import type { KryptoniteLookupResult } from "../../lib/kryptonite";
 import { DEFAULT_OPTS, planModules } from "../../lib/engine";
@@ -13,6 +13,8 @@ import { Btn, CopyBtn, Empty, KV, Panel, Tag, inputCls } from "../ui";
 import { ViewHead } from "./Shell";
 import { cn } from "../../utils/cn";
 import EmailExposureDashboard from "./EmailExposureDashboard";
+import LiveSignalGlobe from "../LiveSignalGlobe";
+import { fieldHint, isSensitiveField, maskedFieldSummary, readableFieldLabel } from "./ExposureGraphParts";
 
 /* ------------------------------ result card ------------------------------ */
 
@@ -188,7 +190,7 @@ function readableValue(value: unknown): string {
   if (typeof value === "string" && /^hidden:\d+$/i.test(value.trim())) return `${value.trim()} · placeholder returned by source`;
   if (Array.isArray(value)) return value.map(readableValue).join(" · ");
   if (typeof value === "object") {
-    return Object.entries(value as Record<string, unknown>).map(([key, nested]) => `${key}: ${readableValue(nested)}`).join(" · ");
+    return Object.entries(value as Record<string, unknown>).map(([key, nested]) => `${readableFieldLabel(key)}: ${readableValue(nested)}`).join(" · ");
   }
   return String(value);
 }
@@ -255,8 +257,8 @@ function PossibleAccountCard({ record, index, showCredentials }: { record: unkno
         <dl className="mt-3 grid grid-cols-[minmax(84px,.38fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t border-ink-800 pt-3">
           {[...rows, ...otherFields.map(([key, value]) => ({ key, value }))].map(({ key, value }, rowIndex) => (
             <div key={`${key}:${rowIndex}`} className="contents">
-              <dt className="text-[9px] font-mono uppercase tracking-wider text-ink-500">{key}</dt>
-              <dd className="min-w-0 break-words text-[11px] leading-relaxed text-ink-200">{readableValue(value)}</dd>
+              <dt className="text-[10px] font-medium leading-snug text-ink-400">{readableFieldLabel(key)}<span className="mt-0.5 block font-mono text-[8px] font-normal normal-case tracking-wide text-ink-600">{key}</span></dt>
+              <dd className="min-w-0 break-words text-[11px] leading-relaxed text-ink-200">{readableValue(value)}{isSensitiveField(key) && <span className="mt-0.5 block text-[9px] leading-snug text-ink-500">{fieldHint(key)}</span>}</dd>
             </div>
           ))}
         </dl>
@@ -343,13 +345,13 @@ function ExpandableGraphRecord({ record, index, source, showCredentials }: { rec
         <ChevronDown size={13} className="shrink-0 text-ink-500 transition-transform group-open:rotate-180" />
       </summary>
       <div className="intelz-dropdown-in border-t border-ink-800 px-3 py-3">
-        {redacted.length > 0 && <p className="mb-2 rounded-md border border-amberish/20 bg-amberish/5 px-2 py-1.5 text-[10px] text-amberish">Credential fields partially masked for safety: {redacted.join(", ")}</p>}
+        {redacted.length > 0 && <p className="mb-2 rounded-md border border-amberish/20 bg-amberish/5 px-2 py-1.5 text-[10px] text-amberish">Credential fields partially masked for safety: {maskedFieldSummary(redacted)}</p>}
         {fields.length ? (
-          <dl className="grid grid-cols-[minmax(90px,.35fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5">
+          <dl className="grid grid-cols-[minmax(112px,.38fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5">
             {fields.map(([key, value]) => (
               <div key={key} className="contents">
-                <dt className="break-words font-mono text-[9px] uppercase tracking-wider text-ink-500">{key.replace(/[_-]+/g, " ")}</dt>
-                <dd className="min-w-0 break-words text-[11px] leading-relaxed text-ink-200">{readableValue(value)}</dd>
+                <dt className="break-words text-[10px] font-medium leading-snug text-ink-400">{readableFieldLabel(key)}<span className="mt-0.5 block font-mono text-[8px] font-normal normal-case tracking-wide text-ink-600">{key.replace(/[_-]+/g, " ")}</span></dt>
+                <dd className="min-w-0 break-words text-[11px] leading-relaxed text-ink-200">{readableValue(value)}{isSensitiveField(key) && <span className="mt-0.5 block text-[9px] leading-snug text-ink-500">{fieldHint(key)}</span>}</dd>
               </div>
             ))}
           </dl>
@@ -455,16 +457,17 @@ function CorporaCards({ data, onPivot, showCredentials }: {
           <div className="mb-1 inline-flex items-center gap-1.5 rounded-lg border border-danger/30 bg-danger/10 px-2 py-1 text-xs text-danger">
             <Lock size={11} />
             {redacted.length > 0
-              ? `Credential fields partially masked · ${redacted.join(", ")}`
+              ? `Credential fields partially masked · ${maskedFieldSummary(redacted)}`
               : `${hiddenFields} credential field${hiddenFields === 1 ? "" : "s"} hidden`}
           </div>
         )}
-        <dl className="grid grid-cols-[minmax(78px,.35fr)_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-lg border border-ink-800 bg-ink-950/70 p-3">
+        <dl className="grid grid-cols-[minmax(112px,.38fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg border border-ink-800 bg-ink-950/70 p-3">
           {entries.map(([k, v]) => (
             <div key={k} className="contents">
-              <dt className="break-words font-mono text-[9px] uppercase tracking-wider text-ink-500">{k.replace(/[_-]+/g, " ")}</dt>
+              <dt className="break-words text-[10px] font-medium leading-snug text-ink-400">{readableFieldLabel(k)}<span className="mt-0.5 block font-mono text-[8px] font-normal normal-case tracking-wide text-ink-600">{k.replace(/[_-]+/g, " ")}</span></dt>
               <dd className="min-w-0 break-words text-[11px] leading-relaxed text-ink-200">
                 {readableValue(credentialSafe(v, showCredentials, k))}
+                {isSensitiveField(k) && <span className="mt-0.5 block text-[9px] leading-snug text-ink-500">{fieldHint(k)}</span>}
               </dd>
             </div>
           ))}
@@ -666,11 +669,11 @@ function CorporaCards({ data, onPivot, showCredentials }: {
             {shownList
               ? shownList.map((record, index) => recordRows(record, index, e.name))
               : shownEntries
-                ? <dl className="grid grid-cols-[minmax(78px,.35fr)_minmax(0,1fr)] gap-x-3 gap-y-1 rounded-lg border border-ink-800 bg-ink-950/70 p-3">
+                ? <dl className="grid grid-cols-[minmax(112px,.38fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg border border-ink-800 bg-ink-950/70 p-3">
                     {shownEntries.map(([k, v]) => (
                       <div key={k} className="contents">
-                        <dt className="break-words font-mono text-[9px] uppercase tracking-wider text-ink-500">{k.replace(/[_-]+/g, " ")}</dt>
-                        <dd className="min-w-0 break-words text-[11px] leading-relaxed text-ink-200">{readableValue(v)}</dd>
+                        <dt className="break-words text-[10px] font-medium leading-snug text-ink-400">{readableFieldLabel(k)}<span className="mt-0.5 block font-mono text-[8px] font-normal normal-case tracking-wide text-ink-600">{k.replace(/[_-]+/g, " ")}</span></dt>
+                        <dd className="min-w-0 break-words text-[11px] leading-relaxed text-ink-200">{readableValue(v)}{isSensitiveField(k) && <span className="mt-0.5 block text-[9px] leading-snug text-ink-500">{fieldHint(k)}</span>}</dd>
                       </div>
                     ))}
                   </dl>
@@ -717,7 +720,7 @@ function LiveTraceGraph({ data, target, busy, showCredentials }: { data: Krypton
   return (
     <section className="rounded-2xl border border-ink-750 bg-gradient-to-br from-ink-900 to-ink-950 overflow-hidden">
       <header className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-ink-800">
-        <div className="grid size-8 place-items-center rounded-xl bg-signal/10 text-signal"><MessageCircle size={16} /></div>
+        <div className="size-10 shrink-0 overflow-hidden rounded-full border border-sky-300/20 bg-black/80 shadow-[0_0_24px_rgba(70,145,230,.12)]"><LiveSignalGlobe className="size-full" scanning={busy} /></div>
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold text-ink-100">Live trace</h3>
           <p className="text-xs text-ink-500">Sources ranked by returned records · largest first</p>
@@ -747,8 +750,9 @@ function LiveTraceGraph({ data, target, busy, showCredentials }: { data: Krypton
               return <g key={`${source.name}:${index}`} role="button" tabIndex={0} aria-label={`Open ${source.name}: ${returned} returned rows`} aria-pressed={selected}
                 className="cursor-pointer outline-none" onClick={openSource}
                 onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openSource(); } }}>
-                <path d={`M 154 ${rootY} C 230 ${rootY}, 230 ${y}, 294 ${y}`} fill="none" stroke="url(#trace-line)" strokeWidth={selected ? 3 : 1.5} />
-                <path d={`M 314 ${y} C 395 ${y}, 395 ${y}, 478 ${y}`} fill="none" stroke={color} strokeOpacity={selected ? 1 : .55} strokeWidth={selected ? 3 : 1.5} />
+                <path d={`M 154 ${rootY} C 230 ${rootY}, 230 ${y}, 294 ${y}`} pathLength={1} fill="none" stroke="url(#trace-line)" strokeWidth={selected ? 3 : 1.5} className={busy ? "intelz-lookup-edge intelz-lookup-edge--active" : "intelz-lookup-edge"} style={{ animationDelay: `${index * 55}ms` }} />
+                <path d={`M 314 ${y} C 395 ${y}, 395 ${y}, 478 ${y}`} pathLength={1} fill="none" stroke={color} strokeOpacity={selected ? 1 : .55} strokeWidth={selected ? 3 : 1.5} className={busy ? "intelz-lookup-edge intelz-lookup-edge--active" : "intelz-lookup-edge"} style={{ animationDelay: `${index * 55 + 120}ms` }} />
+                {busy && <circle cx="300" cy={y} r="12" fill="none" stroke="#8cbfff" strokeOpacity=".65" className="intelz-lookup-node-pulse" />}
                 <circle cx="300" cy={y} r={selected ? 9 : 7} fill="#171717" stroke={color} strokeWidth={selected ? 3 : 2} />
                 <circle cx="484" cy={y} r={selected ? 9 : 7} fill={color} fillOpacity=".9" />
                 <text x="324" y={y - 3} fill="#e7e7e7" fontSize="12" fontWeight="600">{source.name.length > 26 ? `${source.name.slice(0, 24)}…` : source.name}</text>
@@ -757,6 +761,7 @@ function LiveTraceGraph({ data, target, busy, showCredentials }: { data: Krypton
                 {reported > returned ? <text x="620" y={y + 4} fill="#c1c1c1" fontSize="10">of {reported.toLocaleString()} reported</text> : null}
               </g>;
             })}
+            {busy && <circle cx="132" cy={rootY} r="28" fill="none" stroke="#8cbfff" strokeOpacity=".6" className="intelz-lookup-node-pulse" />}
             <circle cx="132" cy={rootY} r="20" fill="#171717" stroke="#e7e7e7" strokeOpacity=".5" />
             <text x="132" y={rootY + 4} textAnchor="middle" fill="#e7e7e7" fontSize="10" fontWeight="700">Q</text>
             <text x="12" y={rootY + 40} fill="#a1a1a1" fontSize="10">{target.length > 20 ? `${target.slice(0, 18)}…` : target}</text>

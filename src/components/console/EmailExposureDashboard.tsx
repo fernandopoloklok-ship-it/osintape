@@ -3,6 +3,7 @@ import { Activity, AlertTriangle, AtSign, Database, Layers3, Search, ShieldCheck
 import type { BreachResult } from "../../lib/breach";
 import type { KryptoniteLookupResult } from "../../lib/kryptonite";
 import { cn } from "../../utils/cn";
+import LiveSignalGlobe from "../LiveSignalGlobe";
 import { ExpandableGraphRecord, sectionOf } from "./ExposureGraphParts";
 
 type SourceNode = { id: string; name: string; records: unknown[]; reported: number; section: "stealer" | "breach" | "social" | "other" };
@@ -124,8 +125,8 @@ export default function EmailExposureDashboard({ data, summary, target, showCred
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1.55fr)_minmax(260px,.75fr)]">
         <section className="overflow-hidden rounded-2xl border border-ink-700 bg-ink-950/80">
           <div className="flex flex-wrap items-center gap-3 border-b border-ink-800 px-4 py-3">
-            <span className="grid size-8 place-items-center rounded-lg bg-white/[.04] text-ink-100"><Activity size={15} /></span>
-            <div className="min-w-0 flex-1"><h3 className="text-xs font-semibold text-ink-100">Source relationship map</h3><p className="mt-0.5 text-[10px] text-ink-500">Choose a source node to inspect its returned records</p></div>
+            <span className="size-10 shrink-0 overflow-hidden rounded-full border border-sky-300/20 bg-black/80 shadow-[0_0_24px_rgba(70,145,230,.12)]"><LiveSignalGlobe className="size-full" /></span>
+            <div className="min-w-0 flex-1"><h3 className="text-xs font-semibold text-ink-100">Source relationship map</h3><p className="mt-0.5 text-[10px] text-ink-500">Globe is illustrative; select a source to inspect returned records</p></div>
             <span className="font-mono text-[9px] text-ink-500">{graphNodes.length} node{graphNodes.length === 1 ? "" : "s"}</span>
           </div>
           <div className="overflow-x-auto p-3 sm:p-4">

@@ -252,12 +252,24 @@ try {
   const licenseVerified = await licenseRequest({ action: 'verify' }, `Bearer ${licenseLogin.body.token}`);
   assert.equal(licenseVerified.code, 200, 'issued license session verifies through the API');
   assert.equal(licenseVerified.body.tier, 'regular', 'regular login receives the quota-limited tier');
+  assert.equal(licenseVerified.body.accountId, licenseLogin.body.accountId, 'the verified token retains its stable account scope');
+  assert.match(licenseLogin.body.accountId, /^[A-Za-z0-9_-]{20,100}$/, 'license account scope is opaque and key-safe');
+  const { licenseAccountId } = await load('src/lib/license.ts');
+  assert.equal(licenseAccountId(licenseLogin.body.token), licenseLogin.body.accountId, 'browser derives storage scope from the signed session');
   assert.equal((await licenseRequest({ action: 'login-owner', key: 'wrong-owner' })).code, 401, 'incorrect ownership key is refused');
   const ownerLogin = await licenseRequest({ action: 'login-owner', key: 'security-regression-owner-key' });
   assert.equal(ownerLogin.code, 200, 'configured ownership key can sign in');
   assert.equal(ownerLogin.body.tier, 'owner', 'ownership key receives the unlimited owner tier');
+  assert.notEqual(ownerLogin.body.accountId, licenseLogin.body.accountId, 'owner and regular licenses have isolated data scopes');
   const ownerVerified = await licenseRequest({ action: 'verify' }, `Bearer ${ownerLogin.body.token}`);
   assert.equal(ownerVerified.body.tier, 'owner', 'owner tier survives signed-session verification');
+  assert.equal(ownerVerified.body.accountId, ownerLogin.body.accountId, 'owner account scope remains stable on verify');
+  const configuredLicenseKey = process.env.LICENSE_KEY;
+  const secondLicenseKey = 'security-regression-second-key';
+  process.env.LICENSE_KEY = secondLicenseKey;
+  const secondLicense = licenseCore.authenticateLicenseKey(secondLicenseKey);
+  process.env.LICENSE_KEY = configuredLicenseKey;
+  assert.ok(secondLicense && secondLicense.accountId !== licenseLogin.body.accountId, 'different regular license keys receive separate account scopes');
   const regularReserve = await licenseRequest({ action: 'reserve', kind: 'general' }, `Bearer ${licenseLogin.body.token}`);
   assert.equal(regularReserve.code, 200, 'valid regular sessions reserve against the server-side daily quota');
   const ownerReserve = await licenseRequest({ action: 'reserve', kind: 'agent' }, `Bearer ${ownerLogin.body.token}`);
@@ -723,7 +735,7 @@ try {
   assert.ok(/License key access active/.test(authPanelSource), 'history settings reflect the unified license-key access model');
   const authConfigSource = await readFile('src/lib/auth.config.ts', 'utf8');
   assert.ok(/ACCOUNT_SIGN_IN_ENABLED = false/.test(authConfigSource), 'the central switch pauses GitHub and Google account sign-in');
-  const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels, isPublicLookupIPv4 } = await import(engineFile.href);
+  const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels, isPublicLookupIPv4, normalize } = await import(engineFile.href);
   const { agentConversationReply, extractAgentTarget, isAgentConfirmation, isAmbiguousBareUsername, detectAgentLanguage, agentThinkingText, agentLookupThinking } = await load('src/lib/agent-language.ts', [
     ['from "./engine"', `from "${engineFile.href}"`],
   ]);
@@ -832,8 +844,15 @@ try {
   assert.equal(isAgentConfirmation('hindi'), 'no');
   assert.equal(isAgentConfirmation('はい'), 'yes');
   const usernamePlan = planModules('sample', 'username', DEFAULT_OPTS);
-  assert.deepEqual(usernamePlan.map((module) => module.name), ['Kryptonite · Username'],
-    'username lookups call Kryptonite only, with no platform probes, web pivots, or presence sweep');
+  assert.deepEqual(usernamePlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase', 'Kryptonite · Username'],
+    'username lookups include source-backed platform checks and Kryptonite without heuristic sweeps');
+  const accountPlan = planModules('sample', 'accounts', DEFAULT_OPTS);
+  assert.deepEqual(accountPlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase'],
+    'social-account mode checks real public profile sources including TikTok');
+  assert.ok(!accountPlan.some((module) => /kryptonite/i.test(module.name)), 'account-only mode avoids breach/corpus queries');
+  assert.equal(normalize('@sample', 'accounts'), 'sample', 'account mode normalizes the @ prefix');
+  assert.equal(normalize('@sample', 'username'), 'sample', 'automatic username mode accepts the @ prefix');
+  assert.equal(normalize('https://www.tiktok.com/@sample?lang=en', 'accounts'), 'sample', 'account mode extracts handles from profile URLs');
   for (const [query, type] of [
     ['8.8.8.8', 'ip'], ['123456789012345678', 'discord'],
   ]) {
@@ -841,8 +860,21 @@ try {
       `${type} lookup does not automatically call Kryptonite`);
   }
   const usernameOnly = planModules('sample', 'username', DEFAULT_OPTS, ['github', 'dorks']);
-  assert.equal(usernameOnly.length, 0, 'username mode cannot enable non-Kryptonite modules through a source filter');
+  assert.deepEqual(usernameOnly.map((module) => module.name), ['GitHub'], 'source filters can select a single real platform adapter');
+  assert.deepEqual(planModules('sample', 'accounts', DEFAULT_OPTS, ['tiktok']).map((module) => module.name), ['TikTok'],
+    'the dedicated TikTok lookup shares the account finder source adapter');
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({
+    data: { user: { id: 'tiktok-id', uniqueId: 'sample', nickname: 'Sample', verified: false }, stats: { followerCount: 42 } },
+  }) });
+  const tiktokAccount = await planModules('sample', 'accounts', DEFAULT_OPTS, ['tiktok'])[0].run();
+  assert.equal(tiktokAccount.status, 'ok', 'TikTok account confirmation comes from the live profile relay');
+  assert.ok(tiktokAccount.rows.some((row) => row.k === 'nickname' && row.v === 'Sample'));
+  assert.ok(tiktokAccount.note.includes('matching handle alone does not establish'), 'platform hits are not presented as same-person identity proof');
+  assert.ok(!/pattern index|probable live profile/i.test(JSON.stringify(tiktokAccount)), 'TikTok does not substitute a heuristic account claim');
   const plannedEmailSources = planModules('a@b.co', 'email', DEFAULT_OPTS).map((m) => m.name);
+  const profilePivots = await planModules('sample@example.org', 'email', DEFAULT_OPTS, ['handle sweep'])[0].run();
+  assert.equal(profilePivots.title, 'Profile pivots');
+  assert.ok(!/probable|no signal|presence/i.test(JSON.stringify(profilePivots)), 'manual profile links do not invent account-presence evidence');
   assert.ok(plannedEmailSources.some((name) => /kryptonite/i.test(name)), 'email Tracer includes Kryptonite');
   assert.ok(!plannedEmailSources.some((name) => /hibp|xposedornot/i.test(name)), 'email lookups do not query HIBP or XposedOrNot');
   assert.ok(KRYPTONITE_MODULES.some(({ id }) => id === 'email') && !KRYPTONITE_MODULES.some(({ id }) => id === 'discord'),
@@ -860,7 +892,7 @@ try {
       profile: { username: 'sample', display_name: 'Sample profile' },
     }) };
   };
-  const usernameResult = await usernamePlan[0].run();
+  const usernameResult = await usernamePlan.find((module) => module.name === 'Kryptonite · Username').run();
   assert.ok(usernameRequest.includes('module=username') && usernameRequest.includes('q=sample'),
     'username lookup makes a single request to the Kryptonite username module');
   assert.equal(usernameResult.title, 'Kryptonite · Username');
@@ -1018,14 +1050,16 @@ try {
   const memory = new Map();
   globalThis.localStorage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
   const { loadCases, saveCases } = await load('src/lib/cases.ts');
-  assert.deepEqual(loadCases(), []);
+  const scopeA = 'a'.repeat(43), scopeB = 'b'.repeat(43);
+  assert.deepEqual(loadCases(scopeA), []);
   const caseFile = { id: 'c1', title: 'Test', subject: 'sample', status: 'open', created: 1, updated: 1, details: 'Source: public profile', notes: 'Unverified lead', reports: [] };
-  saveCases([caseFile]);
-  assert.deepEqual(loadCases(), [caseFile]);
+  saveCases(scopeA, [caseFile]);
+  assert.deepEqual(loadCases(scopeA), [caseFile]);
+  assert.deepEqual(loadCases(scopeB), [], 'another license scope cannot load the first account case');
   memory.set('seeing_eye_cases_v1', '{invalid');
-  assert.deepEqual(loadCases(), []);
-  saveCases([]);
-  assert.deepEqual(loadCases(), []);
+  assert.deepEqual(loadCases(scopeA), [caseFile], 'unscoped legacy cases are never merged into a license account');
+  saveCases(scopeA, []);
+  assert.deepEqual(loadCases(scopeA), []);
   /* ---------------- credential visibility ---------------- */
   {
     // Rows must not be silently dropped in render: the card has to know the
@@ -1120,10 +1154,27 @@ try {
     assert.ok(/KryptoniteUsernameCard/.test(results) && /Profile details/.test(results) && /Leak & corpus records/.test(results), 'username results use readable profile and source-grouped record cards instead of raw JSON dumps');
     assert.ok(/group\.records\.map/.test(results) && /group\.count > group\.returned/.test(results), 'all returned source rows are rendered and unreturned counts are disclosed');
     assert.ok(/organizeResults/.test(results), 'shared result ordering keeps primary evidence ahead of search pivots');
-    for (const file of ['Runner.tsx', 'SearchView.tsx', 'PlatformViews.tsx', 'IntelligenceViews.tsx']) {
+    for (const file of ['Runner.tsx', 'SearchView.tsx', 'IntelligenceViews.tsx']) {
       const view = await readFile(`src/components/console/${file}`, 'utf8');
       assert.ok(/organizeResults\(results\)/.test(view), `${file} uses the organized result order`);
     }
+    const authorizedSearch = await readFile('src/components/console/SearchView.tsx', 'utf8');
+    assert.ok(/LiveSignalGlobe/.test(authorizedSearch) && /Authorized research workspace/.test(authorizedSearch), 'authorized search home includes the animated globe');
+    const platformViews = await readFile('src/components/console/PlatformViews.tsx', 'utf8');
+    assert.ok(/type="accounts" only=\{\["TikTok"\]\}/.test(platformViews), 'TikTok view uses the shared source-backed account runner');
+
+    const storeSource = await readFile('src/lib/store.tsx', 'utf8');
+    assert.ok(/KEY_PREFIX = "intelz_account_v2:"/.test(storeSource) && /storageKey\(licenseScope\)/.test(storeSource), 'local history is stored under a per-license namespace');
+    assert.ok(/LEGACY_SHARED_KEYS\.forEach\(\(key\) => localStorage\.removeItem\(key\)\)/.test(storeSource) && !/localStorage\.setItem\(KEY,/.test(storeSource), 'unscoped legacy records are discarded, not assigned to another account');
+    const casesSource = await readFile('src/lib/cases.ts', 'utf8');
+    assert.ok(/KEY_PREFIX = "intelz_cases_v2:"/.test(casesSource) && /storageKey\(accountId\)/.test(casesSource), 'case files are stored under the active license account');
+    const grabifySource = await readFile('src/components/console/Grabify.tsx', 'utf8');
+    assert.ok(/intelz_grabs_v2:/.test(grabifySource) && /accountKey\(LOG_PREFIX, accountId\)/.test(grabifySource), 'capture records and generated links are license-scoped');
+    assert.ok(!/loadLocal\(\); log\.unshift/.test(grabifySource), 'public capture pages do not persist visitor data to a shared local log');
+    const cloudSource = await readFile('src/lib/cloud.ts', 'utf8');
+    assert.ok(/research_scoped/.test(cloudSource) && /WHERE account_id = '\$\{accountId\}'/.test(cloudSource), 'cloud history reads are filtered by signed license account scope');
+    assert.ok(/snapshot:\$\{accountId\}/.test(cloudSource) && /hydratedScope !== snap\.accountId/.test(cloudSource), 'cloud preferences and writes cannot cross license scopes');
+    assert.ok(/GIST_KEY_PREFIX/.test(cloudSource) && /GFILE_KEY_PREFIX/.test(cloudSource), 'cloud file caches are scoped to the authenticated provider identity');
 
     const proxy = await readFile('api/kryptonite.ts', 'utf8');
     assert.ok(/truncated: recs\.length - ROWS_PER_SOURCE/.test(proxy), 'the proxy states how many rows it trimmed');

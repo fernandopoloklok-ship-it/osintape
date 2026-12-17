@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus, Download, Trash2, FolderOpen } from "lucide-react";
 import { loadCases, saveCases } from "../../lib/cases";
 import type { CaseFile } from "../../lib/cases";
@@ -8,14 +8,15 @@ import { Btn, inputCls } from "../ui";
 import { ViewHead } from "./Shell";
 
 export function CasesView() {
-  const { history, toast } = useStore();
-  const [cases, setCases] = useState(loadCases);
+  const { history, toast, accountId } = useStore();
+  const [cases, setCases] = useState<CaseFile[]>(() => accountId ? loadCases(accountId) : []);
   const [selected, setSelected] = useState<string | null>(null);
+  useEffect(() => { setCases(accountId ? loadCases(accountId) : []); setSelected(null); }, [accountId]);
   const [title, setTitle] = useState("");
   const [query, setQuery] = useState("");
   const current = cases.find(c => c.id === selected);
   const persist = (next: CaseFile[]) => {
-    try { saveCases(next); setCases(next); return true; }
+    try { if (!accountId) throw new Error("No authorized account scope"); saveCases(accountId, next); setCases(next); return true; }
     catch { toast("Case not saved: device storage is unavailable or full. Export a backup.", "err"); return false; }
   };
   const patch = (change: Partial<CaseFile>) => {
@@ -27,7 +28,7 @@ export function CasesView() {
     if (persist([c, ...cases])) { setSelected(c.id); setTitle(""); }
   };
   return <div>
-    <ViewHead title="Cases" sub="Organize subject details, evidence and leads. Saved on this device only—not cloud-synced." />
+    <ViewHead title="Cases" sub="Organize subject details, evidence and leads. Saved on this device under this license account—not cloud-synced." />
     <form onSubmit={e => { e.preventDefault(); create(); }} className="flex gap-2 mb-5">
       <input aria-label="New case name" value={title} onChange={e => setTitle(e.target.value)} maxLength={120} placeholder="Case name" className={`${inputCls} flex-1`} required />
       <Btn kind="solid" type="submit" disabled={!title.trim()}><Plus size={14} /> Start case</Btn>

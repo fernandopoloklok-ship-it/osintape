@@ -79,7 +79,7 @@ export default async function handler(req: any, res: any) {
       res.status(401).json({ error: "License session expired. Enter the key again." });
       return;
     }
-    res.status(200).json({ ok: true, expiresAt: session.exp, tier: session.tier });
+    res.status(200).json({ ok: true, expiresAt: session.exp, tier: session.tier, accountId: session.accountId });
     return;
   }
 

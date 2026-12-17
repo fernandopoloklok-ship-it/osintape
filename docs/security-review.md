@@ -35,5 +35,12 @@ No exploit testing of third-party infrastructure was performed. No live Kryptoni
 
 The legacy `scripts/smoke.mjs` predates the static eye and relies on the removed bypass; it is not valid for authenticated UI tests. Use provider-session mocks in an isolated test harness instead of adding production bypasses again.
 
+## License-account data isolation (2026-12-11)
+- License sessions now carry a stable opaque HMAC-derived `accountId` for both regular and ownership keys. The raw license key is never used as a browser storage key or exposed in the session claim.
+- Browser history, watchlists, notifications, preferences, cases, generated Grabify links, vault references and local self-test captures are namespaced to the active license account. Switching or signing out clears in-memory user state and provider lookup caches; other open tabs follow license-session changes.
+- Cloud SQLite reads/writes are partitioned by `account_id`, and cached GitHub Gist / Google Drive file IDs are keyed by the authenticated provider profile. Old unscoped cloud tables/snapshots and legacy shared browser keys are discarded rather than attributed to the first account that logs in.
+- Public capture landing pages no longer save visitor data into the host browser's shared local log; captures require the link's configured vault or webhook to reach its owner.
+- This is application-level separation on a shared browser, not encryption against someone with browser-profile/devtools access. Results from public sources for the same query can still be the same by design.
+
 ## Additional profile source
 The client now queries `https://dcdn.dstn.to/profile/{id}` for public extended profiles and connections. Integration reference: https://github.com/nichtlegacy/discord-presence-api/blob/main/src/lib/dcdn.ts . Only the entered Discord ID is sent; no Discord/GitHub credentials are forwarded. Direct requests have an eight-second timeout, response shape/user-ID validation, no persistent response cache, and no relay fallback for this source. Availability/CORS and live data coverage remain unverified from this environment. Tests mock a Spotify connection from this source while legacy providers return none, plus banner/bio enrichment and unavailable-source diagnostics.

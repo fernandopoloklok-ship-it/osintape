@@ -1,4 +1,4 @@
-const LICENSE_TOKEN_KEY = "intelz_license_session_v1";
+export const LICENSE_SESSION_STORAGE_KEY = "intelz_license_session_v1";
 const LICENSE_API_URLS = [
   "https://osintape-api.vercel.app/api/license",
   "https://osintape-api-fernandopoloklok-5962s-projects.vercel.app/api/license",
@@ -7,15 +7,15 @@ const lookupReservations: Array<{ value: string; expiresAt: number }> = [];
 
 export function loadLicenseToken(): string | null {
   try {
-    const token = localStorage.getItem(LICENSE_TOKEN_KEY);
+    const token = localStorage.getItem(LICENSE_SESSION_STORAGE_KEY);
     return token && token.length <= 2048 ? token : null;
   } catch { return null; }
 }
 
 export function saveLicenseToken(token: string | null): void {
   try {
-    if (token) localStorage.setItem(LICENSE_TOKEN_KEY, token);
-    else localStorage.removeItem(LICENSE_TOKEN_KEY);
+    if (token) localStorage.setItem(LICENSE_SESSION_STORAGE_KEY, token);
+    else localStorage.removeItem(LICENSE_SESSION_STORAGE_KEY);
   } catch { /* The current tab can still use the in-memory session. */ }
 }
 
@@ -48,18 +48,32 @@ async function callLicenseApi(body: Record<string, unknown>, token?: string): Pr
   throw new Error("Could not reach the license service. Check your connection and retry.");
 }
 
-export async function signInWithLicenseKey(key: string, owner = false): Promise<{ token: string; expiresAt: number; tier: "regular" | "owner" }> {
-  const result = await callLicenseApi({ action: owner ? "login-owner" : "login", key });
-  if (typeof result?.token !== "string" || typeof result?.expiresAt !== "number" || !["regular", "owner"].includes(result?.tier)) {
-    throw new Error("License service returned an invalid session.");
-  }
-  return { token: result.token, expiresAt: result.expiresAt, tier: result.tier };
+export function licenseAccountId(token: string | null): string | null {
+  if (!token || token.length > 2048) return null;
+  try {
+    const segment = token.split(".")[0];
+    const base64 = segment.replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(base64.padEnd(Math.ceil(base64.length / 4) * 4, "=")));
+    if (typeof payload?.accountId === "string" && /^[A-Za-z0-9_-]{20,100}$/.test(payload.accountId)) return payload.accountId;
+    if (payload?.tier === "regular" && typeof payload?.quotaId === "string" && /^[A-Za-z0-9_-]{20,100}$/.test(payload.quotaId)) return `legacy-r-${payload.quotaId}`;
+    if (payload?.tier === "owner") return "legacy-owner-session-scope";
+  } catch { /* token is absent, malformed, or predates account scoping */ }
+  return null;
 }
 
-export async function verifyLicenseSession(token: string): Promise<{ valid: boolean; tier?: "regular" | "owner" }> {
+export async function signInWithLicenseKey(key: string, owner = false): Promise<{ token: string; expiresAt: number; tier: "regular" | "owner"; accountId: string }> {
+  const result = await callLicenseApi({ action: owner ? "login-owner" : "login", key });
+  const accountId = licenseAccountId(typeof result?.token === "string" ? result.token : null);
+  if (typeof result?.token !== "string" || typeof result?.expiresAt !== "number" || !["regular", "owner"].includes(result?.tier) || !accountId) {
+    throw new Error("License service returned an invalid session.");
+  }
+  return { token: result.token, expiresAt: result.expiresAt, tier: result.tier, accountId };
+}
+
+export async function verifyLicenseSession(token: string): Promise<{ valid: boolean; tier?: "regular" | "owner"; accountId?: string }> {
   try {
     const result = await callLicenseApi({ action: "verify" }, token);
-    return { valid: result?.ok === true && typeof result?.expiresAt === "number", tier: result?.tier === "owner" ? "owner" : "regular" };
+    return { valid: result?.ok === true && typeof result?.expiresAt === "number", tier: result?.tier === "owner" ? "owner" : "regular", accountId: licenseAccountId(token) ?? undefined };
   } catch { return { valid: false }; }
 }
 

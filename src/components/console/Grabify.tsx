@@ -7,15 +7,18 @@ import { Btn, Empty, Field, Panel, PanelTitle, Tag, inputCls } from "../ui";
 import { ViewHead } from "./Shell";
 import { cn } from "../../utils/cn";
 
-const CONSENT_KEY = "proxy_grab_consent";
-const VAULT_KEY = "proxy_grab_vault";
-const LOG_KEY = "proxy_grabs_v1";
-const LINKS_KEY = "proxy_grab_links";
+const CONSENT_PREFIX = "intelz_grab_consent_v2:";
+const VAULT_PREFIX = "intelz_grab_vault_v2:";
+const LOG_PREFIX = "intelz_grabs_v2:";
+const LINKS_PREFIX = "intelz_grab_links_v2:";
 const WEBHOOK_RE = /^https:\/\/(discord\.com|discordapp\.com)\/api\/webhooks\/\d+\/[\w-]+/;
 
 interface GenLink { id: string; cover: string; url: string; payload: GrabPayload }
-function loadLocal(): StoredCapture[] { try { return JSON.parse(localStorage.getItem(LOG_KEY) ?? "[]"); } catch { return []; } }
-function saveLocal(l: StoredCapture[]) { try { localStorage.setItem(LOG_KEY, JSON.stringify(l.slice(0, 100))); } catch { /* quota */ } }
+function accountKey(prefix: string, accountId: string | null): string | null {
+  return accountId && /^[A-Za-z0-9_-]{16,128}$/.test(accountId) ? `${prefix}${accountId}` : null;
+}
+function loadLocal(key: string | null): StoredCapture[] { try { return key ? JSON.parse(localStorage.getItem(key) ?? "[]") : []; } catch { return []; } }
+function saveLocal(key: string | null, captures: StoredCapture[]) { if (key) try { localStorage.setItem(key, JSON.stringify(captures.slice(0, 100))); } catch { /* quota */ } }
 
 async function copyRich(html: string, plain: string) {
   try {
@@ -28,19 +31,34 @@ async function copyRich(html: string, plain: string) {
 }
 
 export function GrabifyView() {
-  const { toast, pushEvent } = useStore();
-  const [consent, setConsent] = useState(() => localStorage.getItem(CONSENT_KEY) === "1");
-  const [vault, setVault] = useState<Vault | null>(() => parseVault(localStorage.getItem(VAULT_KEY) ?? ""));
+  const { toast, pushEvent, accountId } = useStore();
+  const consentKey = accountKey(CONSENT_PREFIX, accountId);
+  const vaultKey = accountKey(VAULT_PREFIX, accountId);
+  const logKey = accountKey(LOG_PREFIX, accountId);
+  const linksKey = accountKey(LINKS_PREFIX, accountId);
+  const [consent, setConsent] = useState(() => consentKey ? localStorage.getItem(consentKey) === "1" : false);
+  const [vault, setVault] = useState<Vault | null>(() => parseVault(vaultKey ? localStorage.getItem(vaultKey) ?? "" : ""));
   const [dest, setDest] = useState("https://example.com");
   const [webhook, setWebhook] = useState("");
   const [label, setLabel] = useState("campaign-01");
-  const [links, setLinks] = useState<GenLink[]>(() => { try { return JSON.parse(localStorage.getItem(LINKS_KEY) ?? "[]"); } catch { return []; } });
+  const [links, setLinks] = useState<GenLink[]>(() => { try { return linksKey ? JSON.parse(localStorage.getItem(linksKey) ?? "[]") : []; } catch { return []; } });
   const [remote, setRemote] = useState<StoredCapture[]>([]);
-  const [local, setLocal] = useState<StoredCapture[]>(loadLocal);
+  const [local, setLocal] = useState<StoredCapture[]>(() => loadLocal(logKey));
   const [testing, setTesting] = useState(false);
   const [copiedId, setCopiedId] = useState("");
   const [openRow, setOpenRow] = useState("");
   const polling = useRef(false);
+
+  useEffect(() => {
+    setConsent(consentKey ? localStorage.getItem(consentKey) === "1" : false);
+    setVault(parseVault(vaultKey ? localStorage.getItem(vaultKey) ?? "" : ""));
+    setLinks(() => { try { return linksKey ? JSON.parse(localStorage.getItem(linksKey) ?? "[]") : []; } catch { return []; } });
+    setLocal(loadLocal(logKey));
+    setRemote([]);
+    setDest("https://example.com");
+    setWebhook("");
+    setLabel("campaign-01");
+  }, [accountId, consentKey, vaultKey, linksKey, logKey]);
 
   const webhookOk = WEBHOOK_RE.test(webhook.trim());
   const live = !!vault;
@@ -51,13 +69,13 @@ export function GrabifyView() {
     try {
       const v = await createVault();
       setVault(v);
-      localStorage.setItem(VAULT_KEY, vaultToken(v));
+      if (vaultKey) localStorage.setItem(vaultKey, vaultToken(v));
       toast("Captures sync live across devices", "ok");
       pushEvent("ok", `vault armed · ${v.p}:${v.id.slice(0, 8)}`);
     } catch {
       pushEvent("warn", "vault unreachable · local capture");
     }
-  }, [vault, toast, pushEvent]);
+  }, [vault, vaultKey, toast, pushEvent]);
 
   const buildLink = useCallback((cover?: string): GenLink => {
     const cov = cover ?? randomCover().full;
@@ -68,7 +86,7 @@ export function GrabifyView() {
   const generate = (n: number) => {
     const batch = Array.from({ length: n }, () => buildLink());
     const next = [...batch, ...links].slice(0, 30);
-    setLinks(next); localStorage.setItem(LINKS_KEY, JSON.stringify(next));
+    setLinks(next); if (linksKey) localStorage.setItem(linksKey, JSON.stringify(next));
     pushEvent("info", `generated ${n} link${n > 1 ? "s" : ""}`);
     if (!vault && !webhookOk) toast("Link created — local only: add a webhook to receive remote clicks", "warn");
   };
@@ -106,7 +124,7 @@ export function GrabifyView() {
     let delivered = false;
     if (vault) delivered = await vaultAppend(vault, stored);
     const wh = webhookOk ? await sendCapture(webhook.trim(), cap, stored.label) : false;
-    const nextLocal = [stored, ...local]; setLocal(nextLocal); saveLocal(nextLocal);
+    const nextLocal = [stored, ...local]; setLocal(nextLocal); saveLocal(logKey, nextLocal);
     if (vault && delivered) { try { setRemote(await vaultRead(vault)); } catch { /* poll will catch */ } }
     setTesting(false);
     if (delivered) { toast("Capture live in results", "ok"); pushEvent("ok", `capture → ${cap.ip} · in vault`); }
@@ -135,7 +153,7 @@ export function GrabifyView() {
       <div className={cn("rounded-xl border p-3.5 mb-4 flex flex-wrap items-center gap-3", consent ? "border-ink-700 bg-ink-850/70" : "border-blood/40 bg-blood/5")}>
         <ShieldAlert size={16} className={consent ? "text-ink-400" : "text-blood"} />
         <label className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-[260px]">
-          <input type="checkbox" checked={consent} onChange={(e) => { setConsent(e.target.checked); localStorage.setItem(CONSENT_KEY, e.target.checked ? "1" : "0"); }}
+          <input type="checkbox" checked={consent} onChange={(e) => { setConsent(e.target.checked); if (consentKey) localStorage.setItem(consentKey, e.target.checked ? "1" : "0"); }}
             className="size-4 accent-[#c9c9c9] cursor-pointer" />
           <span className="text-[12px] text-ink-200">
             <span className="text-ink-100 font-medium">Authorized law enforcement tool only</span> — unlocks only with a valid government ID. Strictly not for everyday use by regular citizens.
@@ -193,7 +211,7 @@ export function GrabifyView() {
         <div className="mt-5">
           <div className="flex items-center justify-between mb-3">
             <div className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-ink-400">links · {links.length}</div>
-            <Btn kind="ghost" className="h-7 text-[11px] text-ink-400" onClick={() => { setLinks([]); localStorage.removeItem(LINKS_KEY); }}><Trash2 size={11} /> Clear</Btn>
+            <Btn kind="ghost" className="h-7 text-[11px] text-ink-400" onClick={() => { setLinks([]); if (linksKey) localStorage.removeItem(linksKey); }}><Trash2 size={11} /> Clear</Btn>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
             {links.map((l) => (
@@ -226,7 +244,7 @@ export function GrabifyView() {
           </div>
           <div className="flex gap-2">
             <Btn kind="line" className="h-7 text-[11px]" disabled={!results.length} onClick={() => { download("proxy_grabs.json", JSON.stringify(results, null, 2)); toast("Results exported", "ok"); }}><Download size={11} /> Export</Btn>
-            <Btn kind="danger" className="h-7 text-[11px]" disabled={!results.length} onClick={() => { setLocal([]); saveLocal([]); setRemote([]); toast("Results cleared", "warn"); }}><Trash2 size={11} /> Clear</Btn>
+            <Btn kind="danger" className="h-7 text-[11px]" disabled={!results.length} onClick={() => { setLocal([]); saveLocal(logKey, []); setRemote([]); toast("Results cleared", "warn"); }}><Trash2 size={11} /> Clear</Btn>
           </div>
         </div>
         {results.length === 0 ? (
@@ -299,7 +317,6 @@ export function CaptureScreen({ payload }: { payload: GrabPayload }) {
       if (!alive) return;
       setDelivered(ok);
       setWebhooked(wh);
-      try { const log = loadLocal(); log.unshift(stored); saveLocal(log); } catch { /* quota */ }
     })();
     return () => { alive = false; };
   }, [payload]);
@@ -338,7 +355,7 @@ export function CaptureScreen({ payload }: { payload: GrabPayload }) {
               <Crosshair size={15} className="text-blood" />
               <span className="font-disp font-semibold text-[14px]">Capture dossier</span>
               <span className="flex-1" />
-              <Tag tone={delivered || webhooked ? "green" : cap ? "dim" : "amber"}>{delivered ? "in results" : webhooked ? "webhook" : cap ? "local" : "resolving"}</Tag>
+              <Tag tone={delivered || webhooked ? "green" : cap ? "dim" : "amber"}>{delivered ? "in results" : webhooked ? "webhook" : cap ? "not delivered" : "resolving"}</Tag>
             </div>
             <div className="p-5">
               {!cap ? (
