@@ -27,7 +27,15 @@ const PROBES = [
   { name: "bare function health", path: "/api/health", method: "GET", expect: [200] },
   { name: "oauth readiness", path: "/api/oauth", method: "GET", expect: [200] },
   { name: "oauth preflight", path: "/api/oauth", method: "OPTIONS", expect: [200, 204] },
-  { name: "kryptonite gate", path: "/api/kryptonite?module=password&q=x", method: "GET", expect: [400] },
+  // Intentionally malformed targets exercise each supported module's request
+  // path and validation without spending an upstream lookup.
+  { name: "email lookup gate", path: "/api/kryptonite?module=email&q=invalid", method: "GET", expect: [400] },
+  { name: "username lookup gate", path: "/api/kryptonite?module=username&q=x", method: "GET", expect: [400] },
+  { name: "name lookup gate", path: "/api/kryptonite?module=name&q=x", method: "GET", expect: [400] },
+  { name: "footprint lookup gate", path: "/api/kryptonite?module=footprint&q=x", method: "GET", expect: [400] },
+  { name: "telegram lookup gate", path: "/api/kryptonite?module=telegram&q=x", method: "GET", expect: [400] },
+  { name: "social lookup gate", path: "/api/kryptonite?module=social&q=x", method: "GET", expect: [400] },
+  { name: "ip lookup gate", path: "/api/kryptonite?module=ip&q=x", method: "GET", expect: [400] },
   { name: "diagnostics", path: "/api/diag?format=json", method: "GET", expect: [200] },
 ];
 
