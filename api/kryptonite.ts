@@ -14,7 +14,7 @@
  *   501 no KRYP_API_KEY, 400 bad module/query, 401/403/429 forwarded, 502 other
  */
 
-import { allowGuestPreview, allowLookup, allowRequest } from "./_security";
+import { allowGuestPreview, allowLookup, allowRequest } from "./_security.js";
 
 const ALLOWED = new Set([
   "email", "username", "name", "footprint", "telegram", "social", "ip",

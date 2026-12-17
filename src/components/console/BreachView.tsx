@@ -879,7 +879,7 @@ async function publicDiscordProfileLookup(id: string): Promise<KryptoniteLookupR
 
 
 export function BreachView() {
-  const { pushEvent, pushNotif, bumpSession, reserveLookup, opts, toast, setOpts } = useStore();
+  const { pushEvent, pushNotif, bumpSession, reserveLookup, lookupUsage, opts, toast, setOpts } = useStore();
   const enabled = opts.breach !== false;
   const [tab, setTab] = useState<Tab>("tracer");
   const [email, setEmail] = useState("");
@@ -997,7 +997,7 @@ export function BreachView() {
       return;
     }
     if (!reserveLookup()) {
-      setTraceMessages((messages) => [...messages, { role: "assistant", text: "The daily limit is 60 lookups. It resets at 00:00 UTC; sign in with a whitelisted GitHub account for unlimited access." }]);
+      setTraceMessages((messages) => [...messages, { role: "assistant", text: `Your ${lookupUsage.plan} plan’s daily limit is ${lookupUsage.limit} lookups. It resets at 00:00 UTC.` }]);
       setKrypQ("");
       return;
     }

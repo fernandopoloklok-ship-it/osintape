@@ -4,7 +4,7 @@ import { DEFAULT_OPTS, uid } from "./engine";
 import type { EngineOpts, EvKind, LookupRecord } from "./engine";
 import { cloudLoad, cloudScheduleSync, cloudSyncNow, connectGitHub, connectGoogle, disconnectCloud, getCloudStatus, subscribeCloud } from "./cloud";
 import type { CloudStatus, CloudUser } from "./cloud";
-import { DAILY_LOOKUP_LIMIT, isUnlimitedLookupUser, normalizeDailyUsage, reserveDailyLookup } from "./lookup-quota";
+import { DAILY_LOOKUP_LIMIT, FREE_DAILY_LOOKUP_LIMIT, getDailyLookupLimit, isUnlimitedLookupUser, normalizeDailyUsage, reserveDailyLookup } from "./lookup-quota";
 import type { DailyLookupUsage } from "./lookup-quota";
 
 export interface ActivityEvent { id: string; ts: number; kind: EvKind; text: string }
@@ -116,7 +116,7 @@ interface Store {
   pushNotif: (title: string, body: string) => void;
   sessionLookups: number;
   bumpSession: () => void;
-  lookupUsage: { used: number; remaining: number; limit: number; unlimited: boolean };
+  lookupUsage: { used: number; remaining: number; limit: number; unlimited: boolean; plan: "free" | "pro" | "owner" };
   reserveLookup: () => boolean;
   searchSeed: string | null;
   requestSearch: (q: string) => void;
@@ -208,21 +208,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }, [dismissToast]);
 
   const ownerUnlimited = isUnlimitedLookupUser(cloud.user?.provider, cloud.user?.login);
+  const dailyLimit = getDailyLookupLimit(cloud.user?.provider, cloud.user?.login);
   const lookupUsage = {
     used: dailyUsage.used,
-    remaining: ownerUnlimited ? Number.POSITIVE_INFINITY : Math.max(0, DAILY_LOOKUP_LIMIT - dailyUsage.used),
-    limit: DAILY_LOOKUP_LIMIT,
+    remaining: ownerUnlimited ? Number.POSITIVE_INFINITY : Math.max(0, dailyLimit - dailyUsage.used),
+    limit: dailyLimit,
     unlimited: ownerUnlimited,
+    plan: ownerUnlimited ? "owner" as const : dailyLimit === DAILY_LOOKUP_LIMIT ? "pro" as const : "free" as const,
   };
   const reserveLookup = useCallback(() => {
     const unlimited = isUnlimitedLookupUser(cloud.user?.provider, cloud.user?.login);
     if (unlimited) return true;
+    const limit = getDailyLookupLimit(cloud.user?.provider, cloud.user?.login);
     const persisted = storedLookupUsage();
     const current = persisted.day === dailyUsage.day && persisted.used < dailyUsage.used ? dailyUsage : persisted;
-    const result = reserveDailyLookup(current);
+    const result = reserveDailyLookup(current, new Date(), limit);
     setDailyUsage(result.usage);
     if (!result.allowed) {
-      toast("Daily limit reached: 60 lookups. Resets at 00:00 UTC. Sign in to a whitelisted GitHub account for unlimited access.", "warn");
+      toast(`Daily limit reached: ${limit} lookups. Resets at 00:00 UTC.${limit === FREE_DAILY_LOOKUP_LIMIT ? " Sign in with a Pro GitHub account for 60/day." : ""}`, "warn");
       return false;
     }
     try { localStorage.setItem(LOOKUP_USAGE_KEY, JSON.stringify(result.usage)); } catch { /* quota still applies for this app session */ }
@@ -295,7 +298,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     signInGoogle: () => connectGoogle(),
     signOut: () => { cloudHydrated.current = false; disconnectCloud(); },
     syncNow: () => cloudSyncNow(),
-  }), [view, go, motion, opts, history, watchlist, activity, toasts, notifs, sessionLookups, lookupUsage.used, lookupUsage.remaining, lookupUsage.unlimited, reserveLookup, searchSeed, replay, cloud, pushEvent, toast, dismissToast]);
+  }), [view, go, motion, opts, history, watchlist, activity, toasts, notifs, sessionLookups, lookupUsage.used, lookupUsage.remaining, lookupUsage.limit, lookupUsage.unlimited, lookupUsage.plan, reserveLookup, searchSeed, replay, cloud, pushEvent, toast, dismissToast]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

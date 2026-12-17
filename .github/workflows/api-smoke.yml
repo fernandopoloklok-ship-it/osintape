@@ -1,0 +1,61 @@
+name: Check production API
+
+on:
+  push:
+    branches: [arena/4bfd4b0c-osintape]
+    paths:
+      - .github/workflows/api-smoke.yml
+      - scripts/check-api-deployment.mjs
+      - api/**
+      - package.json
+      - package-lock.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  statuses: write
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Probe production API from GitHub's network
+        id: probe
+        continue-on-error: true
+        env:
+          API_SMOKE_SUMMARY_FILE: /tmp/api-smoke-summary.txt
+        run: |
+          set +e
+          node scripts/check-api-deployment.mjs https://osintape-api.vercel.app 2>&1 | tee /tmp/api-smoke.log
+          result=${PIPESTATUS[0]}
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+          {
+            echo '## Production API smoke results'
+            echo '```text'
+            cat /tmp/api-smoke.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$result"
+      - name: Publish the probe result to the commit status
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ steps.probe.outcome }}" = "success" ]; then state=success; else state=failure; fi
+          if [ -s /tmp/api-smoke-summary.txt ]; then
+            description="$(head -c 140 /tmp/api-smoke-summary.txt)"
+          else
+            description="The production API probe failed before returning diagnostics."
+          fi
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -f state="$state" \
+            -f context="Production API smoke" \
+            -f description="$description" \
+            -f target="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+      - name: Fail the workflow when any endpoint failed
+        if: steps.probe.outcome == 'failure'
+        run: exit 1

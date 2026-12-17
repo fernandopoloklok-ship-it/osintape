@@ -187,7 +187,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
             {QUICK_FACTS.map(({icon: Icon, label}) => <span key={label} className="inline-flex items-center gap-1.5"><Icon size={11} className="text-zinc-200/75"/>{label}</span>)}
           </div>
           <div className="mt-2 flex items-center justify-center gap-2 text-[9px] text-white/55"><Sparkles size={11} className="text-zinc-200/75"/> No account required <span className="text-white/20">·</span> Evidence-first results</div>
-          <p className="mt-1 text-center font-mono text-[8px] text-white/40">{lookupUsage.unlimited ? "Unlimited owner lookups" : `${lookupUsage.remaining} of 60 free lookups left today · resets at 00:00 UTC`}</p>
+          <p className="mt-1 text-center font-mono text-[8px] text-white/40">{lookupUsage.unlimited ? "Unlimited owner lookups" : `${lookupUsage.remaining} of ${lookupUsage.limit} ${lookupUsage.plan} lookups left today · resets at 00:00 UTC`}</p>
         </section>
 
       </main>

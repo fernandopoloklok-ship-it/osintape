@@ -2,9 +2,16 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile, unlink } from 'node:fs/promises';
 import ts from 'typescript';
 const temp = [];
+const quotaModuleFile = new URL('../.security-test-lookup-quota.mjs', import.meta.url);
+temp.push(quotaModuleFile);
+await writeFile(quotaModuleFile, ts.transpileModule(await readFile('src/lib/lookup-quota.ts', 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText);
 const apiSecurityFile = new URL('../.security-test-api-security.mjs', import.meta.url);
 temp.push(apiSecurityFile);
-await writeFile(apiSecurityFile, ts.transpileModule(await readFile('api/_security.ts', 'utf8'), {
+const apiSecuritySource = (await readFile('api/_security.ts', 'utf8'))
+  .replace('from "../src/lib/lookup-quota.js"', `from "${quotaModuleFile.href}"`);
+await writeFile(apiSecurityFile, ts.transpileModule(apiSecuritySource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText);
 const legacyBrowserSettings = new Map([
@@ -115,6 +122,11 @@ try {
     'footprint remains a single upstream request');
   assert.deepEqual(modulesFor('social'), ['social'],
     'the proxy handles social fan-out once instead of duplicating billed client calls');
+  const { OAUTH_EXCHANGE_URLS } = await load('src/lib/auth.config.ts');
+  assert.deepEqual(OAUTH_EXCHANGE_URLS, [
+    'https://osintape-api.vercel.app/api/oauth',
+    'https://osintape-api-fernandopoloklok-5962s-projects.vercel.app/api/oauth',
+  ], 'GitHub OAuth failover stays on the two hostnames of the owned production project');
   const payload = { code: 'code', redirect_uri: 'https://example.org/', client_id: 'id', client_secret: 'secret' };
   let exchanges = 0;
   globalThis.fetch = async (_url, options) => {
@@ -160,8 +172,8 @@ try {
   for (const bad of ['javascript:alert(1)', 'data:text/html,test', '//evil.example', 'https://user:pass@example.org', null]) assert.equal(safeExternalUrl(bad), undefined);
   assert.equal(safeExternalUrl('https://example.org/profile'), 'https://example.org/profile');
   const apiGuardImport = `from "${apiSecurityFile.href}"`;
-  const { default: oauth } = await load('api/oauth.ts', [['from "./_security"', apiGuardImport]]);
-  const { default: kryptoniteProxy } = await load('api/kryptonite.ts', [['from "./_security"', apiGuardImport]]);
+  const { default: oauth } = await load('api/oauth.ts', [['from "./_security.js"', apiGuardImport]]);
+  const { default: kryptoniteProxy } = await load('api/kryptonite.ts', [['from "./_security.js"', apiGuardImport]]);
   let called = false;
   globalThis.fetch = async () => { called = true; return { json: async () => ({ access_token: 'test' }) }; };
   let requestId = 0;
@@ -176,10 +188,10 @@ try {
   assert.equal((await request(origin, { ...valid, redirect_uri: `${origin}/other-app/` })).code, 400);
   assert.equal((await request(origin, { ...valid, code: {} })).code, 400);
   assert.equal(called, false);
-  // A second allowed deployment origin (the previously used authspy host) is
-  // accepted by the gate, but with no OAuth app configured the handler must
-  // say so explicitly instead of forwarding placeholder credentials to GitHub.
-  const secondOrigin = 'https://authspy.vercel.app';
+  // The stable project hostname is also explicitly trusted by the exchange;
+  // with no OAuth app configured the handler must return honest readiness,
+  // rather than forwarding placeholder credentials to GitHub.
+  const secondOrigin = 'https://osintape-api-fernandopoloklok-5962s-projects.vercel.app';
   assert.equal((await request(secondOrigin, { ...valid, redirect_uri: `${secondOrigin}/` })).code, 501);
   assert.equal(called, false, 'unconfigured exchange must not call GitHub');
 
@@ -631,18 +643,33 @@ try {
   const { agentConversationReply, extractAgentTarget, isAgentConfirmation, isAmbiguousBareUsername } = await load('src/lib/agent-language.ts', [
     ['from "./engine"', `from "${engineFile.href}"`],
   ]);
-  const { DAILY_LOOKUP_LIMIT, isUnlimitedLookupUser, reserveDailyLookup } = await load('src/lib/lookup-quota.ts');
-  assert.equal(DAILY_LOOKUP_LIMIT, 60, 'free accounts receive 60 lookups per UTC day');
-  assert.ok(isUnlimitedLookupUser('github', 'FERNANDOPOLOKLOK'), 'the confirmed GitHub owner bypass is case-insensitive');
-  assert.equal(isUnlimitedLookupUser('github', 'necroworksss'), false, 'the account shown in the screenshot is not allowlisted');
+  const { FREE_DAILY_LOOKUP_LIMIT, PRO_DAILY_LOOKUP_LIMIT, DAILY_LOOKUP_LIMIT, PRO_GITHUB_LOGINS, getDailyLookupLimit, isProLookupUser, isUnlimitedLookupUser, reserveDailyLookup } = await import(quotaModuleFile.href);
+  assert.equal(FREE_DAILY_LOOKUP_LIMIT, 10, 'free accounts receive 10 total lookups per UTC day');
+  assert.equal(PRO_DAILY_LOOKUP_LIMIT, 60, 'Pro accounts receive 60 total lookups per UTC day');
+  assert.equal(DAILY_LOOKUP_LIMIT, PRO_DAILY_LOOKUP_LIMIT, 'usage storage supports the highest plan limit');
+  assert.ok(isUnlimitedLookupUser('github', 'FERNANDOPOLOKLOK'), 'the owner bypass is case-insensitive');
   assert.equal(isUnlimitedLookupUser('google', 'fernandopoloklok'), false, 'the owner bypass requires GitHub identity');
+  assert.equal(getDailyLookupLimit(null, null), 10, 'anonymous users receive the free plan limit');
+  for (const login of ['necroworkss', 'fernandopoloklok-ship-it']) {
+    assert.equal(isProLookupUser('github', login), true, `${login} is allowlisted for Pro`);
+    assert.equal(getDailyLookupLimit('github', login), 60, `${login} receives the Pro 60/day tier`);
+  }
+  assert.equal(isProLookupUser('github', 'protest'), false, 'other GitHub logins are free unless explicitly allowlisted');
+  PRO_GITHUB_LOGINS.add('protest');
+  assert.equal(isProLookupUser('github', 'PROTEST'), true, 'Pro allowlist matching is case-insensitive');
+  assert.equal(getDailyLookupLimit('github', 'protest'), 60, 'allowlisted Pro users receive 60 lookups');
+  assert.equal(getDailyLookupLimit('google', 'protest'), 10, 'Pro access requires GitHub identity');
   const day = new Date('2026-12-11T12:00:00Z');
-  const sixtieth = reserveDailyLookup({ day: '2026-12-11', used: 59 }, day);
-  assert.equal(sixtieth.allowed, true);
-  assert.equal(sixtieth.usage.used, 60);
-  assert.equal(reserveDailyLookup(sixtieth.usage, day).allowed, false, 'lookup 61 is blocked for a free account');
-  assert.equal(reserveDailyLookup(sixtieth.usage, new Date('2026-12-12T00:00:00Z')).usage.used, 1, 'daily allowance resets at UTC midnight');
-  const guard = await load('api/_security.ts');
+  const tenthFreeLookup = reserveDailyLookup({ day: '2026-12-11', used: 9 }, day, FREE_DAILY_LOOKUP_LIMIT);
+  assert.equal(tenthFreeLookup.allowed, true);
+  assert.equal(tenthFreeLookup.usage.used, 10);
+  assert.equal(reserveDailyLookup(tenthFreeLookup.usage, day, FREE_DAILY_LOOKUP_LIMIT).allowed, false, 'free lookup 11 is blocked');
+  const sixtiethProLookup = reserveDailyLookup({ day: '2026-12-11', used: 59 }, day, PRO_DAILY_LOOKUP_LIMIT);
+  assert.equal(sixtiethProLookup.allowed, true);
+  assert.equal(sixtiethProLookup.usage.used, 60);
+  assert.equal(reserveDailyLookup(sixtiethProLookup.usage, day, PRO_DAILY_LOOKUP_LIMIT).allowed, false, 'Pro lookup 61 is blocked');
+  assert.equal(reserveDailyLookup(tenthFreeLookup.usage, new Date('2026-12-12T00:00:00Z'), FREE_DAILY_LOOKUP_LIMIT).usage.used, 1, 'plan quotas reset at UTC midnight');
+  const guard = await load('api/_security.ts', [['from "../src/lib/lookup-quota.js"', `from "${quotaModuleFile.href}"`]]);
   const guardNow = 1_800_000_000_000;
   assert.equal(guard.checkWindow('regression:burst', 2, 60_000, guardNow).allowed, true);
   assert.equal(guard.checkWindow('regression:burst', 2, 60_000, guardNow + 1).allowed, true);
@@ -658,6 +685,45 @@ try {
     assert.deepEqual(await guard.verifiedGitHubLogin({ headers: { authorization: 'Bearer verified-token' } }), { login: 'fernandopoloklok', id: 42 }, 'owner status comes from GitHub token verification');
     assert.equal(await guard.verifiedGitHubLogin({ headers: { login: 'fernandopoloklok' } }), null, 'a client-supplied username alone never authenticates an owner');
   } finally { globalThis.fetch = guardFetch; }
+  const redisUrlBeforePlanTests = process.env.UPSTASH_REDIS_REST_URL;
+  const redisTokenBeforePlanTests = process.env.UPSTASH_REDIS_REST_TOKEN;
+  const fetchBeforePlanTests = globalThis.fetch;
+  try {
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    let requestNo = 0;
+    globalThis.fetch = async (_url, options) => {
+      const token = options.headers.Authorization;
+      if (token === 'Bearer free-token') return { ok: true, json: async () => ({ login: 'free-regression', id: 71001 }) };
+      if (token === 'Bearer pro-token') return { ok: true, json: async () => ({ login: 'protest', id: 71002 }) };
+      if (token === 'Bearer owner-token') return { ok: true, json: async () => ({ login: 'fernandopoloklok', id: 42 }) };
+      return { ok: false, json: async () => ({}) };
+    };
+    const callLookup = async (token) => {
+      const response = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(n) { this.statusCode = n; return this; }, json(body) { this.body = body; } };
+      const allowed = await guard.allowLookup({ headers: { authorization: `Bearer ${token}`, 'x-real-ip': `plan-test-${++requestNo}` } }, response);
+      return { allowed, response };
+    };
+    for (let i = 0; i < 10; i++) {
+      const result = await callLookup('free-token');
+      assert.equal(result.allowed.allowed, true, `free lookup ${i + 1} is allowed`);
+      assert.equal(result.response.headers['X-RateLimit-Daily-Limit'], '10');
+    }
+    assert.equal((await callLookup('free-token')).allowed.allowed, false, 'server blocks free lookup 11');
+    for (let i = 0; i < 60; i++) {
+      const result = await callLookup('pro-token');
+      assert.equal(result.allowed.allowed, true, `Pro lookup ${i + 1} is allowed`);
+      assert.equal(result.response.headers['X-RateLimit-Daily-Limit'], '60');
+    }
+    assert.equal((await callLookup('pro-token')).allowed.allowed, false, 'server blocks Pro lookup 61');
+    const ownerLookup = await callLookup('owner-token');
+    assert.equal(ownerLookup.allowed.allowed, true, 'the owner has unlimited daily server lookups');
+    assert.equal(ownerLookup.response.headers['X-RateLimit-Daily-Limit'], undefined);
+  } finally {
+    globalThis.fetch = fetchBeforePlanTests;
+    if (redisUrlBeforePlanTests === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = redisUrlBeforePlanTests;
+    if (redisTokenBeforePlanTests === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN; else process.env.UPSTASH_REDIS_REST_TOKEN = redisTokenBeforePlanTests;
+  }
   const redisUrlBefore = process.env.UPSTASH_REDIS_REST_URL;
   const redisTokenBefore = process.env.UPSTASH_REDIS_REST_TOKEN;
   const fetchBeforeRedis = globalThis.fetch;
@@ -947,14 +1013,31 @@ try {
     assert.ok(/new Set\(\[/.test(guestProxy) && /process\.env\.BREACH_ALLOWED_ORIGINS/.test(guestProxy) && /allowedOrigins\.has\(origin\)/.test(guestProxy), 'deployment origins extend rather than override the known app origins');
     const apiDiagnostics = await readFile('api/diag.ts', 'utf8');
     assert.ok(/kryptonitePreflight/.test(apiDiagnostics) && /module=password&q=diag/.test(apiDiagnostics) && /expectedOrigin: BROWSER_ORIGIN/.test(apiDiagnostics), 'API diagnostic checks Kryptonite route presence and the published origin CORS path without making a provider lookup');
+    assert.ok(/const MIRROR = "https:\/\/osintape-api-fernandopoloklok-5962s-projects\.vercel\.app"/.test(apiDiagnostics) && /mirrorPreflight/.test(apiDiagnostics) && !/authspy\.vercel\.app/.test(apiDiagnostics), 'sign-in diagnostics probe the owned stable fallback instead of a third-party service');
+    const deploymentSmoke = await readFile('scripts/check-api-deployment.mjs', 'utf8');
+    assert.ok(!/removed legacy email breach endpoint/.test(deploymentSmoke), 'production smoke only checks supported API routes, not an intentionally removed endpoint');
+    assert.ok(/kryptonite \/me readiness/.test(deploymentSmoke), 'production smoke verifies the quota-free upstream credential readiness endpoint');
+    for (const module of ['email', 'username', 'name', 'footprint', 'telegram', 'social', 'ip']) {
+      assert.ok(new RegExp(`${module} lookup gate`).test(deploymentSmoke), `production smoke validates the ${module} lookup route without calling the provider`);
+    }
+    for (const file of ['api/diag.ts', 'api/kryptonite.ts', 'api/media.ts', 'api/oauth.ts']) {
+      const source = await readFile(file, 'utf8');
+      assert.ok(/from "\.\/_security\.js"/.test(source), `${file} uses Node-ESM-resolvable shared API imports`);
+    }
     assert.ok(/guestPreview \? 1/.test(guestProxy) && /allowGuestPreview/.test(guestProxy) && /guestPreview && module !== "email"/.test(guestProxy), 'guest requests are server-limited to one minimized email source row');
     assert.ok(/reserveLookup\(\)/.test(await readFile('src/components/console/Runner.tsx', 'utf8')) && /reserveLookup\(\)/.test(view), 'main search and breach requests enforce the lookup quota');
     assert.ok(!/Research modes|A grounded workflow|Find a research mode|intelz-capability-extra/.test(landing), 'removed home-page feature cards and module directory do not return');
     const searchHome = await readFile('src/components/console/SearchView.tsx', 'utf8');
     assert.ok(/function HomeScrollReveal/.test(searchHome) && /HOME_FEATURES\.map/.test(searchHome) && /intelz-home-feature/.test(searchHome) && /go\(view\)/.test(searchHome), 'signed-in Search home includes scroll-revealed, expandable feature links');
     const agentView = await readFile('src/components/console/IntelligenceViews.tsx', 'utf8');
+    const agentOnly = agentView.slice(agentView.indexOf('export function AgentView()'), agentView.indexOf('export function MachineView()'));
     const agentLanguage = await readFile('src/lib/agent-language.ts', 'utf8');
-    assert.ok(/reserveLookup\(\)/.test(agentView), 'Intel Agent lookups enforce the daily quota');
+    assert.ok(/reserveLookup\(\)/.test(agentOnly) && !/reserveAgentLookup\(\)/.test(agentOnly), 'Intel Agent draws from the same plan-wide daily quota as other lookup surfaces');
+    assert.ok(/lookupUsage\.remaining/.test(agentOnly) && /lookupUsage\.limit/.test(agentOnly) && /lookupUsage\.plan/.test(agentOnly), 'Intel Agent displays the active plan allowance and explains the cap dynamically');
+    const lookupQuotaSource = await readFile('src/lib/lookup-quota.ts', 'utf8');
+    assert.ok(/FREE_DAILY_LOOKUP_LIMIT = 10/.test(lookupQuotaSource) && /PRO_DAILY_LOOKUP_LIMIT = 60/.test(lookupQuotaSource) && /PRO_GITHUB_LOGINS/.test(lookupQuotaSource), 'tier definitions implement 10/day Free, 60/day allowlisted Pro, and owner unlimited');
+    const securitySource = await readFile('api/_security.ts', 'utf8');
+    assert.ok(/getDailyLookupLimit\("github", identity\?\.login\)/.test(securitySource) && /consume\(key, dailyLimit, untilUtcReset\)/.test(securitySource), 'server-side Kryptonite quota follows verified Free/Pro GitHub tiers');
     assert.ok(/extractAgentTarget\(lookupText\)/.test(agentView) && /runLookup\(targetQuery/.test(agentView) && /intelz-typing-dots/.test(agentView) && /aria-busy=\{running \|\| responding\}/.test(agentView), 'Intel Agent accepts natural lookup phrasing and exposes accessible progress grounded in actual source checks');
     assert.ok(/export function extractAgentTarget/.test(agentLanguage) && /export function agentConversationReply/.test(agentLanguage) && /Thinking…/.test(agentView) && /agentThinkingText\(/.test(agentView) && /agentLookupThinking\(/.test(agentView), 'conversational and lookup turns expose a longer, localized composing state');
     assert.ok(/isAmbiguousBareUsername\(query\)/.test(agentView) && /Search username/.test(agentView) && /No, just chatting/.test(agentView) && /nothing\|nothing else/.test(agentLanguage), 'a bare word is confirmed before lookup and “Nothing” is treated conversationally');

@@ -20,16 +20,14 @@ export const GITHUB_CLIENT_ID = "";
 /**
  * Where browser OAuth codes are exchanged for tokens.
  *
- * More than one host can serve the same deployment code, so the first mirror
- * is only a starting point: exchangeGitHubCode() walks the list until one host
- * answers. This exists because a network can fail to resolve or reach a single
- * vercel.app subdomain — a DNS negative cache on a freshly created host, an
- * ISP-level block, or an extension — while the deployment itself is healthy.
- * Every host here must allow this site via OAUTH_ALLOWED_ORIGINS.
+ * The stable project deployment hostname is a fallback if the branded alias
+ * cannot be resolved or reached from a user's network. Both point to this
+ * project's production deployment; do not route sign-in through third-party
+ * Vercel projects.
  */
 export const OAUTH_EXCHANGE_URLS = [
   "https://osintape-api.vercel.app/api/oauth",
-  "https://authspy.vercel.app/api/oauth",
+  "https://osintape-api-fernandopoloklok-5962s-projects.vercel.app/api/oauth",
 ];
 
 /** Preferred endpoint; the failover order starts here. */
@@ -37,7 +35,6 @@ export const OAUTH_EXCHANGE_URL = OAUTH_EXCHANGE_URLS[0];
 
 /** Authorized origins to register with Google (informational — set on Google's side) */
 export const GOOGLE_AUTHORIZED_ORIGINS = [
-  "https://authspy.vercel.app",
   "https://fernandopoloklok-ship-it.github.io",
   "http://localhost:5173",
 ];

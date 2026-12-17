@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { writeFileSync } from "node:fs";
 /**
  * check-api-deployment.mjs — verifies the live API deployment is complete.
  *
@@ -23,14 +24,25 @@ const ORIGIN = "https://fernandopoloklok-ship-it.github.io";
 
 /** Each probe must return JSON and the CORS header for the browser origin. */
 const PROBES = [
+  { name: "bare function health", path: "/api/health", method: "GET", expect: [200] },
   { name: "oauth readiness", path: "/api/oauth", method: "GET", expect: [200] },
   { name: "oauth preflight", path: "/api/oauth", method: "OPTIONS", expect: [200, 204] },
-  { name: "kryptonite gate", path: "/api/kryptonite?module=password&q=x", method: "GET", expect: [400] },
-  { name: "removed legacy email breach endpoint", path: "/api/breach?email=not-an-email", method: "GET", expect: [404] },
+  // Kryptonite documents /me as a quota-free key/readiness probe.
+  { name: "kryptonite /me readiness", path: "/api/kryptonite?module=me", method: "GET", expect: [200] },
+  // Intentionally malformed targets exercise each supported module's request
+  // path and validation without spending an upstream lookup.
+  { name: "email lookup gate", path: "/api/kryptonite?module=email&q=invalid", method: "GET", expect: [400] },
+  { name: "username lookup gate", path: "/api/kryptonite?module=username&q=x", method: "GET", expect: [400] },
+  { name: "name lookup gate", path: "/api/kryptonite?module=name&q=x", method: "GET", expect: [400] },
+  { name: "footprint lookup gate", path: "/api/kryptonite?module=footprint&q=x", method: "GET", expect: [400] },
+  { name: "telegram lookup gate", path: "/api/kryptonite?module=telegram&q=x", method: "GET", expect: [400] },
+  { name: "social lookup gate", path: "/api/kryptonite?module=social&q=x", method: "GET", expect: [400] },
+  { name: "ip lookup gate", path: "/api/kryptonite?module=ip&q=x", method: "GET", expect: [400] },
   { name: "diagnostics", path: "/api/diag?format=json", method: "GET", expect: [200] },
 ];
 
 let failed = 0;
+const compactFailures = [];
 
 for (const probe of PROBES) {
   const url = `${BASE}${probe.path}`;
@@ -43,6 +55,7 @@ for (const probe of PROBES) {
     const ctype = res.headers.get("content-type") || "";
     const acao = res.headers.get("access-control-allow-origin");
     const statusOk = probe.expect.includes(res.status);
+    const body = await res.text().catch(() => "");
 
     const problems = [];
     if (!statusOk) problems.push(`status ${res.status} (expected ${probe.expect.join(" or ")})`);
@@ -51,14 +64,30 @@ for (const probe of PROBES) {
 
     if (problems.length) {
       failed++;
+      const requestId = res.headers.get("x-vercel-id");
+      const errorCode = res.headers.get("x-vercel-error");
+      const preview = body.replace(/\s+/g, " ").slice(0, 500);
+      compactFailures.push(
+        `${probe.name}: HTTP ${res.status}; type=${ctype || "none"}; CORS=${acao || "none"}; ` +
+        `Vercel=${errorCode || "none"}; id=${requestId || "none"}; body=${preview.slice(0, 120)}`,
+      );
       console.error(`FAIL  ${probe.name.padEnd(20)} ${problems.join("; ")}`);
+      if (errorCode || requestId) console.error(`      Vercel error=${errorCode || "none"} request=${requestId || "none"}`);
+      if (preview) console.error(`      body: ${preview}`);
     } else {
       console.log(`ok    ${probe.name.padEnd(20)} ${res.status} ${acao || ""}`.trimEnd());
     }
   } catch (e) {
     failed++;
-    console.error(`FAIL  ${probe.name.padEnd(20)} unreachable: ${e instanceof Error ? e.message : String(e)}`);
+    const reason = e instanceof Error ? e.message : String(e);
+    compactFailures.push(`${probe.name}: unreachable: ${reason}`);
+    console.error(`FAIL  ${probe.name.padEnd(20)} unreachable: ${reason}`);
   }
+}
+
+if (process.env.API_SMOKE_SUMMARY_FILE) {
+  const summary = compactFailures[0] || `All ${PROBES.length} endpoint checks passed on ${BASE}.`;
+  writeFileSync(process.env.API_SMOKE_SUMMARY_FILE, summary.slice(0, 500), { mode: 0o600 });
 }
 
 if (failed) {
