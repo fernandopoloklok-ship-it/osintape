@@ -22,7 +22,6 @@ export default function LicenseGate({ children }: { children: ReactNode }) {
       if (!current) return;
       if (valid) {
         setState("open");
-        if (!window.location.hash || window.location.hash === "#home") window.location.hash = "#console";
       } else {
         setLicenseToken(null);
         setState("locked");
@@ -40,8 +39,10 @@ export default function LicenseGate({ children }: { children: ReactNode }) {
       const session = await signInWithLicenseKey(key.trim());
       setLicenseToken(session.token);
       setKey("");
+      // Start newly authorized sessions on the landing page. An existing
+      // session can still honor an intentional #console deep link on reload.
+      window.location.hash = "";
       setState("open");
-      if (!window.location.hash || window.location.hash === "#home") window.location.hash = "#console";
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not verify the license key.");
     } finally {
