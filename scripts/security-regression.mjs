@@ -631,8 +631,9 @@ try {
   const { agentConversationReply, extractAgentTarget, isAgentConfirmation, isAmbiguousBareUsername } = await load('src/lib/agent-language.ts', [
     ['from "./engine"', `from "${engineFile.href}"`],
   ]);
-  const { DAILY_LOOKUP_LIMIT, isUnlimitedLookupUser, reserveDailyLookup } = await load('src/lib/lookup-quota.ts');
-  assert.equal(DAILY_LOOKUP_LIMIT, 60, 'free accounts receive 60 lookups per UTC day');
+  const { DAILY_AGENT_LOOKUP_LIMIT, DAILY_LOOKUP_LIMIT, isUnlimitedLookupUser, reserveDailyLookup } = await load('src/lib/lookup-quota.ts');
+  assert.equal(DAILY_LOOKUP_LIMIT, 60, 'standard free lookup allowance stays at 60 per UTC day');
+  assert.equal(DAILY_AGENT_LOOKUP_LIMIT, 10, 'Intel Agent has a separate allowance of 10 per UTC day');
   assert.ok(isUnlimitedLookupUser('github', 'FERNANDOPOLOKLOK'), 'the confirmed GitHub owner bypass is case-insensitive');
   assert.equal(isUnlimitedLookupUser('github', 'necroworksss'), false, 'the account shown in the screenshot is not allowlisted');
   assert.equal(isUnlimitedLookupUser('google', 'fernandopoloklok'), false, 'the owner bypass requires GitHub identity');
@@ -642,6 +643,11 @@ try {
   assert.equal(sixtieth.usage.used, 60);
   assert.equal(reserveDailyLookup(sixtieth.usage, day).allowed, false, 'lookup 61 is blocked for a free account');
   assert.equal(reserveDailyLookup(sixtieth.usage, new Date('2026-12-12T00:00:00Z')).usage.used, 1, 'daily allowance resets at UTC midnight');
+  const tenthAgentLookup = reserveDailyLookup({ day: '2026-12-11', used: 9 }, day, DAILY_AGENT_LOOKUP_LIMIT);
+  assert.equal(tenthAgentLookup.allowed, true);
+  assert.equal(tenthAgentLookup.usage.used, 10);
+  assert.equal(reserveDailyLookup(tenthAgentLookup.usage, day, DAILY_AGENT_LOOKUP_LIMIT).allowed, false, 'Intel Agent blocks its 11th lookup in a UTC day');
+  assert.equal(reserveDailyLookup(tenthAgentLookup.usage, new Date('2026-12-12T00:00:00Z'), DAILY_AGENT_LOOKUP_LIMIT).usage.used, 1, 'Intel Agent allowance resets at UTC midnight');
   const guard = await load('api/_security.ts');
   const guardNow = 1_800_000_000_000;
   assert.equal(guard.checkWindow('regression:burst', 2, 60_000, guardNow).allowed, true);
@@ -963,8 +969,10 @@ try {
     const searchHome = await readFile('src/components/console/SearchView.tsx', 'utf8');
     assert.ok(/function HomeScrollReveal/.test(searchHome) && /HOME_FEATURES\.map/.test(searchHome) && /intelz-home-feature/.test(searchHome) && /go\(view\)/.test(searchHome), 'signed-in Search home includes scroll-revealed, expandable feature links');
     const agentView = await readFile('src/components/console/IntelligenceViews.tsx', 'utf8');
+    const agentOnly = agentView.slice(agentView.indexOf('export function AgentView()'), agentView.indexOf('export function MachineView()'));
     const agentLanguage = await readFile('src/lib/agent-language.ts', 'utf8');
-    assert.ok(/reserveLookup\(\)/.test(agentView), 'Intel Agent lookups enforce the daily quota');
+    assert.ok(/reserveAgentLookup\(\)/.test(agentOnly) && !/reserveLookup\(\)/.test(agentOnly), 'Intel Agent uses its independent daily quota instead of consuming the other lookup pool');
+    assert.ok(/agentLookupUsage\.remaining/.test(agentView) && /\/10 today/.test(agentView) && /Intel Agent’s daily limit is 10 lookups/.test(agentView), 'Intel Agent displays its remaining daily allowance and explains the cap');
     assert.ok(/extractAgentTarget\(lookupText\)/.test(agentView) && /runLookup\(targetQuery/.test(agentView) && /intelz-typing-dots/.test(agentView) && /aria-busy=\{running \|\| responding\}/.test(agentView), 'Intel Agent accepts natural lookup phrasing and exposes accessible progress grounded in actual source checks');
     assert.ok(/export function extractAgentTarget/.test(agentLanguage) && /export function agentConversationReply/.test(agentLanguage) && /Thinking…/.test(agentView) && /agentThinkingText\(/.test(agentView) && /agentLookupThinking\(/.test(agentView), 'conversational and lookup turns expose a longer, localized composing state');
     assert.ok(/isAmbiguousBareUsername\(query\)/.test(agentView) && /Search username/.test(agentView) && /No, just chatting/.test(agentView) && /nothing\|nothing else/.test(agentLanguage), 'a bare word is confirmed before lookup and “Nothing” is treated conversationally');

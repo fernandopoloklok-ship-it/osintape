@@ -4,7 +4,7 @@ import { DEFAULT_OPTS, uid } from "./engine";
 import type { EngineOpts, EvKind, LookupRecord } from "./engine";
 import { cloudLoad, cloudScheduleSync, cloudSyncNow, connectGitHub, connectGoogle, disconnectCloud, getCloudStatus, subscribeCloud } from "./cloud";
 import type { CloudStatus, CloudUser } from "./cloud";
-import { DAILY_LOOKUP_LIMIT, isUnlimitedLookupUser, normalizeDailyUsage, reserveDailyLookup } from "./lookup-quota";
+import { DAILY_AGENT_LOOKUP_LIMIT, DAILY_LOOKUP_LIMIT, isUnlimitedLookupUser, normalizeDailyUsage, reserveDailyLookup } from "./lookup-quota";
 import type { DailyLookupUsage } from "./lookup-quota";
 
 export interface ActivityEvent { id: string; ts: number; kind: EvKind; text: string }
@@ -25,11 +25,20 @@ interface Persisted {
 
 const KEY = "proxy_v1";
 const LOOKUP_USAGE_KEY = "intelz_lookup_usage_v1";
+const AGENT_LOOKUP_USAGE_KEY = "intelz_agent_lookup_usage_v1";
 const HISTORY_CAP = 150;
 
+function storedUsage(key: string, limit: number): DailyLookupUsage {
+  try { return normalizeDailyUsage(JSON.parse(localStorage.getItem(key) ?? "null"), new Date(), limit); }
+  catch { return normalizeDailyUsage(null, new Date(), limit); }
+}
+
 function storedLookupUsage(): DailyLookupUsage {
-  try { return normalizeDailyUsage(JSON.parse(localStorage.getItem(LOOKUP_USAGE_KEY) ?? "null")); }
-  catch { return normalizeDailyUsage(null); }
+  return storedUsage(LOOKUP_USAGE_KEY, DAILY_LOOKUP_LIMIT);
+}
+
+function storedAgentLookupUsage(): DailyLookupUsage {
+  return storedUsage(AGENT_LOOKUP_USAGE_KEY, DAILY_AGENT_LOOKUP_LIMIT);
 }
 
 const DEFAULTS: Persisted = {
@@ -118,6 +127,8 @@ interface Store {
   bumpSession: () => void;
   lookupUsage: { used: number; remaining: number; limit: number; unlimited: boolean };
   reserveLookup: () => boolean;
+  agentLookupUsage: { used: number; remaining: number; limit: number; unlimited: boolean };
+  reserveAgentLookup: () => boolean;
   searchSeed: string | null;
   requestSearch: (q: string) => void;
   clearSeed: () => void;
@@ -151,6 +162,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [notifs, setNotifs] = useState<Notif[]>(init.current.notifs);
   const [sessionLookups, setSessionLookups] = useState(0);
   const [dailyUsage, setDailyUsage] = useState<DailyLookupUsage>(storedLookupUsage);
+  const [agentDailyUsage, setAgentDailyUsage] = useState<DailyLookupUsage>(storedAgentLookupUsage);
   const [searchSeed, setSearchSeed] = useState<string | null>(null);
   const [replay, setReplay] = useState<LookupRecord | null>(null);
   const [cloud, setCloud] = useState<CloudStatus>(getCloudStatus());
@@ -214,6 +226,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     limit: DAILY_LOOKUP_LIMIT,
     unlimited: ownerUnlimited,
   };
+  const agentLookupUsage = {
+    used: agentDailyUsage.used,
+    remaining: ownerUnlimited ? Number.POSITIVE_INFINITY : Math.max(0, DAILY_AGENT_LOOKUP_LIMIT - agentDailyUsage.used),
+    limit: DAILY_AGENT_LOOKUP_LIMIT,
+    unlimited: ownerUnlimited,
+  };
   const reserveLookup = useCallback(() => {
     const unlimited = isUnlimitedLookupUser(cloud.user?.provider, cloud.user?.login);
     if (unlimited) return true;
@@ -228,9 +246,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     try { localStorage.setItem(LOOKUP_USAGE_KEY, JSON.stringify(result.usage)); } catch { /* quota still applies for this app session */ }
     return true;
   }, [cloud.user?.login, cloud.user?.provider, dailyUsage, toast]);
+  const reserveAgentLookup = useCallback(() => {
+    const unlimited = isUnlimitedLookupUser(cloud.user?.provider, cloud.user?.login);
+    if (unlimited) return true;
+    const persisted = storedAgentLookupUsage();
+    const current = persisted.day === agentDailyUsage.day && persisted.used < agentDailyUsage.used ? agentDailyUsage : persisted;
+    const result = reserveDailyLookup(current, new Date(), DAILY_AGENT_LOOKUP_LIMIT);
+    setAgentDailyUsage(result.usage);
+    if (!result.allowed) {
+      toast("Intel Agent daily limit reached: 10 lookups. Resets at 00:00 UTC.", "warn");
+      return false;
+    }
+    try { localStorage.setItem(AGENT_LOOKUP_USAGE_KEY, JSON.stringify(result.usage)); } catch { /* quota still applies for this app session */ }
+    return true;
+  }, [cloud.user?.login, cloud.user?.provider, agentDailyUsage, toast]);
 
   useEffect(() => {
-    const refresh = () => setDailyUsage(storedLookupUsage());
+    const refresh = () => {
+      setDailyUsage(storedLookupUsage());
+      setAgentDailyUsage(storedAgentLookupUsage());
+    };
     const timer = window.setInterval(refresh, 60_000);
     return () => window.clearInterval(timer);
   }, []);
@@ -286,6 +321,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     bumpSession: () => setSessionLookups((n) => n + 1),
     lookupUsage,
     reserveLookup,
+    agentLookupUsage,
+    reserveAgentLookup,
     searchSeed,
     requestSearch: (q) => { setSearchSeed(q); setReplay(null); setView("search"); },
     clearSeed: () => setSearchSeed(null),
@@ -295,7 +332,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     signInGoogle: () => connectGoogle(),
     signOut: () => { cloudHydrated.current = false; disconnectCloud(); },
     syncNow: () => cloudSyncNow(),
-  }), [view, go, motion, opts, history, watchlist, activity, toasts, notifs, sessionLookups, lookupUsage.used, lookupUsage.remaining, lookupUsage.unlimited, reserveLookup, searchSeed, replay, cloud, pushEvent, toast, dismissToast]);
+  }), [view, go, motion, opts, history, watchlist, activity, toasts, notifs, sessionLookups, lookupUsage.used, lookupUsage.remaining, lookupUsage.unlimited, reserveLookup, agentLookupUsage.used, agentLookupUsage.remaining, agentLookupUsage.unlimited, reserveAgentLookup, searchSeed, replay, cloud, pushEvent, toast, dismissToast]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }
