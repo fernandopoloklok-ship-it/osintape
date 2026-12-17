@@ -160,8 +160,8 @@ try {
   for (const bad of ['javascript:alert(1)', 'data:text/html,test', '//evil.example', 'https://user:pass@example.org', null]) assert.equal(safeExternalUrl(bad), undefined);
   assert.equal(safeExternalUrl('https://example.org/profile'), 'https://example.org/profile');
   const apiGuardImport = `from "${apiSecurityFile.href}"`;
-  const { default: oauth } = await load('api/oauth.ts', [['from "./_security"', apiGuardImport]]);
-  const { default: kryptoniteProxy } = await load('api/kryptonite.ts', [['from "./_security"', apiGuardImport]]);
+  const { default: oauth } = await load('api/oauth.ts', [['from "./_security.js"', apiGuardImport]]);
+  const { default: kryptoniteProxy } = await load('api/kryptonite.ts', [['from "./_security.js"', apiGuardImport]]);
   let called = false;
   globalThis.fetch = async () => { called = true; return { json: async () => ({ access_token: 'test' }) }; };
   let requestId = 0;
@@ -947,6 +947,10 @@ try {
     assert.ok(/new Set\(\[/.test(guestProxy) && /process\.env\.BREACH_ALLOWED_ORIGINS/.test(guestProxy) && /allowedOrigins\.has\(origin\)/.test(guestProxy), 'deployment origins extend rather than override the known app origins');
     const apiDiagnostics = await readFile('api/diag.ts', 'utf8');
     assert.ok(/kryptonitePreflight/.test(apiDiagnostics) && /module=password&q=diag/.test(apiDiagnostics) && /expectedOrigin: BROWSER_ORIGIN/.test(apiDiagnostics), 'API diagnostic checks Kryptonite route presence and the published origin CORS path without making a provider lookup');
+    for (const file of ['api/diag.ts', 'api/kryptonite.ts', 'api/media.ts', 'api/oauth.ts']) {
+      const source = await readFile(file, 'utf8');
+      assert.ok(/from "\.\/_security\.js"/.test(source), `${file} uses Node-ESM-resolvable shared API imports`);
+    }
     assert.ok(/guestPreview \? 1/.test(guestProxy) && /allowGuestPreview/.test(guestProxy) && /guestPreview && module !== "email"/.test(guestProxy), 'guest requests are server-limited to one minimized email source row');
     assert.ok(/reserveLookup\(\)/.test(await readFile('src/components/console/Runner.tsx', 'utf8')) && /reserveLookup\(\)/.test(view), 'main search and breach requests enforce the lookup quota');
     assert.ok(!/Research modes|A grounded workflow|Find a research mode|intelz-capability-extra/.test(landing), 'removed home-page feature cards and module directory do not return');

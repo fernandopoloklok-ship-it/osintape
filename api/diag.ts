@@ -18,7 +18,7 @@
  * GET /api/diag?format=json      -> JSON
  */
 
-import { allowRequest } from "./_security";
+import { allowRequest } from "./_security.js";
 
 const SELF = "https://osintape-api.vercel.app";
 const LEGACY = "https://authspy.vercel.app";

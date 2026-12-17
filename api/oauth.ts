@@ -11,7 +11,7 @@
  * browser bundle.
  */
 
-import { allowRequest } from "./_security";
+import { allowRequest } from "./_security.js";
 
 interface OAuthBody {
   code?: string;

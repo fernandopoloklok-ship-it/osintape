@@ -23,7 +23,7 @@ import os from "node:os";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { allowRequest } from "./_security";
+import { allowRequest } from "./_security.js";
 
 /** remux path can take ~40s on a cold start + large file */
 export const config = { maxDuration: 60 };
