@@ -24,6 +24,7 @@ const ORIGIN = "https://fernandopoloklok-ship-it.github.io";
 
 /** Each probe must return JSON and the CORS header for the browser origin. */
 const PROBES = [
+  { name: "bare function health", path: "/api/health", method: "GET", expect: [200] },
   { name: "oauth readiness", path: "/api/oauth", method: "GET", expect: [200] },
   { name: "oauth preflight", path: "/api/oauth", method: "OPTIONS", expect: [200, 204] },
   { name: "kryptonite gate", path: "/api/kryptonite?module=password&q=x", method: "GET", expect: [400] },
