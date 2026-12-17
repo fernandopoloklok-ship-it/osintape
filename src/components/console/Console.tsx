@@ -2,8 +2,6 @@ import { CasesView } from "./CasesView";
 import { useEffect, useState } from "react";
 import { useStore } from "../../lib/store";
 import { Sidebar, Topbar } from "./Shell";
-import { humanError, startGitHubOAuth } from "../../lib/cloud";
-import { GithubGlyph, Wordmark } from "../ui";
 import SearchView from "./SearchView";
 import { AgentView, MachineView, MonitorView, DeepSearchView, EmailView, DomainView } from "./IntelligenceViews";
 import { DiscordView, RobloxView, TikTokView, GithubView, RedditView } from "./PlatformViews";
@@ -42,43 +40,8 @@ function ViewRouter() {
   return <SearchView />;
 }
 
-/** Sign-in prompt; provider APIs enforce access to private account data. */
-function SignInGate() {
-  const { cloud } = useStore();
-  const connecting = cloud.state === "connecting";
-  return (
-    <div className="relative h-full overflow-hidden bg-black">
-      <div className="relative h-full grid place-items-center px-5">
-        <div className="w-full max-w-[420px]">
-          <Wordmark className="justify-center mb-6" />
-          <div className="rounded-2xl border border-ink-700 bg-ink-900/85 backdrop-blur-sm p-5 shadow-[0_18px_50px_-20px_rgba(0,0,0,0.9)]">
-            <div className="text-[13.5px] font-semibold text-ink-100">sign-in required</div>
-            {connecting ? (
-              <div className="mt-4 h-12 rounded-xl border border-ink-700 bg-ink-950 grid place-items-center text-[12.5px] text-ink-300">
-                restoring session…
-              </div>
-            ) : (
-              <button
-                onClick={() => startGitHubOAuth("#console")}
-                className="focusable mt-4 w-full h-12 rounded-xl bg-blood text-ink-100 text-[14px] font-semibold tracking-tight inline-flex items-center justify-center gap-2.5 hover:brightness-110 active:scale-[0.99] transition cursor-pointer"
-              >
-                <GithubGlyph size={17} /> Connect GitHub
-              </button>
-            )}
-            {cloud.error && <div className="mt-2.5 text-[11.5px] text-danger">{humanError(cloud.error)}</div>}
-            <button
-              onClick={() => { window.location.hash = ""; }}
-              className="focusable mt-3.5 text-[11px] text-ink-500 hover:text-ink-200 cursor-pointer underline-offset-2 hover:underline"
-            >back to home</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export default function Console({ onExit }: { onExit: () => void }) {
-  const { view, go, toasts, dismissToast, cloud } = useStore();
+  const { view, go, toasts, dismissToast } = useStore();
   const [drawer, setDrawer] = useState(false);
 
   /* global shortcut: jump to search from anywhere */
@@ -98,8 +61,6 @@ export default function Console({ onExit }: { onExit: () => void }) {
     window.addEventListener("keydown", fn);
     return () => window.removeEventListener("keydown", fn);
   }, [view, go]);
-
-  if (cloud.state !== "on" || !cloud.user) return <SignInGate />;
 
   return (
     <div className="relative h-full overflow-hidden bg-black">

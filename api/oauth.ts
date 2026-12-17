@@ -12,6 +12,7 @@
  */
 
 import { allowRequest } from "./_security.js";
+import { ACCOUNT_SIGN_IN_ENABLED } from "../src/lib/auth.config.js";
 
 interface OAuthBody {
   code?: string;
@@ -50,6 +51,10 @@ export default async function handler(req: any, res: any) {
   res.setHeader("Access-Control-Allow-Headers", "content-type");
 
   if (req.method === "OPTIONS") { res.status(204).end(); return; }
+  if (req.method === "POST" && !ACCOUNT_SIGN_IN_ENABLED) {
+    res.status(503).json({ error: "sign_in_disabled", error_description: "Account sign-in is temporarily disabled." });
+    return;
+  }
   if (!await allowRequest(req, res, "oauth", 10, 10 * 60_000)) return;
   if (req.method === "GET") {
     // Readiness probe: no secrets, just whether the exchange can work.

@@ -6,6 +6,7 @@ import { cloudLoad, cloudScheduleSync, cloudSyncNow, connectGitHub, connectGoogl
 import type { CloudStatus, CloudUser } from "./cloud";
 import { DAILY_LOOKUP_LIMIT, FREE_DAILY_LOOKUP_LIMIT, getDailyLookupLimit, isUnlimitedLookupUser, normalizeDailyUsage, reserveDailyLookup } from "./lookup-quota";
 import type { DailyLookupUsage } from "./lookup-quota";
+import { ACCOUNT_SIGN_IN_ENABLED } from "./auth.config";
 
 export interface ActivityEvent { id: string; ts: number; kind: EvKind; text: string }
 export interface Toast { id: string; text: string; kind: "ok" | "warn" | "err" | "info"; undo?: () => void }
@@ -225,7 +226,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const result = reserveDailyLookup(current, new Date(), limit);
     setDailyUsage(result.usage);
     if (!result.allowed) {
-      toast(`Daily limit reached: ${limit} lookups. Resets at 00:00 UTC.${limit === FREE_DAILY_LOOKUP_LIMIT ? " Sign in with a Pro GitHub account for 60/day." : ""}`, "warn");
+      toast(`Daily limit reached: ${limit} lookups. Resets at 00:00 UTC.${limit === FREE_DAILY_LOOKUP_LIMIT && !ACCOUNT_SIGN_IN_ENABLED ? " Account sign-in is temporarily paused." : limit === FREE_DAILY_LOOKUP_LIMIT ? " Sign in with a Pro GitHub account for 60/day." : ""}`, "warn");
       return false;
     }
     try { localStorage.setItem(LOOKUP_USAGE_KEY, JSON.stringify(result.usage)); } catch { /* quota still applies for this app session */ }
@@ -294,8 +295,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     clearSeed: () => setSearchSeed(null),
     replay, setReplay,
     cloud,
-    signInGitHub: (pat) => connectGitHub(pat),
-    signInGoogle: () => connectGoogle(),
+    signInGitHub: (pat) => ACCOUNT_SIGN_IN_ENABLED ? connectGitHub(pat) : Promise.reject(new Error("Account sign-in is temporarily disabled.")),
+    signInGoogle: () => ACCOUNT_SIGN_IN_ENABLED ? connectGoogle() : Promise.reject(new Error("Account sign-in is temporarily disabled.")),
     signOut: () => { cloudHydrated.current = false; disconnectCloud(); },
     syncNow: () => cloudSyncNow(),
   }), [view, go, motion, opts, history, watchlist, activity, toasts, notifs, sessionLookups, lookupUsage.used, lookupUsage.remaining, lookupUsage.limit, lookupUsage.unlimited, lookupUsage.plan, reserveLookup, searchSeed, replay, cloud, pushEvent, toast, dismissToast]);

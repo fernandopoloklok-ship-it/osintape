@@ -11,6 +11,9 @@
  *  - GitHub  : github.com/settings/applications → New OAuth App
  */
 
+/** Temporary account freeze: anonymous app access remains available. */
+export const ACCOUNT_SIGN_IN_ENABLED = false;
+
 /** Google Web OAuth client id, e.g. "1234…-abcd.apps.googleusercontent.com" */
 export const GOOGLE_CLIENT_ID = "";
 

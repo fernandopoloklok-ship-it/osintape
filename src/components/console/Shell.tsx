@@ -263,7 +263,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
           className="focusable hidden sm:flex items-center gap-1.5 h-7 px-2 rounded-lg border border-ink-700 hover:border-ink-500 text-[10.5px] font-mono text-ink-400 hover:text-ink-200 cursor-pointer max-w-[180px]"
           title={cloud.state === "on" && cloud.user
             ? `Signed in as ${cloud.user.login} — history synced to your GitHub database`
-            : "History saved on this device — sign in to sync it to GitHub"}
+            : "Account sign-in is paused — history remains on this device"}
         >
           <span className="truncate">{cloud.state === "on" && cloud.user ? cloud.user.login : cloud.state === "connecting" ? "connecting" : "local only"}</span>
         </button>

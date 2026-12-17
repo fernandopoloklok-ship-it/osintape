@@ -3,7 +3,7 @@ import { RefreshCw, ShieldCheck } from "lucide-react";
 import { timeAgo } from "../lib/engine";
 import { useStore } from "../lib/store";
 import { humanError, startGitHubOAuth } from "../lib/cloud";
-import { GOOGLE_AUTHORIZED_ORIGINS, GOOGLE_CLIENT_ID } from "../lib/auth.config";
+import { ACCOUNT_SIGN_IN_ENABLED, GOOGLE_AUTHORIZED_ORIGINS, GOOGLE_CLIENT_ID } from "../lib/auth.config";
 
 /** Google renders only when a Client ID ships in auth.config (parked until then). */
 const GG_ON = GOOGLE_CLIENT_ID.trim().length > 0;
@@ -140,6 +140,15 @@ export function AuthCard() {
   const f = useAuthFlow({ dest: window.location.hash || "#console" });
   const signedIn = cloud.state === "on" && !!cloud.user;
 
+  if (!ACCOUNT_SIGN_IN_ENABLED) {
+    return (
+      <Panel className="mb-4">
+        <div className="text-[13px] font-semibold text-ink-100">Account sign-in temporarily paused</div>
+        <p className="mt-1 text-[11.5px] leading-relaxed text-ink-400">Anonymous lookups remain available. History is saved on this device; account sync is paused.</p>
+      </Panel>
+    );
+  }
+
   return (
     <Panel className="mb-4">
       {signedIn ? <SignedInRow /> : (
@@ -171,6 +180,8 @@ export function LandingAuth({ onSignedIn }: { onSignedIn: () => void }) {
   const { cloud, signOut, toast } = useStore();
   const f = useAuthFlow({ onSignedIn, dest: "#console" });
   const signedIn = cloud.state === "on" && !!cloud.user;
+
+  if (!ACCOUNT_SIGN_IN_ENABLED) return null;
 
   if (signedIn && cloud.user) {
     return (
