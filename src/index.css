@@ -124,6 +124,8 @@ input:focus, textarea:focus, select:focus, button:focus { outline: none; }
 @keyframes intelz-art-breathe { 0%, 100% { transform: scale(1); filter: saturate(.92); } 50% { transform: scale(1.018); filter: saturate(1.08); } }
 @keyframes intelz-art-sheen { 0%, 22% { transform: translateX(-120%); } 45%, 100% { transform: translateX(120%); } }
 @keyframes intelz-enter { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes intelz-dropdown-in { from { opacity: 0; transform: translateY(-7px); clip-path: inset(0 0 92% 0); } to { opacity: 1; transform: translateY(0); clip-path: inset(0 0 0 0); } }
+.intelz-dropdown-in { transform-origin: top center; animation: intelz-dropdown-in 280ms cubic-bezier(.2,.7,.2,1) both; }
 @keyframes intelz-message { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes intelz-bar-grow { from { opacity: .35; transform: scaleX(0); } to { opacity: 1; transform: scaleX(1); } }
 @keyframes scan-sweep { 0% { transform: translateX(-120%); } 100% { transform: translateX(360%); } }
