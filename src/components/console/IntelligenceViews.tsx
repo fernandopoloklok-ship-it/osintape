@@ -23,10 +23,11 @@ export function AgentView() {
   const [responding, setResponding] = useState(false);
   const [thinkingPhase, setThinkingPhase] = useState(0);
   const [thinkingMessage, setThinkingMessage] = useState("");
+  const [thinkingMode, setThinkingMode] = useState<"reply" | "lookup">("reply");
   const [pendingUsername, setPendingUsername] = useState<string | null>(null);
   const [meta, setMeta] = useState<{ q: string; type: string; ms: number } | null>(null);
   const [chat, setChat] = useState<Array<{ role: "assistant" | "user"; text: string }>>([
-    { role: "assistant", text: "Hi, I’m Intel Agent. Tell me what to check in plain language, or paste an @username, email, domain, IP address, or platform ID. A bare single word could be conversation or a handle, so I’ll confirm before searching it." }
+    { role: "assistant", text: "Hi, I’m Intel Agent. Ask naturally—like “could you check @northstar for me?”—or say hello, then paste an @username, email, domain, IP address, or supported platform ID. If a bare word could be conversation or a handle, I’ll ask before searching." }
   ]);
   const [agentStage, setAgentStage] = useState("");
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -75,15 +76,17 @@ export function AgentView() {
       setResponding(true);
       setThinkingPhase(0);
       setThinkingMessage(query);
+      setThinkingMode("reply");
       setQ("");
-      // A deliberate composing pause improves turn-taking. The message itself
-      // is still selected by transparent local language rules, not model reasoning.
+      // The reply is selected by transparent local language rules, not model
+      // reasoning. Use a short, staged compose interval to make status changes
+      // legible without implying that a generative model is running.
       const response = agentConversationReply(query)
         ?? "I can help with source-backed lookups, but I need a target or a clearer request. Try a username, email, domain, IP address, or supported platform ID.";
-      const composeMs = Math.min(2600, Math.max(1500, response.split(/\s+/).length * 58));
-      const phaseTimer = window.setTimeout(() => setThinkingPhase(1), 760);
+      const composeMs = Math.min(3200, Math.max(1850, response.split(/\s+/).length * 68));
+      const phaseTimers = [850, 1650].map((delay, index) => window.setTimeout(() => setThinkingPhase(index + 1), delay));
       await new Promise((resolve) => window.setTimeout(resolve, composeMs));
-      window.clearTimeout(phaseTimer);
+      phaseTimers.forEach((timer) => window.clearTimeout(timer));
       if (!mounted.current) return;
       setChat((messages) => [...messages, { role: "assistant", text: response }]);
       setResponding(false);
@@ -95,14 +98,15 @@ export function AgentView() {
     const planned = planModules(nq, t, opts).map((module) => module.name);
     setChat((messages) => [...messages,
       { role: "user", text: displayedMessage },
-      { role: "assistant", text: agentLookupThinking(displayedMessage) },
+      { role: "assistant", text: agentLookupThinking(displayedMessage, 0) },
     ]);
     setResponding(true);
     setThinkingPhase(0);
     setThinkingMessage(displayedMessage);
-    const lookupPhaseTimer = window.setTimeout(() => setThinkingPhase(1), 620);
-    await new Promise((resolve) => window.setTimeout(resolve, 1250));
-    window.clearTimeout(lookupPhaseTimer);
+    setThinkingMode("lookup");
+    const lookupPhaseTimers = [850, 1650].map((delay, index) => window.setTimeout(() => setThinkingPhase(index + 1), delay));
+    await new Promise((resolve) => window.setTimeout(resolve, 2150));
+    lookupPhaseTimers.forEach((timer) => window.clearTimeout(timer));
     if (!mounted.current) return;
     setResponding(false);
     setChat((messages) => [...messages, { role: "assistant", text: agentLookupStart(displayedMessage, TYPE_LABEL[t], planned.length) }]);
@@ -178,7 +182,7 @@ export function AgentView() {
           </div>}
           {responding && <div className="intelz-agent-message ml-10 flex max-w-[390px] items-start gap-3 rounded-2xl border border-zinc-200/10 bg-zinc-300/[.04] px-3.5 py-3" role="status">
             <span className="intelz-typing-dots mt-1 flex items-center gap-1"><i/><i/><i/></span>
-            <div className="min-w-0 flex-1"><div className="text-[11px] font-medium text-zinc-100">Thinking…</div><div className="mt-1 text-[10px] text-ink-500">{agentThinkingText(thinkingMessage, thinkingPhase)}</div></div>
+            <div className="min-w-0 flex-1"><div className="text-[11px] font-medium text-zinc-100">Thinking…</div><div className="mt-1 text-[10px] text-ink-500">{thinkingMode === "lookup" ? agentLookupThinking(thinkingMessage, thinkingPhase) : agentThinkingText(thinkingMessage, thinkingPhase)}</div></div>
           </div>}
           {running && <div className="intelz-agent-message ml-10 flex max-w-[390px] items-start gap-3 rounded-2xl border border-zinc-200/10 bg-zinc-300/[.04] px-3.5 py-3" role="status">
             <span className="intelz-typing-dots mt-1 flex items-center gap-1"><i/><i/><i/></span>
@@ -197,7 +201,7 @@ export function AgentView() {
         </form>
         {!meta && <div className="flex flex-wrap items-center gap-2 px-5 pb-3" aria-label="Try an example request">
           <span className="mr-1 font-mono text-[8px] uppercase tracking-wider text-ink-600">Try</span>
-          {["Look up github.com", "Check 8.8.8.8", "Search for torvalds"].map((suggestion) => <button key={suggestion} type="button" onClick={() => setQ(suggestion)} className="intelz-agent-suggestion focusable rounded-full border border-white/[.08] bg-white/[.025] px-3 py-1.5 text-[9px] text-ink-400 transition-colors hover:border-zinc-200/25 hover:bg-zinc-300/[.07] hover:text-zinc-100">{suggestion}</button>)}
+          {["Could you look into github.com?", "Check whether 8.8.8.8 has profiles", "What can you find about @torvalds?"].map((suggestion) => <button key={suggestion} type="button" onClick={() => setQ(suggestion)} className="intelz-agent-suggestion focusable rounded-full border border-white/[.08] bg-white/[.025] px-3 py-1.5 text-[9px] text-ink-400 transition-colors hover:border-zinc-200/25 hover:bg-zinc-300/[.07] hover:text-zinc-100">{suggestion}</button>)}
         </div>}
         <p className="px-5 pb-4 text-[10px] leading-relaxed text-ink-600">Username lookups use Kryptonite only and show the profile or corpus records it returns. Other lookup types use their enabled public sources. Matches are leads to review, not verified identity.</p>
       </section>

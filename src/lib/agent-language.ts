@@ -9,7 +9,7 @@ export type AgentLanguage = "en" | "es" | "tl" | "fr" | "de" | "ja";
 const LANGUAGE_MARKERS: Array<[AgentLanguage, RegExp]> = [
   ["ja", /[\u3040-\u30ff\u3400-\u9fff]/],
   ["es", /\b(?:hola|buenos dias|buenas tardes|buenas noches|gracias|nada|ayuda|busca|buscar|usuario|puedes|que puedes|quien eres|si|adios|por favor)\b/],
-  ["tl", /\b(?:kumusta|salamat|wala|tulong|hanapin|tingnan|suriin|ano ang|ano pwede|sino ka|oo|hindi|paalam|pakiusap)\b/],
+  ["tl", /\b(?:kumusta|kamusta|musta|salamat|wala|tulong|hanapin|tingnan|suriin|magandang|ano ang|ano pwede|sino ka|oo|hindi|paalam|pakiusap|pwede)\b/],
   ["fr", /\b(?:bonjour|salut|merci|rien|aide|cherche|recherche|rechercher|verifie|vérifie|qui es tu|que peux tu|oui|non|au revoir)\b/],
   ["de", /\b(?:hallo|guten morgen|guten tag|guten abend|danke|nichts|hilfe|suche|prüfe|pruefe|wer bist du|was kannst du|ja|nein|tschuss|tschüss)\b/],
 ];
@@ -17,6 +17,23 @@ const LANGUAGE_MARKERS: Array<[AgentLanguage, RegExp]> = [
 export function detectAgentLanguage(message: string): AgentLanguage {
   const normalized = message.toLocaleLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   return LANGUAGE_MARKERS.find(([, marker]) => marker.test(normalized))?.[0] ?? "en";
+}
+
+function normalizeAgentMessage(message: string): string {
+  return message.normalize("NFKC").toLocaleLowerCase()
+    .replace(/[’‘]/g, "'")
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, " ")
+    .replace(/[,;]+/g, " ").replace(/[.!?。！？]+/g, " ")
+    .replace(/\s+/g, " ").trim();
+}
+
+const TYPED_IDENTIFIER = /https?:\/\/[^\s,;]+|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:\d{1,3}\.){3}\d{1,3}|@[\p{L}\p{N}_.-]{2,64}|(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}/iu;
+const EXPLICIT_LOOKUP = /^(?:(?:hey|hi|hello|hiya|yo|howdy|sup|well|so|good morning|good afternoon|good evening|hola|bonjour|salut|hallo|kumusta|tracer|intel agent)[,!: ]+)*(?:(?:can|could|would) you(?: please| possibly)?|i was wondering if(?: you)?|i wonder if(?: you)?|would you mind(?: if you)?|please|help me|i want you to|i need you to|i would like you to|i'd like you to)?\s*(?:(?:run|do|perform)\s+(?:a\s+)?)?(?:look(?: this)?\s*up|lookup|look into|look for|search(?:\s+(?:for|up))?|google|seek|check(?:\s+(?:out|on|whether|if))?|see if|find(?:\s+out)?|trace|investigate|research|analy[sz]e|scan|dig into|tell me (?:more|everything|anything)? ?about|what (?:information|can you find)(?:\s+out)?(?:\s+(?:about|on|for))?|what (?:have you got|do you have) (?:about|on)|do you know anything about|do you see anything about|is there anything (?:about|on)|who is|what is known about|i want to know about|i(?:'m| am) curious about|busca|buscar|investiga|revisa|consulta|rastrea|hanapin|tingnan|suriin|imbestigahan|cherche|recherche|rechercher|v[eé]rifie|trouve|analyse|suche|pr[uü]fe|untersuche|finde)\b/i;
+
+function isLookupRequest(message: string): boolean {
+  if (TYPED_IDENTIFIER.test(message)) return true;
+  if (EXPLICIT_LOOKUP.test(message.trim())) return true;
+  return /(?:検索して|探して|調べて|確認して)/.test(message);
 }
 
 const COPY: Record<Exclude<AgentLanguage, "en">, {
@@ -32,7 +49,7 @@ const COPY: Record<Exclude<AgentLanguage, "en">, {
     yes: ["Entendido. ¿Qué objetivo quieres consultar?", "De acuerdo. Enviaré solo las comprobaciones habilitadas."],
     no: "De acuerdo, no iniciaré la búsqueda. ¿Qué te gustaría hacer?",
     unknown: "Puedo conversar sobre consultas OSINT, pero necesito un objetivo o una petición más clara. Puedes escribir «buscar usuario: torvalds».",
-    thinking: ["Estoy leyendo tu mensaje…", "Estoy preparando una respuesta…"],
+    thinking: ["Estoy leyendo tu mensaje…", "Estoy identificando lo que necesitas…", "Estoy preparando una respuesta clara y basada en las fuentes…"],
     started: (type, count) => `Entendí que es ${type}. Consultaré ${count} fuente(s) habilitada(s) y mostraré sus respuestas por separado.`,
   },
   tl: {
@@ -43,7 +60,7 @@ const COPY: Record<Exclude<AgentLanguage, "en">, {
     yes: ["Sige. Anong target ang gusto mong tingnan?", "Okay. Gagamitin ko lang ang mga naka-enable na source."],
     no: "Sige, hindi ako maghahanap. Ano ang gusto mong gawin o pag-usapan?",
     unknown: "Matutulungan kita sa source-backed lookup. Magbigay ng target o mas malinaw na utos, gaya ng “hanapin ang username: torvalds”.",
-    thinking: ["Binabasa ko ang mensahe mo…", "Inihahanda ko ang sagot…"],
+    thinking: ["Binabasa ko ang mensahe mo…", "Tinutukoy ko ang kailangan mo…", "Inihahanda ko ang malinaw na sagot batay sa sources…"],
     started: (type, count) => `Mukhang ${type} ito. Titingnan ko ang ${count} naka-enable na source at ihihiwalay ang mga sagot nila.`,
   },
   fr: {
@@ -54,7 +71,7 @@ const COPY: Record<Exclude<AgentLanguage, "en">, {
     yes: ["D’accord. Quelle cible souhaitez-vous consulter ?", "Compris. J’utiliserai uniquement les sources activées."],
     no: "D’accord, je ne lance pas la recherche. Que souhaitez-vous faire ?",
     unknown: "Je peux aider avec une recherche sourcée. Envoyez une cible ou une demande plus précise, par exemple « cherche le nom d’utilisateur : torvalds ».",
-    thinking: ["Je lis votre message…", "Je prépare une réponse…"],
+    thinking: ["Je lis votre message…", "Je précise votre demande…", "Je prépare une réponse claire, fondée sur les sources…"],
     started: (type, count) => `J’ai compris ${type}. Je consulte ${count} source(s) activée(s) et sépare leurs réponses.`,
   },
   de: {
@@ -65,7 +82,7 @@ const COPY: Record<Exclude<AgentLanguage, "en">, {
     yes: ["Alles klar. Was möchtest du nachschlagen?", "Verstanden. Ich nutze nur aktivierte Quellen."],
     no: "Okay, ich starte keine Suche. Was möchtest du stattdessen tun?",
     unknown: "Ich kann bei quellengestützten Suchen helfen. Sende ein Ziel oder eine klarere Anfrage, zum Beispiel „Suche Benutzername: torvalds“.",
-    thinking: ["Ich lese deine Nachricht…", "Ich formuliere eine Antwort…"],
+    thinking: ["Ich lese deine Nachricht…", "Ich ordne deine Anfrage ein…", "Ich formuliere eine klare, quellenbasierte Antwort…"],
     started: (type, count) => `Ich habe ${type} erkannt. Ich prüfe ${count} aktivierte Quelle(n) und trenne ihre Antworten.`,
   },
   ja: {
@@ -76,25 +93,32 @@ const COPY: Record<Exclude<AgentLanguage, "en">, {
     yes: ["わかりました。何を調べますか？", "了解です。有効な情報源だけを使って確認します。"],
     no: "わかりました。検索はしません。ほかに何をしましょうか？",
     unknown: "情報源に基づく検索を手伝えます。対象を送るか、「ユーザー名を検索: torvalds」のように具体的に入力してください。",
-    thinking: ["メッセージを確認しています…", "返答を準備しています…"],
+    thinking: ["メッセージを確認しています…", "ご希望を整理しています…", "情報源に基づいた明確な回答を準備しています…"],
     started: (type, count) => `${type}として認識しました。有効な${count}件の情報源を確認し、応答を分けて表示します。`,
   },
 };
 
 export function agentThinkingText(message: string, phase: number): string {
   const lang = detectAgentLanguage(message);
-  if (lang === "en") return phase === 0 ? "Reading your message…" : "Putting together a reply…";
-  return COPY[lang].thinking[phase % COPY[lang].thinking.length];
+  const step = Math.max(0, Math.floor(phase));
+  const english = [
+    "Reading your message…",
+    "Identifying what you mean…",
+    "Putting together a clear, source-aware reply…",
+  ];
+  if (lang === "en") return english[Math.min(step, english.length - 1)];
+  const localized = COPY[lang].thinking;
+  return localized[Math.min(step, localized.length - 1)];
 }
 
-export function agentLookupThinking(message: string): string {
+export function agentLookupThinking(message: string, phase = 0, sourceCount?: number): string {
   const language = detectAgentLanguage(message);
-  if (language === "es") return "Estoy identificando el objetivo y las fuentes habilitadas…";
-  if (language === "tl") return "Tinutukoy ko ang target at mga naka-enable na source…";
-  if (language === "fr") return "J’identifie la cible et les sources activées…";
-  if (language === "de") return "Ich ordne das Ziel den aktivierten Quellen zu…";
-  if (language === "ja") return "対象と有効な情報源を確認しています…";
-  return "Matching the identifier to enabled checks…";
+  if (language === "es") return phase < 1 ? "Identificando el objetivo y el tipo de consulta…" : phase < 2 ? "Revisando qué fuentes están habilitadas…" : `Preparando ${sourceCount ?? "las"} fuentes para consultar…`;
+  if (language === "tl") return phase < 1 ? "Tinutukoy ang target at uri ng paghahanap…" : phase < 2 ? "Sinusuri kung aling mga source ang naka-enable…" : `Inihahanda ang ${sourceCount ?? "mga"} source…`;
+  if (language === "fr") return phase < 1 ? "J’identifie la cible et le type de recherche…" : phase < 2 ? "Je vérifie les sources activées…" : `Préparation de ${sourceCount ?? "vos"} sources…`;
+  if (language === "de") return phase < 1 ? "Ich ordne das Ziel und die Suchart zu…" : phase < 2 ? "Ich prüfe die aktivierten Quellen…" : `Ich bereite ${sourceCount ?? "die"} Quellen vor…`;
+  if (language === "ja") return phase < 1 ? "対象と検索の種類を確認しています…" : phase < 2 ? "有効な情報源を確認しています…" : `${sourceCount ?? "有効な"}件の情報源を準備しています…`;
+  return phase < 1 ? "Identifying the target and lookup type…" : phase < 2 ? "Checking which sources are enabled…" : `Preparing ${sourceCount ?? "the enabled"} source checks…`;
 }
 
 export function agentAmbiguousPrompt(message: string, target: string): string {
@@ -193,24 +217,23 @@ function localizedConversationReply(text: string, language: AgentLanguage): stri
   return null;
 }
 
+const ENGLISH_HELP_REPLY = "I can run source-backed lookups for usernames, emails, domains, IP addresses, and supported platform IDs. Username lookups use their dedicated source; other lookup types use their enabled sources. Try ‘look up username: torvalds’ or paste a target. I don’t invent matches or claim AI analysis.";
+
 export function agentConversationReply(message: string): string | null {
-  const text = message.trim().toLowerCase().replace(/[,;]+/g, " ").replace(/[.!?。！？]+$/g, "").replace(/\s+/g, " ");
+  const text = normalizeAgentMessage(message);
   const language = detectAgentLanguage(text);
-  const isLookupIntent = /\b(?:look\s*up|lookup|search|check|trace|investigate|find|analyze|research|scan|busca|buscar|investiga|revisa|consulta|rastrea|hanapin|tingnan|suriin|imbestigahan|cherche|recherche|rechercher|v[eé]rifie|trouve|analyse|suche|pr[uü]fe|untersuche|finde)\b/i.test(text)
-    || /(?:検索して|探して|調べて|確認して)/.test(text)
-    || /https?:\/\/|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:\d{1,3}\.){3}\d{1,3}/i.test(text);
-  if (isLookupIntent) return null;
+  if (isLookupRequest(text)) return null;
   const localized = localizedConversationReply(text, language);
   if (localized) return localized;
   if (language !== "en" && /^[\p{L}\p{M}\p{N}\s'’!?.,-]+$/u.test(text)) return COPY[language].unknown;
-  if (/^(?:(?:hi|hello|hey|hiya|yo|howdy|sup)(?: there)?|good (?:morning|afternoon|evening|night)|morning|afternoon|what'?s up|what'?s good|how are you(?: doing)?(?: today)?|how'?s it going(?: today)?|how is everything)$/.test(text)) {
+  if (/^(?:(?:hi|hello|hey|hiya|yo|howdy|sup|good morning|good afternoon|good evening|good night|morning|afternoon|what'?s up|what'?s good|how are you(?: doing)?(?: today)?|how'?s it going(?: today)?|how is everything)(?: there)?(?:[, ]+(?:tracer|intel agent|friend|buddy))?)(?:[, ]+(?:(?:how are you(?: doing)?(?: today)?|how'?s (?:your day|it going)(?: today| so far| going)?|hope you'?re (?:well|doing well|having a good day)|what about you)))?$/.test(text) || /^(?:hey|hi|hello|hiya|yo|howdy|sup)\b/.test(text) && text.split(/\s+/).length <= 10) {
     return chooseAgentReply([
       "Hey! I’m here. What would you like to look up? Send a username, email, domain, IP address, or platform ID.",
       "Hi there. Give me an identifier or tell me what to check, and I’ll show which enabled sources actually reply.",
       "Hey! Ready when you are. What target should I check?",
     ]);
   }
-  if (/^(?:thanks?(?: a lot| so much| a bunch)?|thank you(?: so much| very much)?|thx|ty|appreciate (?:it|you)|much appreciated|that helps|perfect thanks|cheers)$/.test(text)) {
+  if (/^(?:(?:thanks?|thank you)(?: so much| very much| a lot| a bunch| for that| for your help)?|thx|ty|i appreciate (?:it|you)|appreciate (?:it|you)|much appreciated|that helps|perfect thanks|cheers)(?:,? (?:that was helpful|you are great|you'?re great|i appreciate it))?$/.test(text)) {
     return chooseAgentReply(["You’re welcome. Send another target whenever you’re ready.", "Glad to help. I’m here if you want to check something else.", "Anytime—what would you like to look up next?"]);
   }
   if (/^(?:bye|goodbye|see you|later|gotta go|talk later)$/.test(text)) {
@@ -222,13 +245,15 @@ export function agentConversationReply(message: string): string | null {
   if (/^(?:yes|yeah|yea|yep|yup|sure|ok|okay|okey|alright|k|kk|got it|understood|sounds good|right)$/.test(text)) {
     return chooseAgentReply(["Got it. Send the identifier when you’re ready, and I’ll run only the checks enabled for it.", "Okay. What target should I look up?", "Whenever you’re ready, paste a username, email, domain, IP address, or platform ID."]);
   }
-  if (/^(?:help|i need help|can you help(?: me)?|what can you do|what can you help with|what can i search|what do you support|what do you search|show modes|how does this work|how do i use this)$/.test(text)) {
-    return "I can run source-backed lookups for usernames, emails, domains, IP addresses, and supported platform IDs. Username lookups use their dedicated source; other lookup types use their enabled sources. Try ‘look up torvalds’ or paste a target. I don’t invent matches or claim AI analysis.";
+  if (/^(?:i(?:'m| am) new(?: here| to this)?|i(?:'m| am) not sure (?:what to do|what to type)|i just joined)(?:[, ]+.*)?$/.test(text)
+    && /\b(?:what|how|help|check|search|type|do)\b/.test(text)) return ENGLISH_HELP_REPLY;
+  if (/^(?:help|i need help|i need a hand|can you help(?: me)?(?: with this)?|what can you do(?: for me)?|what can you help with|what can i ask|what should i ask|what can i search|what do you support|what do you search|show modes|show me examples|how does this work|how do i use this|how do i get started|what should i type|what can i do here|what are you capable of|i(?:'m| am) new(?: here| to this)?|i(?:'m| am) a beginner|i(?:'m| am) not sure (?:what to do|what to type)|can you explain what (?:this tool|this app|this assistant) does|can you (?:tell me|explain) what (?:you|this tool|this app|this assistant) can do|tell me how this works|what kinds of things can you check)$/.test(text)) {
+    return ENGLISH_HELP_REPLY;
   }
   if (/^(?:are you there|you there|are you working|status|what are you doing)$/.test(text)) {
     return "I’m here and ready. No lookup is running right now—send a target or tell me what you want to check.";
   }
-  if (/^(?:are you ai|are you a bot|are you real|do you use ai|are you human|who are you|what is your name)$/.test(text)) {
+  if (/^(?:are you ai|are you a bot|are you real|do you use ai|are you human|who are you|what are you|what is your name|what is your purpose)$/.test(text)) {
     return "I’m Intel Agent, a lookup assistant—not a general-purpose AI model. I can recognize common requests, route supported identifiers, and report what the enabled public sources return; I don’t invent results.";
   }
   if (/^(?:what is kryptonite|what does kryptonite do|what do you mean by kryptonite)$/.test(text)) {
@@ -249,7 +274,7 @@ export function agentConversationReply(message: string): string | null {
   if (/^(?:tell me a joke|make me laugh|say something funny)$/.test(text)) {
     return "I’m better at source checks than stand-up: I asked one username for a single result and it came back with a whole corpus. Want to try a real lookup?";
   }
-  if (/^(?:i am confused|i’m confused|im confused|i don’t understand|i dont understand|what do i type|what should i enter)$/.test(text)) {
+  if (/^(?:i am confused|i'?m confused|i do not understand|i don'?t understand|i dont understand|not sure what to do|not sure what to type|what do i type|what should i enter|what am i supposed to type)$/.test(text)) {
     return "No problem. Try ‘look up username: torvalds’, paste an @handle, or enter an email, domain, IP address, or supported platform ID. If a bare word is ambiguous, I’ll ask before searching.";
   }
   if (/^(?:that did not work|that didn’t work|it did not work|it didn’t work|something went wrong)$/.test(text)) {
@@ -259,31 +284,40 @@ export function agentConversationReply(message: string): string | null {
 }
 
 export function extractAgentTarget(message: string): string | null {
-  const raw = message.trim();
-  if (agentConversationReply(raw)) return null;
-  const typedTarget = raw.match(/https?:\/\/[^\s,;]+|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|(?:\d{1,3}\.){3}\d{1,3}|(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z]{2,}/i)?.[0];
+  const raw = message.trim().replace(/[’‘]/g, "'");
+  if (!raw || agentConversationReply(raw)) return null;
+
+  const typedTarget = raw.match(TYPED_IDENTIFIER)?.[0];
   if (typedTarget) return typedTarget.replace(/[.,!?;:)\]}]+$/, "") || null;
+
   const cleaned = raw
-    .replace(/^(?:hey|hi|hello|good morning|good afternoon|good evening|hola|buenos d[ií]as|buenas tardes|bonjour|salut|hallo|kumusta|magandang umaga)[,!，、 ]+/i, "")
-    .replace(/^(?:intel agent[, :]?\s*)/i, "")
-    .replace(/^(?:(?:por favor\s+)?(?:busca|buscar|investiga|revisa|consulta|rastrea)|(?:paki)?(?:hanapin|tingnan|suriin|imbestigahan)|(?:cherche|recherche|rechercher|v[eé]rifie|trouve|analyse)|(?:suche|pr[uü]fe|untersuche|finde))\s+/i, "")
+    .replace(/^(?:(?:hey|hi|hello|hiya|yo|howdy|sup|good morning|good afternoon|good evening|hola|buenos d[ií]as|buenas tardes|bonjour|salut|hallo|kumusta|magandang umaga|tracer|intel agent)[,!，、:\s]+)+/i, "")
+    .replace(/^(?:(?:can|could|would) you(?: please| possibly)?|i was wondering if(?: you)?|i wonder if(?: you)?|would you mind(?: if you)?|please|help me|i(?:'d| would) like you to|i want you to|i need you to|i(?:'d| would) like to|i want to|i need to)\s+/i, "")
+    .replace(/^(?:i(?:'m| am) looking for|i(?:'m| am) trying to find|i(?:'m| am) curious about|i want to know about|i(?:'m| am) curious about|tell me what you can find (?:about|on)|what can you tell me about)\s+/i, "")
+    .replace(/^(?:please\s+)?(?:(?:run|do|perform)\s+(?:a\s+)?)?(?:look(?: this)?\s*up|lookup|look into|look for|search(?:\s+(?:for|up))?|google|seek|check(?:\s+(?:out|on|whether|if))?|see if(?: you can)?(?: find| locate| search for)?|find(?:\s+out)?|trace|investigate|research|analy[sz]e|scan|dig into|tell me (?:more|everything|anything)? ?about|what (?:information|can you find)(?:\s+out)?(?:\s+(?:about|on|for))?|do you know anything about|do you see anything about|is there anything (?:about|on)|what is known about|what (?:have you got|do you have) (?:about|on)|who is)\s+/i, "")
+    .replace(/^(?:(?:there (?:is|are)|there's|is there|are there)\s+)?(?:(?:any|some)\s+)?(?:information|info|details|results|matches|anything)\s+(?:available\s+)?(?:about|on|for|related to)?\s*/i, "")
+    .replace(/^(?:whether|if)\s+/i, "")
+    .replace(/^(?:there (?:is|are)\s+)?(?:a\s+)?(?:profile|account|username|user|social account)\s+(?:for|belonging to|named|called)\s+/i, "")
+    .replace(/^(?:por favor\s+)?(?:busca|buscar|investiga|revisa|consulta|rastrea|hanapin|tingnan|suriin|imbestigahan|cherche|recherche|rechercher|v[eé]rifie|trouve|analyse|suche|pr[uü]fe|untersuche|finde)\s+/i, "")
     .replace(/^(?:ユーザー名|アカウント名|アカウント|メールアドレス|ドメイン|ipアドレス)?\s*(?:を)?\s*(?:検索して|探して|調べて|確認して)\s*/i, "")
     .replace(/\s*(?:を)?(?:検索して|探して|調べて|確認して)$/i, "")
     .replace(/^(?:el\s+)?(?:nombre de usuario|usuario|cuenta|correo|dominio|ip)\s*(?:es|:|=)?\s*/i, "")
     .replace(/^(?:le\s+)?(?:nom d’utilisateur|nom d'utilisateur|pseudo|compte|e-mail|email|domaine|ip)\s*(?:est|:|=)?\s*/i, "")
     .replace(/^(?:der\s+)?(?:benutzername|nutzername|konto|e-mail|email|domain|ip)\s*(?:ist|:|=)?\s*/i, "")
     .replace(/^(?:ang\s+)?(?:username|account|email|domain|ip)\s*(?:ay|:|=)?\s*/i, "")
-    .replace(/^(?:(?:can|could|would) you(?: please)?|please|i(?:'d| would) like to|i want to|i need to|i need you to)\s+/i, "")
-    .replace(/^(?:please\s+)?(?:(?:run|do|perform)\s+(?:a\s+)?)?(?:look\s*up|lookup|search(?:\s+for)?|check(?:\s+(?:on|up))?|trace|investigate|find|analyze|research|scan)\s+/i, "")
-    .replace(/^(?:a\s+|an\s+|the\s+|this\s+|my\s+)?(?:username|user name|handle|account|email address|email|domain|ip(?:\s+address)?|ipv4|full name|name)\s*(?:is|:|=)?\s*/i, "")
+    .replace(/^(?:(?:someone|somebody|a person|the person|the account|an account|the profile|a profile|account|profile|user|username|handle)\s+(?:called|named|belonging to|for|of|with username)\s+|(?:someone|somebody|a person|the person)\s+(?:named|called)\s+)/i, "")
+    .replace(/^(?:a\s+|an\s+|the\s+|this\s+|my\s+)?(?:username|user name|user|handle|account|email address|email|domain|ip(?:\s+address)?|ipv4|full name|name)\s*(?:is|:|=)?\s*/i, "")
+    .replace(/\s+(?:and\s+)?(?:tell me )?(?:what (?:you )?(?:find|found|can find|turns up|comes up)|what shows up|the results)[.!?]*$/i, "")
+    .replace(/\s+(?:and\s+)?(?:see )?if (?:they|it|this account) (?:have|has|exists|is)\b.*$/i, "")
+    .replace(/\s+(?:has|have|is|are)\s+(?:any\s+)?(?:public\s+)?(?:profiles?|social accounts?|online presence|accounts?)\??$/i, "")
     .replace(/\s+(?:please|for me|thanks)[.!?]*$/i, "")
     .trim().replace(/^[,;:'’“”]+|[,;:!?\"'’“”]+$/g, "")
-    .replace(/\s+(?:on|from|in)\s+(?:discord|github|reddit|instagram|tiktok|roblox|steam|youtube)$/i, "")
+    .replace(/\s+(?:on|from|in)\s+(?:discord|github|reddit|instagram|tiktok|roblox|steam|youtube|x|twitter|linkedin)$/i, "")
     .trim();
-  if (!cleaned) return null;
-  const hasLookupIntent = /\b(?:look\s*up|lookup|search|check|trace|investigate|find|analyze|research|busca|buscar|investiga|revisa|consulta|rastrea|hanapin|tingnan|suriin|imbestigahan|cherche|recherche|rechercher|v[eé]rifie|trouve|analyse|suche|pr[uü]fe|untersuche|finde)\b/i.test(raw)
-    || /(?:検索して|探して|調べて|確認して)/.test(raw);
-  if (!hasLookupIntent && cleaned.split(/\s+/).length > 1) return null;
+
+  if (!cleaned || /^(?:someone|somebody|anyone|anything|something|a person|person|a user|user|username|account|profile|them|it|this|that|this account|that account)$/i.test(cleaned)) return null;
+  if (!isLookupRequest(raw) && cleaned.split(/\s+/).length > 1) return null;
+  if (cleaned.split(/\s+/).length > 8) return null;
   return cleaned;
 }
 
@@ -292,8 +326,7 @@ export function extractAgentTarget(message: string): string | null {
 export function isAmbiguousBareUsername(message: string): boolean {
   const raw = message.trim();
   if (!raw || raw.startsWith("@") || agentConversationReply(raw)) return false;
-  if (/\b(?:look\s*up|lookup|search|check|trace|investigate|find|analyze|research|busca|buscar|investiga|revisa|consulta|rastrea|hanapin|tingnan|suriin|imbestigahan|cherche|recherche|rechercher|v[eé]rifie|trouve|analyse|suche|pr[uü]fe|untersuche|finde)\b/i.test(raw)
-    || /(?:検索して|探して|調べて|確認して)/.test(raw)) return false;
+  if (isLookupRequest(raw)) return false;
   if (!/^[\p{L}\p{N}_.-]{2,64}$/u.test(raw)) return false;
   return detectType(raw) === "username";
 }
