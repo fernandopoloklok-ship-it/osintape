@@ -1,3 +1,5 @@
+/** Daily caps are currently paused; keep the tier constants for easy restoration. */
+export const DAILY_LOOKUP_LIMIT_ENABLED = false;
 export const FREE_DAILY_LOOKUP_LIMIT = 10;
 export const PRO_DAILY_LOOKUP_LIMIT = 60;
 /** Maximum retained usage value; individual plans may enforce a lower cap. */

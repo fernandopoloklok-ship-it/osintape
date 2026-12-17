@@ -4,8 +4,7 @@
  * local development falls back to per-process memory; Vercel instances do not
  * share it, so that fallback is not a durable production quota.
  */
-import { createHash } from "node:crypto";
-import { getDailyLookupLimit } from "../src/lib/lookup-quota.js";
+import { DAILY_LOOKUP_LIMIT_ENABLED, getDailyLookupLimit } from "../src/lib/lookup-quota.js";
 
 type Bucket = { count: number; resetAt: number };
 type SecurityGlobal = typeof globalThis & { __osintapeBuckets?: Map<string, Bucket> };
@@ -118,6 +117,12 @@ export async function allowLookup(req: any, res: any): Promise<{ allowed: boolea
       return { allowed: false, owner: false, remaining: 0 };
     }
     const owner = identity?.login === "fernandopoloklok";
+    if (!DAILY_LOOKUP_LIMIT_ENABLED) {
+      res.setHeader("X-RateLimit-Daily-Limit", "unlimited");
+      res.setHeader("X-RateLimit-Daily-Remaining", "unlimited");
+      res.setHeader("X-RateLimit-Storage", "not-applicable");
+      return { allowed: true, owner, remaining: Number.POSITIVE_INFINITY };
+    }
     if (owner) return { allowed: true, owner: true, remaining: Number.POSITIVE_INFINITY };
     const dailyLimit = getDailyLookupLimit("github", identity?.login);
     const now = new Date();
@@ -136,22 +141,5 @@ export async function allowLookup(req: any, res: any): Promise<{ allowed: boolea
   } catch {
     storageUnavailable(res);
     return { allowed: false, owner: false, remaining: 0 };
-  }
-}
-
-export async function allowGuestPreview(req: any, res: any): Promise<boolean> {
-  const ipHash = createHash("sha256").update(clientAddress(req)).digest("hex");
-  try {
-    // One anonymous preview per source IP for ten years. A shared Upstash
-    // counter makes this consistent across serverless instances; the browser
-    // also remembers its use for a friendlier UI.
-    const result = await consume(`guest:email-preview:${ipHash}`, 1, 10 * 365 * 24 * 60 * 60 * 1000);
-    res.setHeader("X-Guest-Preview-Remaining", String(result.remaining));
-    res.setHeader("X-RateLimit-Storage", process.env.UPSTASH_REDIS_REST_URL ? "shared" : "local-fallback");
-    if (!result.allowed) rateLimitResponse(res, result.retryAfter, "This network has already used its one anonymous preview.");
-    return result.allowed;
-  } catch {
-    storageUnavailable(res);
-    return false;
   }
 }
