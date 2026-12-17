@@ -27,6 +27,8 @@ const PROBES = [
   { name: "bare function health", path: "/api/health", method: "GET", expect: [200] },
   { name: "oauth readiness", path: "/api/oauth", method: "GET", expect: [200] },
   { name: "oauth preflight", path: "/api/oauth", method: "OPTIONS", expect: [200, 204] },
+  // Kryptonite documents /me as a quota-free key/readiness probe.
+  { name: "kryptonite /me readiness", path: "/api/kryptonite?module=me", method: "GET", expect: [200] },
   // Intentionally malformed targets exercise each supported module's request
   // path and validation without spending an upstream lookup.
   { name: "email lookup gate", path: "/api/kryptonite?module=email&q=invalid", method: "GET", expect: [400] },
