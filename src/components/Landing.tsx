@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { ArrowRight, ArrowUpRight, CircleHelp, Database, Globe2, LockKeyhole, Network, Search, Shield, Sparkles, UserRound, Workflow } from "lucide-react";
 import { useStore } from "../lib/store";
 import { loadKryptoniteProxy } from "../lib/kryptonite";
@@ -13,33 +13,23 @@ const QUICK_FACTS = [
   { icon: LockKeyhole, label: "Privacy-aware", detail: "Sensitive checks stay local when possible" },
 ];
 
-const GUEST_PREVIEW_STORAGE_KEY = "intelz_guest_email_preview_v2";
-
 export default function Landing({ onEnter }: { onEnter: () => void }) {
   const { requestSearch, go, lookupUsage } = useStore();
   const [query, setQuery] = useState("");
-  const [guestPreviewUsed, setGuestPreviewUsed] = useState<boolean | null>(null);
   const [guestPreviewBusy, setGuestPreviewBusy] = useState(false);
   const [guestPreviewError, setGuestPreviewError] = useState("");
   const [guestPreview, setGuestPreview] = useState<{ sources?: Array<{ name: string; count: number; records: unknown[] }>; count?: number } | null>(null);
 
-  useEffect(() => {
-    try { setGuestPreviewUsed(localStorage.getItem(GUEST_PREVIEW_STORAGE_KEY) === "used"); }
-    catch { setGuestPreviewUsed(false); }
-  }, []);
-
   const runGuestPreview = async () => {
-    if (guestPreviewBusy || guestPreviewUsed !== false) return;
+    if (guestPreviewBusy) return;
     const target = query.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(target)) {
-      setGuestPreviewError("Enter a valid email address for the one-time preview.");
+      setGuestPreviewError("Enter a valid email address for the preview.");
       return;
     }
     setGuestPreviewError("");
     setGuestPreview(null);
     setGuestPreviewBusy(true);
-    setGuestPreviewUsed(true);
-    try { localStorage.setItem(GUEST_PREVIEW_STORAGE_KEY, "used"); } catch { /* server also limits by network */ }
     let responseReceived = false;
     try {
       const url = new URL(loadKryptoniteProxy());
@@ -54,24 +44,15 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
       responseReceived = true;
       const payload = await response.json().catch(() => null) as any;
       if (!response.ok) {
-        if (response.status === 501 || response.status === 503) {
-          setGuestPreviewUsed(false);
-          try { localStorage.removeItem(GUEST_PREVIEW_STORAGE_KEY); } catch { /* ignore */ }
-        }
-        if (response.status === 429) throw new Error("This network has already used its one anonymous preview.");
+        if (response.status === 429) throw new Error("Too many requests in a short time. Wait a moment and retry.");
         throw new Error(response.status === 501 || response.status === 503
-          ? "The preview service is temporarily unavailable. Your one-time preview was not used."
-          : "The one-time preview could not be completed.");
+          ? "The preview service is temporarily unavailable. Please retry shortly."
+          : "The preview could not be completed.");
       }
       setGuestPreview(payload);
     } catch (error) {
       if (!responseReceived) {
-        // A browser-level network/CORS/protection failure never reached the
-        // preview handler; don't strand the visitor behind the local one-use
-        // marker. The API still enforces its own one-use counter if it did run.
-        setGuestPreviewUsed(false);
-        try { localStorage.removeItem(GUEST_PREVIEW_STORAGE_KEY); } catch { /* ignore */ }
-        setGuestPreviewError("The preview service could not be reached. Check that its public access is enabled, then retry.");
+        setGuestPreviewError("The preview service could not be reached. Check your connection and retry.");
       } else {
         setGuestPreviewError(error instanceof Error ? error.message : "The preview could not be completed.");
       }
@@ -162,16 +143,16 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
             <button type="submit" className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-white px-4 text-[10px] font-semibold text-[#131313] transition-all hover:bg-zinc-100 sm:h-11 sm:px-6 sm:text-[11px]">{/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(query.trim()) ? "Email preview" : "Search"} <ArrowRight size={14}/></button>
           </form>
           <div className="mt-3 flex flex-col items-center gap-2 text-center">
-            <p className="text-[9px] text-white/50">No login · one email preview per network · one source and one row max · credentials are partially redacted</p>
-            <button type="button" onClick={runGuestPreview} disabled={guestPreviewBusy || guestPreviewUsed !== false} className="rounded-full border border-white/20 bg-white/[.06] px-4 py-2 text-[10px] font-medium text-white/85 transition-colors hover:bg-white/[.12] disabled:cursor-not-allowed disabled:opacity-45">
-              {guestPreviewBusy ? "Checking preview…" : guestPreviewUsed ? "One-time preview used" : "Try one free redacted email lookup"}
+            <p className="text-[9px] text-white/50">No login · repeatable email previews · one source and one row max · credentials are partially redacted</p>
+            <button type="button" onClick={runGuestPreview} disabled={guestPreviewBusy} className="rounded-full border border-white/20 bg-white/[.06] px-4 py-2 text-[10px] font-medium text-white/85 transition-colors hover:bg-white/[.12] disabled:cursor-not-allowed disabled:opacity-45">
+              {guestPreviewBusy ? "Checking preview…" : "Try a free redacted email lookup"}
             </button>
           </div>
           {(guestPreviewBusy || guestPreviewError || guestPreview) && <div className="mx-auto mt-3 w-full max-w-[640px] rounded-2xl border border-white/15 bg-[#101010]/90 p-4 text-left" aria-live="polite" aria-busy={guestPreviewBusy}>
-            {guestPreviewBusy && <p className="text-[11px] text-white/75">Requesting a limited email result from the source. This can take a little while.</p>}
+            {guestPreviewBusy && <p className="text-[11px] text-white/75">Requesting a small redacted email result from the source. This can take a little while.</p>}
             {guestPreviewError && <p className="text-[11px] text-white/80">{guestPreviewError}</p>}
             {guestPreview && <>
-              <p className="text-[10px] font-semibold text-white">One-time preview · no IntelZ history saved</p>
+              <p className="text-[10px] font-semibold text-white">Email preview · no IntelZ history saved</p>
               {guestPreview.sources?.length ? guestPreview.sources.map((source, index) => {
                 const row = source.records[0] && typeof source.records[0] === "object" ? source.records[0] as Record<string, unknown> : null;
                 return <div key={`${source.name}-${index}`} className="mt-3 border-t border-white/10 pt-3">
@@ -186,7 +167,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
             {QUICK_FACTS.map(({icon: Icon, label}) => <span key={label} className="inline-flex items-center gap-1.5"><Icon size={11} className="text-zinc-200/75"/>{label}</span>)}
           </div>
           <div className="mt-2 flex items-center justify-center gap-2 text-[9px] text-white/55"><Sparkles size={11} className="text-zinc-200/75"/> No account required <span className="text-white/20">·</span> Evidence-first results</div>
-          <p className="mt-1 text-center font-mono text-[8px] text-white/40">{lookupUsage.unlimited ? "Unlimited owner lookups" : `${lookupUsage.remaining} of ${lookupUsage.limit} ${lookupUsage.plan} lookups left today · resets at 00:00 UTC`}</p>
+          <p className="mt-1 text-center font-mono text-[8px] text-white/40">{lookupUsage.unlimited ? "Unlimited daily lookups" : `${lookupUsage.remaining} of ${lookupUsage.limit} ${lookupUsage.plan} lookups left today · resets at 00:00 UTC`}</p>
         </section>
 
       </main>

@@ -494,8 +494,8 @@ try {
     assert.ok(!JSON.stringify(minimalBreaches.body).includes('Full Person'), 'nonessential profile detail is omitted from the minimal preview');
     assert.ok(!JSON.stringify(minimalBreaches.body).includes('secret-value'), 'no full secret can escape the free preview');
 
-    // The anonymous home preview is consumed once per source IP and returns at
-    // most one minimized, partially-redacted source row.
+    // The anonymous home preview can be repeated; it still returns only one
+    // minimized, partially-redacted source row per response.
     globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({
       ok: true, module: 'email', found: true, count: 3,
       records: [
@@ -512,7 +512,8 @@ try {
     assert.equal(guestPreview.body.records.length, 1, 'top-level guest records are also capped to one');
     assert.ok(!JSON.stringify(guestPreview.body).includes('supersecret1'), 'guest results are redacted server-side');
     const repeatedGuestPreview = await call({ module: 'email', q: 'bob@example.test', guest: '1' }, guestOptions);
-    assert.equal(repeatedGuestPreview.code, 429, 'same network cannot use the anonymous preview twice');
+    assert.equal(repeatedGuestPreview.code, 200, 'anonymous email previews can be repeated without a one-time quota');
+    assert.equal(repeatedGuestPreview.body.records.length, 1, 'repeat previews retain the small-response privacy cap');
 
     // A 503 from upstream is transient per their docs; the proxy must retry
     // rather than hand the operator a timeout on the first attempt. Skip real
@@ -650,21 +651,22 @@ try {
   const { agentConversationReply, extractAgentTarget, isAgentConfirmation, isAmbiguousBareUsername } = await load('src/lib/agent-language.ts', [
     ['from "./engine"', `from "${engineFile.href}"`],
   ]);
-  const { FREE_DAILY_LOOKUP_LIMIT, PRO_DAILY_LOOKUP_LIMIT, DAILY_LOOKUP_LIMIT, PRO_GITHUB_LOGINS, getDailyLookupLimit, isProLookupUser, isUnlimitedLookupUser, reserveDailyLookup } = await import(quotaModuleFile.href);
-  assert.equal(FREE_DAILY_LOOKUP_LIMIT, 10, 'free accounts receive 10 total lookups per UTC day');
-  assert.equal(PRO_DAILY_LOOKUP_LIMIT, 60, 'Pro accounts receive 60 total lookups per UTC day');
+  const { DAILY_LOOKUP_LIMIT_ENABLED, FREE_DAILY_LOOKUP_LIMIT, PRO_DAILY_LOOKUP_LIMIT, DAILY_LOOKUP_LIMIT, PRO_GITHUB_LOGINS, getDailyLookupLimit, isProLookupUser, isUnlimitedLookupUser, reserveDailyLookup } = await import(quotaModuleFile.href);
+  assert.equal(DAILY_LOOKUP_LIMIT_ENABLED, false, 'daily quotas are disabled for all plans');
+  assert.equal(FREE_DAILY_LOOKUP_LIMIT, 10, 'legacy free tier limit remains defined but disabled');
+  assert.equal(PRO_DAILY_LOOKUP_LIMIT, 60, 'legacy Pro tier limit remains defined but disabled');
   assert.equal(DAILY_LOOKUP_LIMIT, PRO_DAILY_LOOKUP_LIMIT, 'usage storage supports the highest plan limit');
   assert.ok(isUnlimitedLookupUser('github', 'FERNANDOPOLOKLOK'), 'the owner bypass is case-insensitive');
   assert.equal(isUnlimitedLookupUser('google', 'fernandopoloklok'), false, 'the owner bypass requires GitHub identity');
-  assert.equal(getDailyLookupLimit(null, null), 10, 'anonymous users receive the free plan limit');
+  assert.equal(getDailyLookupLimit(null, null), 10, 'legacy anonymous tier limit remains defined');
   for (const login of ['necroworkss', 'fernandopoloklok-ship-it']) {
     assert.equal(isProLookupUser('github', login), true, `${login} is allowlisted for Pro`);
-    assert.equal(getDailyLookupLimit('github', login), 60, `${login} receives the Pro 60/day tier`);
+    assert.equal(getDailyLookupLimit('github', login), 60, `${login} retains the legacy Pro tier mapping`);
   }
   assert.equal(isProLookupUser('github', 'protest'), false, 'other GitHub logins are free unless explicitly allowlisted');
   PRO_GITHUB_LOGINS.add('protest');
   assert.equal(isProLookupUser('github', 'PROTEST'), true, 'Pro allowlist matching is case-insensitive');
-  assert.equal(getDailyLookupLimit('github', 'protest'), 60, 'allowlisted Pro users receive 60 lookups');
+  assert.equal(getDailyLookupLimit('github', 'protest'), 60, 'allowlisted Pro users retain the legacy tier mapping');
   assert.equal(getDailyLookupLimit('google', 'protest'), 10, 'Pro access requires GitHub identity');
   const day = new Date('2026-12-11T12:00:00Z');
   const tenthFreeLookup = reserveDailyLookup({ day: '2026-12-11', used: 9 }, day, FREE_DAILY_LOOKUP_LIMIT);
@@ -711,21 +713,19 @@ try {
       const allowed = await guard.allowLookup({ headers: { authorization: `Bearer ${token}`, 'x-real-ip': `plan-test-${++requestNo}` } }, response);
       return { allowed, response };
     };
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 70; i++) {
       const result = await callLookup('free-token');
-      assert.equal(result.allowed.allowed, true, `free lookup ${i + 1} is allowed`);
-      assert.equal(result.response.headers['X-RateLimit-Daily-Limit'], '10');
+      assert.equal(result.allowed.allowed, true, `anonymous/free daily lookup ${i + 1} is allowed`);
+      assert.equal(result.response.headers['X-RateLimit-Daily-Limit'], 'unlimited');
     }
-    assert.equal((await callLookup('free-token')).allowed.allowed, false, 'server blocks free lookup 11');
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 70; i++) {
       const result = await callLookup('pro-token');
-      assert.equal(result.allowed.allowed, true, `Pro lookup ${i + 1} is allowed`);
-      assert.equal(result.response.headers['X-RateLimit-Daily-Limit'], '60');
+      assert.equal(result.allowed.allowed, true, `Pro daily lookup ${i + 1} is allowed`);
+      assert.equal(result.response.headers['X-RateLimit-Daily-Limit'], 'unlimited');
     }
-    assert.equal((await callLookup('pro-token')).allowed.allowed, false, 'server blocks Pro lookup 61');
     const ownerLookup = await callLookup('owner-token');
     assert.equal(ownerLookup.allowed.allowed, true, 'the owner has unlimited daily server lookups');
-    assert.equal(ownerLookup.response.headers['X-RateLimit-Daily-Limit'], undefined);
+    assert.equal(ownerLookup.response.headers['X-RateLimit-Daily-Limit'], 'unlimited');
   } finally {
     globalThis.fetch = fetchBeforePlanTests;
     if (redisUrlBeforePlanTests === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = redisUrlBeforePlanTests;
@@ -1006,11 +1006,11 @@ try {
     const landing = await readFile('src/components/Landing.tsx', 'utf8');
     assert.ok(/oath-inspired-home/.test(landing) && /oath-orbit/.test(landing) && /oath-search/.test(landing) && /requestSearch\(target\)/.test(landing), 'the landing page uses the compact starfield hero and functional quick-search layout');
     assert.ok(/Breach lookup/.test(landing) && /go\("breach"\)/.test(landing) && !/bg-emerald-300|animate-ping|shadow-\[0_0_12px/.test(landing), 'home links directly to breach lookup and has no glowing status indicators');
-    assert.ok(/lookupUsage\.remaining/.test(landing) && /reserveLookup\(\)/.test(await readFile('src/components/console/SearchView.tsx', 'utf8')), 'daily quota is visible on home and applied before search requests');
-    assert.ok(/Try one free redacted email lookup/.test(landing) && /guestPreviewUsed/.test(landing) && /guestPreview/.test(landing) && /guest", "1"/.test(landing), 'home offers one anonymous email preview and presents the limited response inline');
+    assert.ok(/lookupUsage\.unlimited/.test(landing) && /reserveLookup\(\)/.test(await readFile('src/components/console/SearchView.tsx', 'utf8')), 'home advertises unlimited daily usage while lookup surfaces use the shared reservation hook');
+    assert.ok(/Try a free redacted email lookup/.test(landing) && !/guestPreviewUsed/.test(landing) && /guestPreview/.test(landing) && /guest", "1"/.test(landing), 'home offers repeatable anonymous email previews with minimized results');
     assert.ok(landing.includes(String.raw`if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(target))`), 'landing preview validates email addresses with whitespace-aware regex escapes');
     assert.ok(/onSubmit=\{openSearch\}/.test(landing) && /void runGuestPreview\(\)/.test(landing) && /Email preview/.test(landing), 'submitting an email from the landing search keeps the visitor on the home page');
-    assert.ok(/if \(!responseReceived\)/.test(landing) && /localStorage\.removeItem\(GUEST_PREVIEW_STORAGE_KEY\)/.test(landing) && /intelz_guest_email_preview_v2/.test(landing), 'network-level preview failures do not strand the landing form as already used');
+    assert.ok(/if \(!responseReceived\)/.test(landing) && !/GUEST_PREVIEW_STORAGE_KEY|intelz_guest_email_preview_v2|one-time preview/i.test(landing), 'preview failures remain retryable and no one-use marker remains');
     assert.ok(/<form className="flex flex-col gap-2 sm:flex-row" onSubmit=/.test(view) && /<Btn type="submit" kind="solid"/.test(view) && !/onClick=\{runEmail\}/.test(view), 'email exposure check is a real submit button and works on click or Enter');
     const dropdownStyles = await readFile('src/index.css', 'utf8');
     const graphParts = await readFile('src/components/console/ExposureGraphParts.tsx', 'utf8');
@@ -1031,8 +1031,8 @@ try {
       const source = await readFile(file, 'utf8');
       assert.ok(/from "\.\/_security\.js"/.test(source), `${file} uses Node-ESM-resolvable shared API imports`);
     }
-    assert.ok(/guestPreview \? 1/.test(guestProxy) && /allowGuestPreview/.test(guestProxy) && /guestPreview && module !== "email"/.test(guestProxy), 'guest requests are server-limited to one minimized email source row');
-    assert.ok(/reserveLookup\(\)/.test(await readFile('src/components/console/Runner.tsx', 'utf8')) && /reserveLookup\(\)/.test(view), 'main search and breach requests enforce the lookup quota');
+    assert.ok(/guestPreview \? 1/.test(guestProxy) && !/allowGuestPreview/.test(guestProxy), 'guest preview requests may repeat and each response stays minimized');
+    assert.ok(/reserveLookup\(\)/.test(await readFile('src/components/console/Runner.tsx', 'utf8')) && /reserveLookup\(\)/.test(view), 'main search and breach requests pass through the unlimited reservation hook');
     assert.ok(!/Research modes|A grounded workflow|Find a research mode|intelz-capability-extra/.test(landing), 'removed home-page feature cards and module directory do not return');
     const searchHome = await readFile('src/components/console/SearchView.tsx', 'utf8');
     assert.ok(/function HomeScrollReveal/.test(searchHome) && /HOME_FEATURES\.map/.test(searchHome) && /intelz-home-feature/.test(searchHome) && /go\(view\)/.test(searchHome), 'signed-in Search home includes scroll-revealed, expandable feature links');
@@ -1040,11 +1040,11 @@ try {
     const agentOnly = agentView.slice(agentView.indexOf('export function AgentView()'), agentView.indexOf('export function MachineView()'));
     const agentLanguage = await readFile('src/lib/agent-language.ts', 'utf8');
     assert.ok(/reserveLookup\(\)/.test(agentOnly) && !/reserveAgentLookup\(\)/.test(agentOnly), 'Intel Agent draws from the same plan-wide daily quota as other lookup surfaces');
-    assert.ok(/lookupUsage\.remaining/.test(agentOnly) && /lookupUsage\.limit/.test(agentOnly) && /lookupUsage\.plan/.test(agentOnly), 'Intel Agent displays the active plan allowance and explains the cap dynamically');
+    assert.ok(/lookupUsage\.unlimited/.test(agentOnly), 'Intel Agent displays unlimited daily usage');
     const lookupQuotaSource = await readFile('src/lib/lookup-quota.ts', 'utf8');
-    assert.ok(/FREE_DAILY_LOOKUP_LIMIT = 10/.test(lookupQuotaSource) && /PRO_DAILY_LOOKUP_LIMIT = 60/.test(lookupQuotaSource) && /PRO_GITHUB_LOGINS/.test(lookupQuotaSource), 'tier definitions implement 10/day Free, 60/day allowlisted Pro, and owner unlimited');
+    assert.ok(/DAILY_LOOKUP_LIMIT_ENABLED = false/.test(lookupQuotaSource) && /FREE_DAILY_LOOKUP_LIMIT = 10/.test(lookupQuotaSource) && /PRO_DAILY_LOOKUP_LIMIT = 60/.test(lookupQuotaSource) && /PRO_GITHUB_LOGINS/.test(lookupQuotaSource), 'daily app quotas are disabled while preserving existing plan definitions');
     const securitySource = await readFile('api/_security.ts', 'utf8');
-    assert.ok(/getDailyLookupLimit\("github", identity\?\.login\)/.test(securitySource) && /consume\(key, dailyLimit, untilUtcReset\)/.test(securitySource), 'server-side Kryptonite quota follows verified Free/Pro GitHub tiers');
+    assert.ok(/DAILY_LOOKUP_LIMIT_ENABLED/.test(securitySource) && /X-RateLimit-Daily-Limit/.test(securitySource) && /consume\(key, dailyLimit, untilUtcReset\)/.test(securitySource), 'server advertises unlimited daily lookups while retaining the enabled-quota implementation');
     assert.ok(/extractAgentTarget\(lookupText\)/.test(agentView) && /runLookup\(targetQuery/.test(agentView) && /intelz-typing-dots/.test(agentView) && /aria-busy=\{running \|\| responding\}/.test(agentView), 'Intel Agent accepts natural lookup phrasing and exposes accessible progress grounded in actual source checks');
     assert.ok(/export function extractAgentTarget/.test(agentLanguage) && /export function agentConversationReply/.test(agentLanguage) && /Thinking…/.test(agentView) && /agentThinkingText\(/.test(agentView) && /agentLookupThinking\(/.test(agentView), 'conversational and lookup turns expose a longer, localized composing state');
     assert.ok(/isAmbiguousBareUsername\(query\)/.test(agentView) && /Search username/.test(agentView) && /No, just chatting/.test(agentView) && /nothing\|nothing else/.test(agentLanguage), 'a bare word is confirmed before lookup and “Nothing” is treated conversationally');

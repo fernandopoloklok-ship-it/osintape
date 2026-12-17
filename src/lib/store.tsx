@@ -4,7 +4,7 @@ import { DEFAULT_OPTS, uid } from "./engine";
 import type { EngineOpts, EvKind, LookupRecord } from "./engine";
 import { cloudLoad, cloudScheduleSync, cloudSyncNow, connectGitHub, connectGoogle, disconnectCloud, getCloudStatus, subscribeCloud } from "./cloud";
 import type { CloudStatus, CloudUser } from "./cloud";
-import { DAILY_LOOKUP_LIMIT, FREE_DAILY_LOOKUP_LIMIT, getDailyLookupLimit, isUnlimitedLookupUser, normalizeDailyUsage, reserveDailyLookup } from "./lookup-quota";
+import { DAILY_LOOKUP_LIMIT, DAILY_LOOKUP_LIMIT_ENABLED, FREE_DAILY_LOOKUP_LIMIT, getDailyLookupLimit, isUnlimitedLookupUser, normalizeDailyUsage, reserveDailyLookup } from "./lookup-quota";
 import type { DailyLookupUsage } from "./lookup-quota";
 import { ACCOUNT_SIGN_IN_ENABLED } from "./auth.config";
 
@@ -208,17 +208,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     window.setTimeout(() => dismissToast(id), undo ? 6500 : 3800);
   }, [dismissToast]);
 
-  const ownerUnlimited = isUnlimitedLookupUser(cloud.user?.provider, cloud.user?.login);
+  const unlimitedLookup = !DAILY_LOOKUP_LIMIT_ENABLED || isUnlimitedLookupUser(cloud.user?.provider, cloud.user?.login);
   const dailyLimit = getDailyLookupLimit(cloud.user?.provider, cloud.user?.login);
   const lookupUsage = {
     used: dailyUsage.used,
-    remaining: ownerUnlimited ? Number.POSITIVE_INFINITY : Math.max(0, dailyLimit - dailyUsage.used),
+    remaining: unlimitedLookup ? Number.POSITIVE_INFINITY : Math.max(0, dailyLimit - dailyUsage.used),
     limit: dailyLimit,
-    unlimited: ownerUnlimited,
-    plan: ownerUnlimited ? "owner" as const : dailyLimit === DAILY_LOOKUP_LIMIT ? "pro" as const : "free" as const,
+    unlimited: unlimitedLookup,
+    plan: isUnlimitedLookupUser(cloud.user?.provider, cloud.user?.login) ? "owner" as const : dailyLimit === DAILY_LOOKUP_LIMIT ? "pro" as const : "free" as const,
   };
   const reserveLookup = useCallback(() => {
-    const unlimited = isUnlimitedLookupUser(cloud.user?.provider, cloud.user?.login);
+    const unlimited = !DAILY_LOOKUP_LIMIT_ENABLED || isUnlimitedLookupUser(cloud.user?.provider, cloud.user?.login);
     if (unlimited) return true;
     const limit = getDailyLookupLimit(cloud.user?.provider, cloud.user?.login);
     const persisted = storedLookupUsage();

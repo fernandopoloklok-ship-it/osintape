@@ -14,7 +14,7 @@
  *   501 no KRYP_API_KEY, 400 bad module/query, 401/403/429 forwarded, 502 other
  */
 
-import { allowGuestPreview, allowLookup, allowRequest } from "./_security.js";
+import { allowLookup, allowRequest } from "./_security.js";
 
 const ALLOWED = new Set([
   "email", "username", "name", "footprint", "telegram", "social", "ip",
@@ -282,18 +282,14 @@ export default async function handler(req: any, res: any) {
     return;
   }
   if (guestPreview && module !== "email") {
-    res.status(400).json({ error: "one-time anonymous preview supports email lookups only" });
+    res.status(400).json({ error: "anonymous email preview supports email lookups only" });
     return;
   }
 
-  if (guestPreview) {
-    if (!await allowGuestPreview(req, res)) return;
-  } else {
-    // The allowlisted owner is determined by GitHub's /user response for the
-    // bearer token, never a query parameter, browser profile, or displayed name.
-    const quota = await allowLookup(req, res);
-    if (!quota.allowed) return;
-  }
+  // Daily plan caps are disabled. The shared gate still enforces short-window
+  // burst protection for anonymous preview requests and regular lookups alike.
+  const quota = await allowLookup(req, res);
+  if (!quota.allowed) return;
 
   // Per the API reference: telegram strips a leading @, ip takes `address`
   // rather than `q`, and everything else takes `q`.
