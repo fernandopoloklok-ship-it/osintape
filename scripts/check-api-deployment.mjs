@@ -43,6 +43,7 @@ for (const probe of PROBES) {
     const ctype = res.headers.get("content-type") || "";
     const acao = res.headers.get("access-control-allow-origin");
     const statusOk = probe.expect.includes(res.status);
+    const body = await res.text().catch(() => "");
 
     const problems = [];
     if (!statusOk) problems.push(`status ${res.status} (expected ${probe.expect.join(" or ")})`);
@@ -51,7 +52,12 @@ for (const probe of PROBES) {
 
     if (problems.length) {
       failed++;
+      const requestId = res.headers.get("x-vercel-id");
+      const errorCode = res.headers.get("x-vercel-error");
+      const preview = body.replace(/\s+/g, " ").slice(0, 500);
       console.error(`FAIL  ${probe.name.padEnd(20)} ${problems.join("; ")}`);
+      if (errorCode || requestId) console.error(`      Vercel error=${errorCode || "none"} request=${requestId || "none"}`);
+      if (preview) console.error(`      body: ${preview}`);
     } else {
       console.log(`ok    ${probe.name.padEnd(20)} ${res.status} ${acao || ""}`.trimEnd());
     }

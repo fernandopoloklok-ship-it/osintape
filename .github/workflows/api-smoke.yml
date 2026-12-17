@@ -1,0 +1,26 @@
+name: Check production API
+
+on:
+  push:
+    branches: [arena/4bfd4b0c-osintape]
+    paths:
+      - .github/workflows/api-smoke.yml
+      - scripts/check-api-deployment.mjs
+      - api/**
+      - package.json
+      - package-lock.json
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Probe production API from GitHub's network
+        run: node scripts/check-api-deployment.mjs https://osintape-api.vercel.app
