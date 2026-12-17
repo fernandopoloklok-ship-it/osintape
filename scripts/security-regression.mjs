@@ -69,6 +69,16 @@ try {
   const emailTrace = await kryptoniteLookup('https://example.test/api/kryptonite', 'email', 'a@b.co');
   assert.ok(emailLookupUrl.includes('module=email') && emailLookupUrl.includes('q=a%40b.co'), 'explicit email mode reaches the allowlisted email endpoint');
   assert.equal(emailTrace.result.status, 'ok');
+  const krypHosts = [];
+  globalThis.fetch = async url => {
+    const host = new URL(String(url)).host;
+    krypHosts.push(host);
+    if (host === 'osintape-api.vercel.app') throw new TypeError('Failed to fetch');
+    return { ok: true, status: 200, json: async () => ({ ok: true, module: 'email', found: false, count: 0, records: [], sources: [] }) };
+  };
+  const mirrorTrace = await kryptoniteLookup(DEFAULT_KRYPTONITE_PROXY, 'email', 'a@b.co');
+  assert.deepEqual(krypHosts, ['osintape-api.vercel.app', 'osintape-api-fernandopoloklok-5962s-projects.vercel.app'], 'network failure on the branded API host retries through its stable production project alias');
+  assert.equal(mirrorTrace.result.status, 'ok', 'a working API alias rescues an unreachable primary host');
   const { routeTraceQuery } = await load('src/lib/trace-routing.ts', [[
     'from "./engine"', `from "${engineFile.href}"`,
   ]]);
@@ -935,6 +945,8 @@ try {
     assert.ok(!/Using Kryptonite|Querying Kryptonite|Searching Kryptonite|Kryptonite email query/i.test(view + landing), 'user-facing lookup UI avoids prohibited provider progress wording');
     const guestProxy = await readFile('api/kryptonite.ts', 'utf8');
     assert.ok(/new Set\(\[/.test(guestProxy) && /process\.env\.BREACH_ALLOWED_ORIGINS/.test(guestProxy) && /allowedOrigins\.has\(origin\)/.test(guestProxy), 'deployment origins extend rather than override the known app origins');
+    const apiDiagnostics = await readFile('api/diag.ts', 'utf8');
+    assert.ok(/kryptonitePreflight/.test(apiDiagnostics) && /module=password&q=diag/.test(apiDiagnostics) && /expectedOrigin: BROWSER_ORIGIN/.test(apiDiagnostics), 'API diagnostic checks Kryptonite route presence and the published origin CORS path without making a provider lookup');
     assert.ok(/guestPreview \? 1/.test(guestProxy) && /allowGuestPreview/.test(guestProxy) && /guestPreview && module !== "email"/.test(guestProxy), 'guest requests are server-limited to one minimized email source row');
     assert.ok(/reserveLookup\(\)/.test(await readFile('src/components/console/Runner.tsx', 'utf8')) && /reserveLookup\(\)/.test(view), 'main search and breach requests enforce the lookup quota');
     assert.ok(!/Research modes|A grounded workflow|Find a research mode|intelz-capability-extra/.test(landing), 'removed home-page feature cards and module directory do not return');

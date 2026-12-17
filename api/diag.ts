@@ -25,7 +25,7 @@ const LEGACY = "https://authspy.vercel.app";
 const PUBLISHED = "https://fernandopoloklok-ship-it.github.io/osintape/";
 const BROWSER_ORIGIN = "https://fernandopoloklok-ship-it.github.io";
 /** Bumped whenever this file changes, so the live page proves which build it is. */
-const BUILD = "diag-9";
+const BUILD = "diag-10";
 
 interface ProbeResult {
   status?: number;
@@ -142,6 +142,22 @@ export default async function handler(req: any, res: any) {
   const legacyPreflight = await probe(`${LEGACY}/api/oauth`, preflight());
   const legacyExchange = await probe(`${LEGACY}/api/oauth`, jsonPost(`${LEGACY}/api/oauth`, FAKE_EXCHANGE));
 
+  // Probe Kryptonite's route without contacting the provider: `password` is
+  // intentionally unsupported and must be rejected by the proxy as JSON 400.
+  // Sending the real app Origin exercises the CORS gate and avoids consuming a
+  // provider lookup or revealing any provider data.
+  const kryptonitePreflight = await probe(`${SELF}/api/kryptonite`, {
+    method: "OPTIONS",
+    headers: {
+      Origin: BROWSER_ORIGIN,
+      "Access-Control-Request-Method": "GET",
+      "Access-Control-Request-Headers": "authorization",
+    },
+  });
+  const kryptoniteGate = await probe(`${SELF}/api/kryptonite?module=password&q=diag`, {
+    headers: { Origin: BROWSER_ORIGIN, Accept: "application/json" },
+  });
+
   // A host is "healthy" when its preflight carries the CORS header and was not
   // redirected; an exchange that returns JSON means the route exists and ran.
   const hostState = (pf: ProbeResult, ex: ProbeResult) => {
@@ -155,6 +171,13 @@ export default async function handler(req: any, res: any) {
   const selfState = hostState(selfPreflight, selfExchange);
   const legacyState = hostState(legacyPreflight, legacyExchange);
 
+  const krypPreflightOk = kryptonitePreflight.status === 204 &&
+    kryptonitePreflight.acao === BROWSER_ORIGIN &&
+    (kryptonitePreflight.acam || "").includes("GET");
+  const krypGateJson = (kryptoniteGate.contentType || "").includes("json");
+  const krypGateOk = kryptoniteGate.status === 400 && krypGateJson &&
+    kryptoniteGate.acao === BROWSER_ORIGIN && /not enabled/.test(kryptoniteGate.body || "");
+
   const verdict: string[] = [];
   verdict.push(
     publishedUsesSelf
@@ -166,6 +189,9 @@ export default async function handler(req: any, res: any) {
   if (selfState.tone === "good" && legacyState.tone === "good") {
     verdict.push("Both sign-in services answer with CORS headers from the server's own network.");
   }
+  verdict.push(krypGateOk
+    ? "Kryptonite route exists, returns JSON, and allows the published app origin; the probe was rejected before any provider lookup."
+    : `Kryptonite proxy check failed: preflight ${kryptonitePreflight.status ?? "unreachable"} (CORS ${kryptonitePreflight.acao || "missing"}); route probe ${kryptoniteGate.status ?? "unreachable"} (${kryptoniteGate.contentType || kryptoniteGate.threw || "no response"}).`);
 
   const oauthEndpoint = publishedEndpoints.filter((e) => e.indexOf("/api/oauth") !== -1);
 
@@ -176,6 +202,12 @@ export default async function handler(req: any, res: any) {
     published: { url: PUBLISHED, note: publishedNote, hosts: publishedHosts, endpoints: publishedEndpoints, oauthEndpoints: oauthEndpoint },
     self: { preflight: selfPreflight, exchange: selfExchange },
     legacy: { preflight: legacyPreflight, exchange: legacyExchange },
+    kryptonite: {
+      expectedOrigin: BROWSER_ORIGIN,
+      preflight: kryptonitePreflight,
+      routeProbe: kryptoniteGate,
+      ok: krypPreflightOk && krypGateOk,
+    },
   };
 
   const wantsJson =
@@ -190,6 +222,8 @@ export default async function handler(req: any, res: any) {
   const rows = [
     row("This service", selfState.text, selfState.tone,
       `preflight ${selfPreflight.status ?? "—"} · exchange ${selfExchange.status ?? "—"}`),
+    row("Kryptonite API", krypGateOk ? "answering with CORS" : "check failed", krypGateOk ? "good" : "bad",
+      `preflight ${kryptonitePreflight.status ?? "—"} · route ${kryptoniteGate.status ?? "—"} · CORS ${kryptoniteGate.acao || "missing"} · ${kryptoniteGate.body || kryptoniteGate.threw || "no response"}`),
     row("Sign-in service", "primary", "info", SELF),
     row("Fallback service", legacyState.text, legacyState.tone, LEGACY),
     row("Published page", publishedNote.startsWith("fetch failed") ? publishedNote : "reachable", publishedNote.startsWith("fetch failed") ? "warn" : "good", publishedNote),
@@ -297,6 +331,18 @@ export default async function handler(req: any, res: any) {
     else add('OK', 'ok', 'no CORS header for this origin — expected, the gate only allows the app origin');
   } catch (e) {
     add('FAIL', 'no', 'OPTIONS failed: ' + (e && e.message ? e.message : e));
+  }
+  try {
+    const r = await fetch('/api/kryptonite?module=password&q=diag', { cache: 'no-store' });
+    const type = r.headers.get('content-type') || '';
+    const body = await r.text();
+    if (r.status === 400 && type.includes('json') && body.includes('not enabled')) {
+      add('OK', 'ok', 'GET /api/kryptonite → HTTP 400 JSON; the live route answered and rejected the deliberately unsupported test module.');
+    } else {
+      add('WARN', 'meh', 'GET /api/kryptonite → HTTP ' + r.status + ' · ' + type + ' · ' + body.slice(0, 180));
+    }
+  } catch (e) {
+    add('FAIL', 'no', 'Kryptonite route fetch failed from this browser: ' + (e && e.message ? e.message : e));
   }
 })();
 </script>
