@@ -7,6 +7,11 @@ temp.push(quotaModuleFile);
 await writeFile(quotaModuleFile, ts.transpileModule(await readFile('src/lib/lookup-quota.ts', 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText);
+const authConfigFile = new URL('../.security-test-auth-config.mjs', import.meta.url);
+temp.push(authConfigFile);
+await writeFile(authConfigFile, ts.transpileModule(await readFile('src/lib/auth.config.ts', 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText);
 const apiSecurityFile = new URL('../.security-test-api-security.mjs', import.meta.url);
 temp.push(apiSecurityFile);
 const apiSecuritySource = (await readFile('api/_security.ts', 'utf8'))
@@ -172,7 +177,13 @@ try {
   for (const bad of ['javascript:alert(1)', 'data:text/html,test', '//evil.example', 'https://user:pass@example.org', null]) assert.equal(safeExternalUrl(bad), undefined);
   assert.equal(safeExternalUrl('https://example.org/profile'), 'https://example.org/profile');
   const apiGuardImport = `from "${apiSecurityFile.href}"`;
-  const { default: oauth } = await load('api/oauth.ts', [['from "./_security.js"', apiGuardImport]]);
+  const authConfigImport = `from "${authConfigFile.href}"`;
+  const { ACCOUNT_SIGN_IN_ENABLED } = await import(authConfigFile.href);
+  assert.equal(ACCOUNT_SIGN_IN_ENABLED, false, 'account sign-in is centrally disabled while the temporary freeze is active');
+  const { default: oauth } = await load('api/oauth.ts', [
+    ['from "./_security.js"', apiGuardImport],
+    ['from "../src/lib/auth.config.js"', authConfigImport],
+  ]);
   const { default: kryptoniteProxy } = await load('api/kryptonite.ts', [['from "./_security.js"', apiGuardImport]]);
   let called = false;
   globalThis.fetch = async () => { called = true; return { json: async () => ({ access_token: 'test' }) }; };
@@ -184,24 +195,15 @@ try {
   const origin = 'https://fernandopoloklok-ship-it.github.io';
   const valid = { code: 'test-code', redirect_uri: `${origin}/osintape/` };
   assert.equal((await request('https://evil.example', valid)).code, 403);
-  assert.equal((await request(origin, { ...valid, redirect_uri: 'https://evil.example/' })).code, 400);
-  assert.equal((await request(origin, { ...valid, redirect_uri: `${origin}/other-app/` })).code, 400);
-  assert.equal((await request(origin, { ...valid, code: {} })).code, 400);
-  assert.equal(called, false);
-  // The stable project hostname is also explicitly trusted by the exchange;
-  // with no OAuth app configured the handler must return honest readiness,
-  // rather than forwarding placeholder credentials to GitHub.
+  const denied = await request(origin, { ...valid, client_id: 'Iv1.abc123', client_secret: 'shhh' });
+  assert.equal(denied.code, 503, 'OAuth code exchange is disabled during the account freeze');
+  assert.equal(denied.body.error, 'sign_in_disabled');
+  assert.equal(denied.headers['Access-Control-Allow-Origin'], origin);
+  // The stable project hostname remains recognized, but signup/login stays off.
   const secondOrigin = 'https://osintape-api-fernandopoloklok-5962s-projects.vercel.app';
-  assert.equal((await request(secondOrigin, { ...valid, redirect_uri: `${secondOrigin}/` })).code, 501);
-  assert.equal(called, false, 'unconfigured exchange must not call GitHub');
-
-  // With browser-supplied app credentials the exchange proceeds; that is the
-  // supported path until server-side GITHUB_CLIENT_ID/SECRET are set.
-  const good = await request(origin, { ...valid, client_id: 'Iv1.abc123', client_secret: 'shhh' });
-  assert.equal(good.code, 200);
-  assert.equal(good.headers['Cache-Control'], 'no-store');
-  assert.equal(good.headers['Access-Control-Allow-Origin'], origin);
-  assert.equal(called, true);
+  assert.equal((await request(secondOrigin, { ...valid, redirect_uri: `${secondOrigin}/` })).code, 503);
+  assert.equal((await request(origin, valid, 'OPTIONS')).code, 204, 'CORS preflight stays available while sign-in is paused');
+  assert.equal(called, false, 'disabled OAuth never forwards a code or credentials to GitHub');
 
   // Readiness probe reports configuration state without leaking secrets.
   const health = await request(origin, undefined, 'GET');
@@ -639,6 +641,11 @@ try {
   const consoleSource = await readFile('src/components/console/Console.tsx', 'utf8');
   assert.ok(!consoleSource.includes('proxy_gate_bypass'));
   assert.ok(!consoleSource.includes('seeing-bypass'));
+  assert.ok(!/SignInGate|sign-in required/.test(consoleSource), 'anonymous visitors can enter the console without an account');
+  const authPanelSource = await readFile('src/components/AuthPanel.tsx', 'utf8');
+  assert.ok(/ACCOUNT_SIGN_IN_ENABLED/.test(authPanelSource) && /Account sign-in temporarily paused/.test(authPanelSource), 'account sign-in controls are replaced with a temporary pause notice');
+  const authConfigSource = await readFile('src/lib/auth.config.ts', 'utf8');
+  assert.ok(/ACCOUNT_SIGN_IN_ENABLED = false/.test(authConfigSource), 'the central switch pauses GitHub and Google account sign-in');
   const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels, isPublicLookupIPv4 } = await import(engineFile.href);
   const { agentConversationReply, extractAgentTarget, isAgentConfirmation, isAmbiguousBareUsername } = await load('src/lib/agent-language.ts', [
     ['from "./engine"', `from "${engineFile.href}"`],

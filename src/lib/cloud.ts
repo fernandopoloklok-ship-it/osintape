@@ -16,7 +16,7 @@ import initSqlJs from "sql.js/dist/sql-wasm-inline.js";
 import type { SqlJsDatabase, SqlJsStatic } from "sql.js/dist/sql-wasm-inline.js";
 import type { EngineOpts, LookupRecord } from "./engine";
 import type { Notif, WatchItem } from "./store";
-import { GOOGLE_CLIENT_ID, OAUTH_EXCHANGE_URLS } from "./auth.config";
+import { ACCOUNT_SIGN_IN_ENABLED, GOOGLE_CLIENT_ID, OAUTH_EXCHANGE_URLS } from "./auth.config";
 
 const TOKEN_KEY = "proxy_gh_token_v1";
 const GIST_KEY = "proxy_gh_gist_v1";
@@ -378,6 +378,7 @@ function decodeIdToken(idToken: string): Record<string, string> {
 
 /** Full Google sign-in (button → popup). */
 export async function connectGoogle(): Promise<CloudUser> {
+  if (!ACCOUNT_SIGN_IN_ENABLED) throw new Error("Account sign-in is temporarily disabled.");
   if (!getGoogleClientId()) throw new Error(GG_NOT_CONNECTED);
   emit({ state: "connecting", error: null });
   try {
@@ -629,6 +630,7 @@ function takePending(): GhOAuthPending | null {
  * Returns land on ?code=… which finishGitHubOAuthIfPending() completes.
  */
 export function startGitHubOAuth(dest: string): void {
+  if (!ACCOUNT_SIGN_IN_ENABLED) throw new Error("Account sign-in is temporarily disabled.");
   const app = getGhAppConfig();
   if (app) {
     const state = newOauthState("o");
@@ -682,6 +684,16 @@ export function startGitHubOAuth(dest: string): void {
 
 /** Runs at boot: completes a manifest registration or an oauth return. */
 export async function finishGitHubOAuthIfPending(): Promise<void> {
+  if (!ACCOUNT_SIGN_IN_ENABLED) {
+    sessionStorage.removeItem(GH_OAUTH_KEY);
+    sessionStorage.removeItem(GH_RETRY_KEY);
+    const pausedUrl = new URL(window.location.href);
+    if (pausedUrl.searchParams.has("code") || pausedUrl.searchParams.has("error")) {
+      window.history.replaceState({}, "", pausedUrl.pathname + (pausedUrl.hash || ""));
+    }
+    emit({ state: "off", user: null, provider: null, error: "Account sign-in is temporarily disabled." });
+    return;
+  }
   const url = new URL(window.location.href);
   const code = url.searchParams.get("code");
   const retState = url.searchParams.get("state");
@@ -755,18 +767,30 @@ export async function finishGitHubOAuthIfPending(): Promise<void> {
   }
 }
 
-/* boot: finish a pending GitHub oauth return, then auto reconnect */
+/* boot: complete sign-in when enabled; otherwise preserve only local app data. */
 if (typeof localStorage !== "undefined") {
-  void (async () => {
+  if (ACCOUNT_SIGN_IN_ENABLED) {
+    void (async () => {
+      try {
+        await finishGitHubOAuthIfPending();
+        if (status.state === "on") return; // oauth path already connected
+      } catch { /* fall through to normal reconnect */ }
+      const ghToken = localStorage.getItem(TOKEN_KEY);
+      if (ghToken) {
+        void connectGitHub(ghToken).catch(() => { /* status already set */ });
+      } else if (localStorage.getItem(GUSER_KEY) && getGoogleClientId()) {
+        void reconnectGoogle().catch(() => { /* status already set */ });
+      }
+    })();
+  } else {
     try {
-      await finishGitHubOAuthIfPending();
-      if (status.state === "on") return; // oauth path already connected
-    } catch { /* fall through to normal reconnect */ }
-    const ghToken = localStorage.getItem(TOKEN_KEY);
-    if (ghToken) {
-      void connectGitHub(ghToken).catch(() => { /* status already set */ });
-    } else if (localStorage.getItem(GUSER_KEY) && getGoogleClientId()) {
-      void reconnectGoogle().catch(() => { /* status already set */ });
-    }
-  })();
+      disconnectCloud();
+      sessionStorage.removeItem(GH_OAUTH_KEY);
+      sessionStorage.removeItem(GH_RETRY_KEY);
+      const pausedUrl = new URL(window.location.href);
+      if (pausedUrl.searchParams.has("code") || pausedUrl.searchParams.has("error")) {
+        window.history.replaceState({}, "", pausedUrl.pathname + (pausedUrl.hash || ""));
+      }
+    } catch { /* keep anonymous/local mode even when storage is unavailable */ }
+  }
 }

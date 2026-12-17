@@ -54,6 +54,7 @@ async function attempt(endpoint: string, request: ExchangeRequest): Promise<Outc
   if (code === "bad_verification_code") return { ok: false, unreachable: false, message: "GitHub authorization code expired or was already used. Click Connect GitHub to start again." };
   if (code === "incorrect_client_credentials") return { ok: false, unreachable: false, message: "GitHub rejected the app credentials. The OAuth app configuration needs checking." };
   if (code === "oauth_not_configured") return { ok: false, unreachable: false, message: "No GitHub sign-in app is configured for this service, and none was supplied by this browser. Click Connect GitHub to register one." };
+  if (code === "sign_in_disabled") return { ok: false, unreachable: false, message: "Account sign-in is temporarily disabled." };
   if (code === "redirect_uri_mismatch" || code === "invalid redirect_uri") return { ok: false, unreachable: false, message: "GitHub sign-in callback URL does not match the configured deployment." };
   if (res.status === 403 || code === "origin not allowed") return { ok: false, unreachable: false, message: `GitHub sign-in service rejected this website's origin on ${host}. Add this site's exact origin to OAUTH_ALLOWED_ORIGINS.` };
 

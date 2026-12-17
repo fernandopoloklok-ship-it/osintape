@@ -119,7 +119,6 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <span className="hidden items-center gap-1.5 text-[10px] text-white/55 sm:inline-flex"><Globe2 size={13}/> EN</span>
             <button type="button" aria-label="Help" onClick={openAgent} className="hidden size-8 place-items-center rounded-full text-white/60 transition-colors hover:bg-white/[.07] hover:text-white sm:grid"><CircleHelp size={15}/></button>
-            <button type="button" onClick={() => { go("search"); onEnter(); }} className="hidden px-1 text-[11px] text-white/75 transition-colors hover:text-white sm:block">Log in</button>
             <button type="button" onClick={() => { go("search"); onEnter(); }} className="rounded-full bg-white px-4 py-2 text-[10px] font-semibold text-[#121212] transition-transform hover:scale-[1.03]">Open</button>
           </div>
         </div>
