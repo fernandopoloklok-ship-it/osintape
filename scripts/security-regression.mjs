@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 import { readFile, writeFile, unlink } from 'node:fs/promises';
 import ts from 'typescript';
 const temp = [];
+const apiSecurityFile = new URL('../.security-test-api-security.mjs', import.meta.url);
+temp.push(apiSecurityFile);
+await writeFile(apiSecurityFile, ts.transpileModule(await readFile('api/_security.ts', 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+}).outputText);
 const legacyBrowserSettings = new Map([
   ['seeing_eye_hibp_v1', JSON.stringify({ key: 'a'.repeat(32), proxyUrl: 'https://attacker.example/api/breach' })],
   ['seeing_eye_kryp_proxy_v1', JSON.stringify({ proxyUrl: 'https://attacker.example/api/kryptonite' })],
@@ -144,13 +149,15 @@ try {
   const { safeExternalUrl } = await load('src/lib/safe-url.ts');
   for (const bad of ['javascript:alert(1)', 'data:text/html,test', '//evil.example', 'https://user:pass@example.org', null]) assert.equal(safeExternalUrl(bad), undefined);
   assert.equal(safeExternalUrl('https://example.org/profile'), 'https://example.org/profile');
-  const { default: oauth } = await load('api/oauth.ts');
-  const { default: kryptoniteProxy } = await load('api/kryptonite.ts');
+  const apiGuardImport = `from "${apiSecurityFile.href}"`;
+  const { default: oauth } = await load('api/oauth.ts', [['from "./_security"', apiGuardImport]]);
+  const { default: kryptoniteProxy } = await load('api/kryptonite.ts', [['from "./_security"', apiGuardImport]]);
   let called = false;
   globalThis.fetch = async () => { called = true; return { json: async () => ({ access_token: 'test' }) }; };
+  let requestId = 0;
   async function request(origin, body, method = 'POST') {
     const r = { headers: {}, setHeader(k,v) { this.headers[k] = v; }, status(n) { this.code = n; return this; }, json(j) { this.body = j; }, end() {} };
-    await oauth({ method, headers: { origin }, body }, r); return r;
+    await oauth({ method, headers: { origin, 'x-real-ip': `test-${++requestId}` }, body }, r); return r;
   }
   const origin = 'https://fernandopoloklok-ship-it.github.io';
   const valid = { code: 'test-code', redirect_uri: `${origin}/osintape/` };
@@ -188,9 +195,10 @@ try {
       const r = { headers: {}, setHeader(k, v) { this.headers[k] = v; }, status(n) { this.code = n; return this; }, json(j) { this.body = j; }, end() {} };
       return r;
     };
+    let proxyRequestNumber = 0;
     const call = async (query = {}, opts = {}) => {
       const r = mkRes();
-      await kryptoniteProxy({ method: 'GET', headers: { origin }, query, ...opts }, r);
+      await kryptoniteProxy({ method: 'GET', headers: { origin, 'x-real-ip': `proxy-test-${++proxyRequestNumber}` }, query, ...opts }, r);
       return r;
     };
 
@@ -336,7 +344,8 @@ try {
     for (const secret of ['hunter2', 'session=abc', 'eyj', 'deadbeef']) {
       assert.ok(!blob.includes(secret), `credential field ${secret} must be stripped`);
     }
-    assert.ok(blob.includes('manila'), 'harmless fields survive the scrub');
+    assert.ok(!blob.includes('manila'), 'free email preview omits nonessential record details');
+    assert.ok(blob.includes('hun****') && blob.includes('*@b.co'), 'essential identifiers survive only in partially masked form');
     assert.equal(okRes.body.usage.remaining, 4999);
 
     // Module-specific objects and a per-corpus breakdown must survive: dropping
@@ -401,13 +410,14 @@ try {
     const stealRes = await call({ module: 'email', q: 'a@b.co', creds: '0' });
     assert.equal(stealRes.code, 200);
     const row = stealRes.body.records[0];
-    assert.ok(!JSON.stringify(row).includes('hunter2'), 'the password value must not be transmitted');
-    assert.deepEqual(row.redacted, ['password'], 'the record must admit a credential was withheld');
-    assert.equal(row.email, 'a@b.co', 'the rest of the row survives');
-    assert.equal(row.collected, '2024-05-26', 'including the collection date');
+    assert.ok(!JSON.stringify(row).includes('hunter2'), 'the full password must not be transmitted');
+    assert.equal(row.password, 'hun****', 'the free preview retains only the first half of the password');
+    assert.ok(row.redacted.includes('password'), 'credential fields are marked as partially redacted');
+    assert.ok(row.masked_fields.includes('email'), 'account identifiers carry separate masking metadata');
+    assert.equal(row.email, '*@b.co', 'email local-part is partially masked');
+    assert.equal(row.collected, '2024-05-26', 'non-sensitive context survives the minimal row projection');
 
-    // Every returned credential is visible by default. Concealment is only
-    // enabled by an explicit creds=0 request from the optional UI switch.
+    // Client-supplied creds=1 must never bypass server-side free-preview masking.
     globalThis.fetch = async () => ({
       ok: true, status: 200,
       json: async () => ({
@@ -416,19 +426,13 @@ try {
       }),
     });
     const defaultCreds = await call({ module: 'email', q: 'a@b.co' });
-    assert.equal(defaultCreds.body.records[0].password, 'hunter2',
-      'credential fields are returned by default');
-    assert.equal(defaultCreds.body.records[0].redacted, undefined,
-      'default full rows carry no redacted marker');
-    const concealed = await call({ module: 'email', q: 'a@b.co', creds: '0' });
-    assert.ok(!JSON.stringify(concealed.body).includes('hunter2'),
-      'an explicit conceal request withholds credential values');
-    assert.deepEqual(concealed.body.records[0].redacted, ['password'],
-      'concealment marks the withheld field rather than silently dropping it');
+    const forceFull = await call({ module: 'email', q: 'a@b.co', creds: '1' });
+    assert.equal(defaultCreds.body.records[0].password, 'hun****', 'default email results are half-redacted');
+    assert.equal(forceFull.body.records[0].password, 'hun****', 'a client cannot override the redaction policy with creds=1');
+    assert.ok(!JSON.stringify(forceFull.body).includes('hunter2'), 'raw credentials never appear in a free email response');
 
-    // A corpus can return many credential rows under one source. The proxy
-    // contract must retain every row, rather than presenting only the first
-    // while the count claims more were found.
+    // Free email breach preview caps rows per source while preserving the full
+    // source count and exposing that the returned rows are a limited sample.
     const credentialRows = Array.from({ length: 19 }, (_, i) => ({
       source: 'Stealer Logs', email: `person${i}@example.test`, password: `password-${i}`,
     }));
@@ -439,8 +443,44 @@ try {
     const manyCreds = await call({ module: 'email', q: 'a@b.co', creds: '1' });
     assert.equal(manyCreds.body.sources.length, 1, 'the rows remain grouped under their source corpus');
     assert.equal(manyCreds.body.sources[0].count, 19, 'the reported corpus count is accurate');
-    assert.equal(manyCreds.body.sources[0].records.length, 19, 'all credential rows are transmitted');
-    assert.equal(manyCreds.body.records[18].password, 'password-18', 'the last credential is not silently dropped');
+    assert.equal(manyCreds.body.sources[0].records.length, 2, 'free email lookup returns at most two rows per source');
+    assert.equal(manyCreds.body.sources[0].truncated, 17, 'the omitted row count is disclosed');
+    assert.equal(manyCreds.body.records.length, 6, 'the top-level record list is capped at six records total');
+    assert.equal(manyCreds.body.records[0].password, 'passw*****', 'returned password values retain only half their characters');
+
+    const multiCorpus = Array.from({ length: 20 }, (_, i) => ({
+      source_name: `Corpus ${Math.floor(i / 5) + 1}`, email: `person${i}@example.test`,
+      username: `person-${i}`, password: `secret-value-${i}`, full_name: `Full Person ${i}`,
+    }));
+    globalThis.fetch = async () => ({ ok: true, status: 200,
+      json: async () => ({ ok: true, module: 'email', found: true, count: 20, records: multiCorpus }),
+    });
+    const minimalBreaches = await call({ module: 'email', q: 'person@example.test', creds: '1' });
+    assert.equal(minimalBreaches.body.sources.length, 3, 'free email preview returns at most three source groups');
+    assert.equal(minimalBreaches.body.sources_omitted, 1, 'omitted source groups are disclosed');
+    assert.ok(minimalBreaches.body.sources.every((source) => source.records.length <= 2), 'every source returns no more than two rows');
+    assert.ok(!JSON.stringify(minimalBreaches.body).includes('Full Person'), 'nonessential profile detail is omitted from the minimal preview');
+    assert.ok(!JSON.stringify(minimalBreaches.body).includes('secret-value'), 'no full secret can escape the free preview');
+
+    // The anonymous home preview is consumed once per source IP and returns at
+    // most one minimized, partially-redacted source row.
+    globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({
+      ok: true, module: 'email', found: true, count: 3,
+      records: [
+        { source_name: 'Guest corpus A', email: 'alice@example.test', password: 'supersecret1', full_name: 'Alice Example' },
+        { source_name: 'Guest corpus B', email: 'bob@example.test', password: 'anothersecret2', full_name: 'Bob Example' },
+      ],
+    }) });
+    const guestIp = 'guest-once-regression';
+    const guestOptions = { headers: { origin, 'x-real-ip': guestIp } };
+    const guestPreview = await call({ module: 'email', q: 'alice@example.test', guest: '1' }, guestOptions);
+    assert.equal(guestPreview.code, 200);
+    assert.equal(guestPreview.body.sources.length, 1, 'guest preview returns one source only');
+    assert.equal(guestPreview.body.sources[0].records.length, 1, 'guest preview returns one row only');
+    assert.equal(guestPreview.body.records.length, 1, 'top-level guest records are also capped to one');
+    assert.ok(!JSON.stringify(guestPreview.body).includes('supersecret1'), 'guest results are redacted server-side');
+    const repeatedGuestPreview = await call({ module: 'email', q: 'bob@example.test', guest: '1' }, guestOptions);
+    assert.equal(repeatedGuestPreview.code, 429, 'same network cannot use the anonymous preview twice');
 
     // A 503 from upstream is transient per their docs; the proxy must retry
     // rather than hand the operator a timeout on the first attempt. Skip real
@@ -523,9 +563,9 @@ try {
     }));
     globalThis.fetch = async () => ({
       ok: true, status: 200,
-      json: async () => ({ ok: true, module: 'email', found: true, count: 2000, records: multiSourceRows }),
+      json: async () => ({ ok: true, module: 'username', found: true, count: 2000, records: multiSourceRows }),
     });
-    const budgetRes = await call({ module: 'email', q: 'a@b.co', creds: '0' });
+    const budgetRes = await call({ module: 'username', q: 'research-user', creds: '0' });
     assert.equal(budgetRes.body.sources.reduce((sum, source) => sum + source.records.length, 0), 2000,
       'the source breakdown honors the expanded shared row budget');
     assert.equal(budgetRes.body.sources.reduce((sum, source) => sum + (source.truncated ?? 0), 0), 1000,
@@ -570,9 +610,64 @@ try {
   assert.ok(!consoleSource.includes('proxy_gate_bypass'));
   assert.ok(!consoleSource.includes('seeing-bypass'));
   const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels, isPublicLookupIPv4 } = await import(engineFile.href);
-  const { agentConversationReply, extractAgentTarget, isAmbiguousBareUsername } = await load('src/lib/agent-language.ts', [
+  const { agentConversationReply, extractAgentTarget, isAgentConfirmation, isAmbiguousBareUsername } = await load('src/lib/agent-language.ts', [
     ['from "./engine"', `from "${engineFile.href}"`],
   ]);
+  const { DAILY_LOOKUP_LIMIT, isUnlimitedLookupUser, reserveDailyLookup } = await load('src/lib/lookup-quota.ts');
+  assert.equal(DAILY_LOOKUP_LIMIT, 60, 'free accounts receive 60 lookups per UTC day');
+  assert.ok(isUnlimitedLookupUser('github', 'FERNANDOPOLOKLOK'), 'the confirmed GitHub owner bypass is case-insensitive');
+  assert.equal(isUnlimitedLookupUser('github', 'necroworksss'), false, 'the account shown in the screenshot is not allowlisted');
+  assert.equal(isUnlimitedLookupUser('google', 'fernandopoloklok'), false, 'the owner bypass requires GitHub identity');
+  const day = new Date('2026-12-11T12:00:00Z');
+  const sixtieth = reserveDailyLookup({ day: '2026-12-11', used: 59 }, day);
+  assert.equal(sixtieth.allowed, true);
+  assert.equal(sixtieth.usage.used, 60);
+  assert.equal(reserveDailyLookup(sixtieth.usage, day).allowed, false, 'lookup 61 is blocked for a free account');
+  assert.equal(reserveDailyLookup(sixtieth.usage, new Date('2026-12-12T00:00:00Z')).usage.used, 1, 'daily allowance resets at UTC midnight');
+  const guard = await load('api/_security.ts');
+  const guardNow = 1_800_000_000_000;
+  assert.equal(guard.checkWindow('regression:burst', 2, 60_000, guardNow).allowed, true);
+  assert.equal(guard.checkWindow('regression:burst', 2, 60_000, guardNow + 1).allowed, true);
+  assert.equal(guard.checkWindow('regression:burst', 2, 60_000, guardNow + 2).allowed, false, 'the server burst limiter blocks excess requests');
+  assert.equal(guard.checkWindow('regression:burst', 2, 60_000, guardNow + 60_001).allowed, true, 'expired server rate buckets reset');
+  const guardFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, options) => {
+      assert.equal(String(url), 'https://api.github.com/user');
+      assert.equal(options.headers.Authorization, 'Bearer verified-token');
+      return { ok: true, json: async () => ({ login: 'fernandopoloklok', id: 42 }) };
+    };
+    assert.deepEqual(await guard.verifiedGitHubLogin({ headers: { authorization: 'Bearer verified-token' } }), { login: 'fernandopoloklok', id: 42 }, 'owner status comes from GitHub token verification');
+    assert.equal(await guard.verifiedGitHubLogin({ headers: { login: 'fernandopoloklok' } }), null, 'a client-supplied username alone never authenticates an owner');
+  } finally { globalThis.fetch = guardFetch; }
+  const redisUrlBefore = process.env.UPSTASH_REDIS_REST_URL;
+  const redisTokenBefore = process.env.UPSTASH_REDIS_REST_TOKEN;
+  const fetchBeforeRedis = globalThis.fetch;
+  try {
+    process.env.UPSTASH_REDIS_REST_URL = 'https://regression.upstash.io';
+    process.env.UPSTASH_REDIS_REST_TOKEN = 'test-token';
+    globalThis.fetch = async (url, options) => {
+      assert.equal(String(url), 'https://regression.upstash.io');
+      assert.equal(options.method, 'POST');
+      assert.ok(String(options.body).includes('EVAL'), 'shared counters use one atomic Redis operation');
+      return { ok: true, json: async () => ({ result: [1, 59, 60] }) };
+    };
+    const sharedResponse = { setHeader(k, v) { this[k] = v; }, status(n) { this.statusCode = n; return this; }, json(v) { this.body = v; } };
+    assert.equal(await guard.allowRequest({ headers: { 'x-real-ip': '198.51.100.24' } }, sharedResponse, 'regression', 60, 60_000), true);
+    assert.equal(sharedResponse['X-RateLimit-Storage'], 'shared');
+    globalThis.fetch = async () => ({ ok: false, json: async () => ({}) });
+    const failedStore = { setHeader() {}, status(n) { this.statusCode = n; return this; }, json(v) { this.body = v; } };
+    assert.equal(await guard.allowRequest({ headers: { 'x-real-ip': '198.51.100.25' } }, failedStore, 'regression', 60, 60_000), false);
+    assert.equal(failedStore.statusCode, 503, 'configured distributed limiter fails closed when storage is unavailable');
+  } finally {
+    globalThis.fetch = fetchBeforeRedis;
+    if (redisUrlBefore === undefined) delete process.env.UPSTASH_REDIS_REST_URL; else process.env.UPSTASH_REDIS_REST_URL = redisUrlBefore;
+    if (redisTokenBefore === undefined) delete process.env.UPSTASH_REDIS_REST_TOKEN; else process.env.UPSTASH_REDIS_REST_TOKEN = redisTokenBefore;
+  }
+  const guardSource = await readFile('api/_security.ts', 'utf8');
+  assert.ok(/x-real-ip/.test(guardSource) && /api\.github\.com\/user/.test(guardSource) && /kryptonite:day/.test(guardSource), 'server-side guards key by edge address or verified GitHub ID');
+  const mediaApi = await readFile('api/media.ts', 'utf8');
+  assert.ok(/isAllowedYouTubeUrl/.test(mediaApi) && /isAllowedStreamUrl/.test(mediaApi) && /redirect: "error"/.test(mediaApi) && /allowRequest\(req, res, "media"/.test(mediaApi), 'media proxy validates YouTube and stream hosts, blocks redirects, and rate-limits');
   assert.ok(agentConversationReply('Nothing') && extractAgentTarget('Nothing') === null,
     'casual “Nothing” is answered as conversation and never interpreted as a username');
   assert.equal(isAmbiguousBareUsername('Nothing'), false);
@@ -586,6 +681,24 @@ try {
     'polite conversational wrappers and platform qualifiers do not contaminate the extracted handle');
   assert.ok(agentConversationReply('THANK YOU SO MUCH!') && agentConversationReply('how are you today?'),
     'the local conversation matcher normalizes casing, punctuation, and common phrase variants');
+  for (const [phrase, notEnglish] of [
+    ['Hola', 'Hey!'], ['Nada', 'No problem'], ['Gracias', 'You’re welcome'],
+    ['Kumusta', 'Hey!'], ['Wala muna', 'No problem'], ['Salamat', 'You’re welcome'],
+    ['Bonjour', 'Hey!'], ['Rien', 'No problem'], ['Danke', 'You’re welcome'],
+    ['こんにちは', 'Hey!'], ['何もない', 'No problem'],
+  ]) {
+    const answer = agentConversationReply(phrase);
+    assert.ok(answer && !answer.startsWith(notEnglish), `${phrase} receives a response in its detected language`);
+  }
+  assert.equal(extractAgentTarget('busca usuario: chatgpt23'), 'chatgpt23', 'Spanish lookup phrasing extracts the target');
+  assert.equal(extractAgentTarget('hanapin ang username: northstar'), 'northstar', 'Filipino lookup phrasing extracts the target');
+  assert.equal(extractAgentTarget('cherche le nom d’utilisateur: northstar'), 'northstar', 'French lookup phrasing extracts the target');
+  assert.equal(extractAgentTarget('Suche Benutzername: northstar'), 'northstar', 'German lookup phrasing extracts the target');
+  assert.equal(extractAgentTarget('torvaldsを検索して'), 'torvalds', 'Japanese lookup phrasing extracts the target');
+  assert.equal(isAmbiguousBareUsername('torvaldsを検索して'), false, 'Japanese explicit search phrasing bypasses bare-handle confirmation');
+  assert.equal(isAgentConfirmation('sí'), 'yes');
+  assert.equal(isAgentConfirmation('hindi'), 'no');
+  assert.equal(isAgentConfirmation('はい'), 'yes');
   const usernamePlan = planModules('sample', 'username', DEFAULT_OPTS);
   assert.deepEqual(usernamePlan.map((module) => module.name), ['Kryptonite · Username'],
     'username lookups call Kryptonite only, with no platform probes, web pivots, or presence sweep');
@@ -800,14 +913,21 @@ try {
     const styles = await readFile('src/index.css', 'utf8');
     assert.ok(/intelz-panel/.test(ui) && /intelz-control/.test(ui) && /\.anim-card/.test(styles) && /prefers-reduced-motion/.test(styles), 'shared UI motion stays consistent and honors reduced-motion preferences');
     const landing = await readFile('src/components/Landing.tsx', 'utf8');
-    assert.ok(/role="tablist"/.test(landing) && /activeSource/.test(landing) && /setModuleQuery/.test(landing) && /go\(moduleViews\[name\]/.test(landing), 'the landing demo supports tabs, selectable map nodes, module filtering, and direct workspace links');
-    assert.ok(/function ScrollReveal/.test(landing) && /IntersectionObserver/.test(landing) && /aria-expanded=\{isOpen\}/.test(landing) && /intelz-capability-extra/.test(styles), 'landing features reveal on scroll and expand as accessible dropdowns');
+    assert.ok(/oath-inspired-home/.test(landing) && /oath-orbit/.test(landing) && /oath-search/.test(landing) && /requestSearch\(target\)/.test(landing), 'the landing page uses the compact starfield hero and functional quick-search layout');
+    assert.ok(/Breach lookup/.test(landing) && /go\("breach"\)/.test(landing) && !/bg-emerald-300|animate-ping|shadow-\[0_0_12px/.test(landing), 'home links directly to breach lookup and has no glowing status indicators');
+    assert.ok(/lookupUsage\.remaining/.test(landing) && /reserveLookup\(\)/.test(await readFile('src/components/console/SearchView.tsx', 'utf8')), 'daily quota is visible on home and applied before search requests');
+    assert.ok(/Try one free redacted email lookup/.test(landing) && /guestPreviewUsed/.test(landing) && /guestPreview/.test(landing) && /guest", "1"/.test(landing), 'home offers one anonymous email preview and presents the limited response inline');
+    const guestProxy = await readFile('api/kryptonite.ts', 'utf8');
+    assert.ok(/guestPreview \? 1/.test(guestProxy) && /allowGuestPreview/.test(guestProxy) && /guestPreview && module !== "email"/.test(guestProxy), 'guest requests are server-limited to one minimized email source row');
+    assert.ok(/reserveLookup\(\)/.test(await readFile('src/components/console/Runner.tsx', 'utf8')) && /reserveLookup\(\)/.test(view), 'main search and breach requests enforce the lookup quota');
+    assert.ok(!/Research modes|A grounded workflow|Find a research mode|intelz-capability-extra/.test(landing), 'removed home-page feature cards and module directory do not return');
     const searchHome = await readFile('src/components/console/SearchView.tsx', 'utf8');
     assert.ok(/function HomeScrollReveal/.test(searchHome) && /HOME_FEATURES\.map/.test(searchHome) && /intelz-home-feature/.test(searchHome) && /go\(view\)/.test(searchHome), 'signed-in Search home includes scroll-revealed, expandable feature links');
     const agentView = await readFile('src/components/console/IntelligenceViews.tsx', 'utf8');
     const agentLanguage = await readFile('src/lib/agent-language.ts', 'utf8');
+    assert.ok(/reserveLookup\(\)/.test(agentView), 'Intel Agent lookups enforce the daily quota');
     assert.ok(/extractAgentTarget\(lookupText\)/.test(agentView) && /runLookup\(targetQuery/.test(agentView) && /intelz-typing-dots/.test(agentView) && /aria-busy=\{running \|\| responding\}/.test(agentView), 'Intel Agent accepts natural lookup phrasing and exposes accessible progress grounded in actual source checks');
-    assert.ok(/export function extractAgentTarget/.test(agentLanguage) && /export function agentConversationReply/.test(agentLanguage) && /Thinking…/.test(agentView) && /Matching your message to supported actions/.test(agentView), 'conversation replies have a visible composing state and a broader local intent vocabulary');
+    assert.ok(/export function extractAgentTarget/.test(agentLanguage) && /export function agentConversationReply/.test(agentLanguage) && /Thinking…/.test(agentView) && /agentThinkingText\(/.test(agentView) && /agentLookupThinking\(/.test(agentView), 'conversational and lookup turns expose a longer, localized composing state');
     assert.ok(/isAmbiguousBareUsername\(query\)/.test(agentView) && /Search username/.test(agentView) && /No, just chatting/.test(agentView) && /nothing\|nothing else/.test(agentLanguage), 'a bare word is confirmed before lookup and “Nothing” is treated conversationally');
     assert.ok(/agentConversationReply\(query\)/.test(agentView) && /I don’t invent results/.test(agentLanguage), 'small-talk replies stay grounded and do not claim genuine AI reasoning');
     assert.ok(/Recent lookups/.test(searchHome) && /setReplay\(record\)/.test(searchHome), 'Search home can replay real recent lookups instead of relying only on promotional panels');
@@ -817,12 +937,11 @@ try {
     assert.ok(/traceModuleLabel \|\| "Intel Agent"/.test(view) && /EmailExposureDashboard/.test(view) && /Password exposure lookup graph/.test(view), 'Intel Agent, email, and password results each expose a graph');
     assert.ok(/const GREETINGS = \[/.test(view) && /pick\(GREETINGS\)/.test(view), 'Tracer uses varied conversational greetings');
     assert.ok(/openCorpora\[key\] !== false/.test(view), 'all returned corpus rows are expanded by default');
-    assert.ok(/useState\(true\)/.test(view), 'returned credential fields are visible by default');
-    assert.ok(!/g\.records\.slice\(0, 8\)/.test(view), 'corpus rows must not be hard-capped at 8');
-    assert.ok(/show all \$\{g\.records\.length\} rows/.test(view), 'a capped corpus offers the remaining rows');
+    assert.ok(/const krypCreds = false/.test(view), 'the free preview cannot locally enable full credentials');
+    assert.ok(/Breach lookup/.test(view) && /up to 3 source groups, 2 rows each/.test(view), 'the breach lookup tab advertises its minimal free result cap');
+    assert.ok(/partially redacted/.test(view) && !/Show credential fields/.test(view), 'the UI describes permanent partial masking and has no full-credential toggle');
+    assert.ok(!/g\.records\.slice\(0, 8\)/.test(view), 'UI does not add an unrelated silent row cap');
     assert.ok(/not included in this response/.test(view), 'a corpus larger than the returned sample is disclosed');
-    assert.ok(/show credential fields|include credentials/i.test(view), 'the credential visibility control is labeled clearly');
-    assert.ok(/visible by default/.test(view), 'the UI says returned credentials are visible by default');
 
     const results = await readFile('src/components/console/Results.tsx', 'utf8');
     assert.ok(/renderRows\(r\.rows\)/.test(results), 'every returned module field is rendered without a collapsed details panel');

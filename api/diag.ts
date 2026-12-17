@@ -18,6 +18,8 @@
  * GET /api/diag?format=json      -> JSON
  */
 
+import { allowRequest } from "./_security";
+
 const SELF = "https://osintape-api.vercel.app";
 const LEGACY = "https://authspy.vercel.app";
 const PUBLISHED = "https://fernandopoloklok-ship-it.github.io/osintape/";
@@ -103,6 +105,7 @@ export default async function handler(req: any, res: any) {
     res.status(405).json({ error: "method not allowed" });
     return;
   }
+  if (!await allowRequest(req, res, "diag", 10, 60_000)) return;
 
   // What does the published bundle actually ship?
   let publishedHosts: string[] = [];

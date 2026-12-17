@@ -24,7 +24,7 @@ function DarkMap({ lat, lon }: { lat: number; lon: number }) {
 }
 
 export function GeolocationView() {
-  const { toast, pushEvent, bumpSession } = useStore();
+  const { toast, pushEvent, bumpSession, reserveLookup } = useStore();
   const [mode, setMode] = useState<"ip" | "coord">("ip");
   const [ip, setIp] = useState("");
   const [coord, setCoord] = useState("");
@@ -33,7 +33,7 @@ export function GeolocationView() {
 
   const locateIp = async (target?: string) => {
     const q = (target ?? ip).trim();
-    if (busy) return;
+    if (busy || !reserveLookup()) return;
     setBusy(true);
     bumpSession();
     pushEvent("cmd", `geolocate ${q || "self"}`);
@@ -379,7 +379,7 @@ function SubnetTool() {
           <span className="font-mono text-[15px] text-ink-100 w-7 text-center">{prefix}</span>
         </div>
         <input type="range" min={0} max={32} value={prefix} onChange={(e) => setPrefix(+e.target.value)}
-          className="w-full mt-5 accent-[#cfc9b6] cursor-pointer" />
+          className="w-full mt-5 accent-[#c9c9c9] cursor-pointer" />
         <div className="flex justify-between font-mono text-[9px] text-ink-500 mt-1"><span>/0</span><span>/8</span><span>/16</span><span>/24</span><span>/32</span></div>
         {/* bit strip */}
         <div className="flex gap-[2px] mt-5">

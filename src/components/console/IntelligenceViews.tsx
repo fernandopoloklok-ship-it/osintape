@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Activity, Bot, Send, Plus, RefreshCw, Search as SearchIcon, Trash2, ExternalLink, Fingerprint, Hash, Eye, Radar } from "lucide-react";
 import type { ModuleResult } from "../../lib/engine";
-import { agentConversationReply, extractAgentTarget, isAmbiguousBareUsername } from "../../lib/agent-language";
+import { agentAmbiguousPrompt, agentConversationReply, agentLookupComplete, agentLookupStart, agentLookupThinking, agentThinkingText, extractAgentTarget, isAgentConfirmation, isAmbiguousBareUsername } from "../../lib/agent-language";
 import { TYPE_LABEL, detectType, dns, normalize, planModules, runLookup, parseUA, identifyHash, snowflakeRows, inviteCode } from "../../lib/engine";
 import { useStore } from "../../lib/store";
 import type { WatchItem } from "../../lib/store";
@@ -15,12 +15,14 @@ import LookupTraceGraph from "./LookupTraceGraph";
 /* ============================= AGENT ============================= */
 
 export function AgentView() {
-  const { opts, pushEvent, addHistory, bumpSession } = useStore();
+  const { opts, pushEvent, addHistory, bumpSession, reserveLookup } = useStore();
   const [q, setQ] = useState("");
   const [results, setResults] = useState<ModuleResult[]>([]);
   const [names, setNames] = useState<string[]>([]);
   const [running, setRunning] = useState(false);
   const [responding, setResponding] = useState(false);
+  const [thinkingPhase, setThinkingPhase] = useState(0);
+  const [thinkingMessage, setThinkingMessage] = useState("");
   const [pendingUsername, setPendingUsername] = useState<string | null>(null);
   const [meta, setMeta] = useState<{ q: string; type: string; ms: number } | null>(null);
   const [chat, setChat] = useState<Array<{ role: "assistant" | "user"; text: string }>>([
@@ -43,10 +45,11 @@ export function AgentView() {
     const displayedMessage = userMessage ?? query;
     setQ(displayedMessage);
     cancelRef.current = false;
-    if (pendingUsername && /^(?:yes|yeah|yea|yep|yup|sure|ok|okay|alright|go ahead|do it|search it|check it|please do)[!. ]*$/i.test(query)) {
+    const confirmation = isAgentConfirmation(query);
+    if (pendingUsername && confirmation === "yes") {
       lookupText = `look up username: ${pendingUsername}`;
       setPendingUsername(null);
-    } else if (pendingUsername && /^(?:no|nope|nah|cancel|not that|just chatting|no thanks)[!. ]*$/i.test(query)) {
+    } else if (pendingUsername && confirmation === "no") {
       setPendingUsername(null);
       setQ("");
       setChat((messages) => [...messages,
@@ -59,9 +62,17 @@ export function AgentView() {
     if (targetQuery && isAmbiguousBareUsername(query)) {
       setChat((messages) => [...messages,
         { role: "user", text: query },
-        { role: "assistant", text: `“${targetQuery}” could be a username or just a word in the conversation. I won’t start a lookup unless you confirm.` },
+        { role: "assistant", text: agentAmbiguousPrompt(query, targetQuery) },
       ]);
       setPendingUsername(targetQuery);
+      setQ("");
+      return;
+    }
+    if (targetQuery && !reserveLookup()) {
+      setChat((messages) => [...messages,
+        { role: "user", text: displayedMessage },
+        { role: "assistant", text: "The daily limit is 60 lookups. It resets at 00:00 UTC; sign in with a whitelisted GitHub account for unlimited access." },
+      ]);
       setQ("");
       return;
     }
@@ -69,13 +80,17 @@ export function AgentView() {
     if (!targetQuery) {
       setChat((messages) => [...messages, { role: "user", text: displayedMessage }]);
       setResponding(true);
+      setThinkingPhase(0);
+      setThinkingMessage(query);
       setQ("");
-      // A short, accessible composing cue makes conversational turns legible;
-      // timing follows response length, while routing remains local and rule-based.
+      // A deliberate composing pause improves turn-taking. The message itself
+      // is still selected by transparent local language rules, not model reasoning.
       const response = agentConversationReply(query)
         ?? "I can help with source-backed lookups, but I need a target or a clearer request. Try a username, email, domain, IP address, or supported platform ID.";
-      const composeMs = Math.min(1100, Math.max(480, response.split(/\s+/).length * 32));
+      const composeMs = Math.min(2600, Math.max(1500, response.split(/\s+/).length * 58));
+      const phaseTimer = window.setTimeout(() => setThinkingPhase(1), 760);
       await new Promise((resolve) => window.setTimeout(resolve, composeMs));
+      window.clearTimeout(phaseTimer);
       if (!mounted.current) return;
       setChat((messages) => [...messages, { role: "assistant", text: response }]);
       setResponding(false);
@@ -87,8 +102,17 @@ export function AgentView() {
     const planned = planModules(nq, t, opts).map((module) => module.name);
     setChat((messages) => [...messages,
       { role: "user", text: displayedMessage },
-      { role: "assistant", text: `I read that as ${TYPE_LABEL[t]}. I’m checking ${planned.length} enabled source${planned.length === 1 ? "" : "s"} now. I’ll keep each reply tied to its source so we can separate evidence from gaps.` },
+      { role: "assistant", text: agentLookupThinking(displayedMessage) },
     ]);
+    setResponding(true);
+    setThinkingPhase(0);
+    setThinkingMessage(displayedMessage);
+    const lookupPhaseTimer = window.setTimeout(() => setThinkingPhase(1), 620);
+    await new Promise((resolve) => window.setTimeout(resolve, 1250));
+    window.clearTimeout(lookupPhaseTimer);
+    if (!mounted.current) return;
+    setResponding(false);
+    setChat((messages) => [...messages, { role: "assistant", text: agentLookupStart(displayedMessage, TYPE_LABEL[t], planned.length) }]);
     setNames(planned);
     setAgentStage(planned.length ? `Preparing ${planned.length} source checks` : "No sources are enabled for this identifier type");
     setResults([]);
@@ -114,45 +138,38 @@ export function AgentView() {
     const failed = rec.results.filter((result) => result.status === "err").length;
     const partial = rec.results.filter((result) => result.status === "warn").length;
     setAgentStage(stopped ? "You stopped the lookup" : "Source checks complete");
-    const ending = stopped
-      ? `I stopped after ${rec.results.length} checks. The replies already received are still below; unfinished checks are not a clean result.`
-      : planned.length === 0
-        ? "I couldn’t start a source check because no modules are enabled for this identifier. You can review the module settings and try again."
-        : rec.results.length === 0
-          ? "None of the enabled sources returned a response this time. I can’t call that a clean result; try again or review the source settings."
-          : failed || partial
-          ? `That’s the lookup. ${rec.results.length} source checks replied; ${failed} were unavailable and ${partial} were partial. I’ve left each response below so you can inspect it directly.`
-          : `That’s the lookup. All ${rec.results.length} enabled source checks replied, and I’ve organized them below. A match is a lead to review—not proof of identity.`;
+    const outcome = stopped ? "stopped" : planned.length === 0 ? "no-sources" : rec.results.length === 0 ? "no-results" : failed || partial ? "partial" : "done";
+    const ending = agentLookupComplete(displayedMessage, outcome, rec.results.length, failed, partial);
     setChat((messages) => [...messages, { role: "assistant", text: ending }]);
     pushEvent("cmd", "trace complete");
-  }, [q, running, responding, pendingUsername, opts, pushEvent, addHistory, bumpSession]);
+  }, [q, running, responding, pendingUsername, opts, pushEvent, addHistory, bumpSession, reserveLookup]);
 
   return (
     <div className="mx-auto max-w-6xl">
       <ViewHead title="Intel Agent" sub="Tell me what to check in plain language. I’ll extract the identifier, run enabled sources, and show what came back." />
-      <section className="intelz-agent-shell overflow-hidden rounded-[1.75rem] border border-violet-200/10 bg-gradient-to-br from-[#171222]/95 via-[#100d17]/95 to-[#0b0910]/95 shadow-[0_26px_90px_-55px_#b89bff55] backdrop-blur-xl" aria-label="Conversation with Intel Agent">
+      <section className="intelz-agent-shell overflow-hidden rounded-[1.75rem] border border-zinc-200/10 bg-gradient-to-br from-[#141414]/95 via-[#0e0e0e]/95 to-[#0a0a0a]/95 shadow-[0_26px_90px_-55px_#a8a8a855] backdrop-blur-xl" aria-label="Conversation with Intel Agent">
         <header className="flex items-center gap-3 border-b border-white/[.07] px-4 py-3.5 sm:px-5">
-          <div className="intelz-agent-avatar grid size-10 shrink-0 place-items-center rounded-full border border-violet-200/20 bg-violet-300/[.09] text-violet-100"><Bot size={18} /></div>
+          <div className="intelz-agent-avatar grid size-10 shrink-0 place-items-center rounded-full border border-zinc-200/20 bg-zinc-300/[.09] text-zinc-100"><Bot size={18} /></div>
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold text-ink-100">Intel Agent</h2>
             <p className="mt-0.5 text-[11px] text-ink-500">Conversational lookup · source-backed results</p>
           </div>
-          <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider", (running || responding) ? "border-violet-200/25 bg-violet-300/[.08] text-violet-100" : "border-white/[.08] bg-white/[.025] text-ink-500")}>
+          <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider", (running || responding) ? "border-zinc-200/25 bg-zinc-300/[.08] text-zinc-100" : "border-white/[.08] bg-white/[.025] text-ink-500")}>
             <Activity size={11} className={(running || responding) ? "animate-pulse" : ""}/>{responding ? "Thinking…" : running ? `${results.length}/${names.length} live` : "Ready"}
           </span>
         </header>
         <div className="intelz-agent-transcript max-h-[380px] min-h-[215px] space-y-4 overflow-y-auto px-4 py-5 sm:px-5" aria-live="polite" aria-busy={running || responding}>
           {chat.map((message, index) => (
             <div key={index} className={cn("intelz-agent-message flex gap-2.5", message.role === "user" && "justify-end")}>
-              {message.role === "assistant" && <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full border border-white/[.08] bg-white/[.035] text-violet-100"><Bot size={14} /></span>}
+              {message.role === "assistant" && <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full border border-white/[.08] bg-white/[.035] text-zinc-100"><Bot size={14} /></span>}
               <p className={cn(
                 "max-w-[min(88%,720px)] rounded-[1.25rem] px-4 py-3 text-[13px] leading-relaxed shadow-[inset_0_1px_#ffffff08]",
-                message.role === "assistant" ? "bg-white/[.045] text-ink-200" : "border border-violet-200/10 bg-violet-300/[.10] text-violet-50",
+                message.role === "assistant" ? "bg-white/[.045] text-ink-200" : "border border-zinc-200/10 bg-zinc-300/[.10] text-zinc-50",
               )}>{message.text}</p>
             </div>
           ))}
-          {pendingUsername && <div className="intelz-agent-message ml-10 flex flex-wrap items-center gap-2 rounded-2xl border border-violet-200/10 bg-violet-300/[.035] px-3.5 py-3" role="group" aria-label={`Confirm username lookup for ${pendingUsername}`}>
-            <span className="mr-auto text-[11px] text-ink-400">Search <span className="font-mono text-violet-100">@{pendingUsername}</span> with Kryptonite?</span>
+          {pendingUsername && <div className="intelz-agent-message ml-10 flex flex-wrap items-center gap-2 rounded-2xl border border-zinc-200/10 bg-zinc-300/[.035] px-3.5 py-3" role="group" aria-label={`Confirm username lookup for ${pendingUsername}`}>
+            <span className="mr-auto text-[11px] text-ink-400">Search <span className="font-mono text-zinc-100">@{pendingUsername}</span> with Kryptonite?</span>
             <Btn kind="solid" className="h-8 px-3 text-[10px]" onClick={() => {
               const target = pendingUsername;
               setPendingUsername(null);
@@ -163,13 +180,13 @@ export function AgentView() {
               setChat((messages) => [...messages, { role: "assistant", text: "Got it—I won’t search that. What would you like to talk about or check instead?" }]);
             }}>No, just chatting</Btn>
           </div>}
-          {responding && <div className="intelz-agent-message ml-10 flex max-w-[390px] items-start gap-3 rounded-2xl border border-violet-200/10 bg-violet-300/[.04] px-3.5 py-3" role="status">
+          {responding && <div className="intelz-agent-message ml-10 flex max-w-[390px] items-start gap-3 rounded-2xl border border-zinc-200/10 bg-zinc-300/[.04] px-3.5 py-3" role="status">
             <span className="intelz-typing-dots mt-1 flex items-center gap-1"><i/><i/><i/></span>
-            <div className="min-w-0 flex-1"><div className="text-[11px] font-medium text-violet-100">Thinking…</div><div className="mt-1 text-[10px] text-ink-500">Matching your message to supported actions</div></div>
+            <div className="min-w-0 flex-1"><div className="text-[11px] font-medium text-zinc-100">Thinking…</div><div className="mt-1 text-[10px] text-ink-500">{agentThinkingText(thinkingMessage, thinkingPhase)}</div></div>
           </div>}
-          {running && <div className="intelz-agent-message ml-10 flex max-w-[390px] items-start gap-3 rounded-2xl border border-violet-200/10 bg-violet-300/[.04] px-3.5 py-3" role="status">
+          {running && <div className="intelz-agent-message ml-10 flex max-w-[390px] items-start gap-3 rounded-2xl border border-zinc-200/10 bg-zinc-300/[.04] px-3.5 py-3" role="status">
             <span className="intelz-typing-dots mt-1 flex items-center gap-1"><i/><i/><i/></span>
-            <div className="min-w-0 flex-1"><div className="text-[11px] font-medium text-violet-100">On it</div><div className="mt-1 truncate text-[10px] text-ink-500">{agentStage || "Checking enabled sources"}</div><div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[.06]"><div className="intelz-agent-progress h-full rounded-full bg-gradient-to-r from-violet-400 to-fuchsia-200 transition-[width] duration-500" style={{ width: `${names.length ? Math.min(100, results.length / names.length * 100) : 0}%` }}/></div></div>
+            <div className="min-w-0 flex-1"><div className="text-[11px] font-medium text-zinc-100">On it</div><div className="mt-1 truncate text-[10px] text-ink-500">{agentStage || "Checking enabled sources"}</div><div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[.06]"><div className="intelz-agent-progress h-full rounded-full bg-gradient-to-r from-zinc-400 to-zinc-200 transition-[width] duration-500" style={{ width: `${names.length ? Math.min(100, results.length / names.length * 100) : 0}%` }}/></div></div>
           </div>}
           <div ref={chatEndRef}/>
         </div>
@@ -177,14 +194,14 @@ export function AgentView() {
           <input value={q} onChange={(event) => setQ(event.target.value)}
             placeholder="Try ‘look up username: torvalds’ or paste an @handle…"
             aria-label="Identifier to investigate" spellCheck={false} autoComplete="off"
-            className={cn(inputCls, "h-12 flex-1 rounded-full border-white/[.09] bg-black/25 px-5 placeholder:text-ink-600 focus:border-violet-300/40 focus:ring-violet-300/10")} />
-          <Btn kind="solid" className="h-12 rounded-full px-5 shadow-[0_0_24px_#b89bff20]" disabled={running || responding || !q.trim()}>
+            className={cn(inputCls, "h-12 flex-1 rounded-full border-white/[.09] bg-black/25 px-5 placeholder:text-ink-600 focus:border-zinc-300/40 focus:ring-zinc-300/10")} />
+          <Btn kind="solid" className="h-12 rounded-full px-5 shadow-[0_0_24px_#a8a8a820]" disabled={running || responding || !q.trim()}>
             {running ? <><RefreshCw size={14} className="animate-spin" /> Checking</> : <><Send size={14} /> Send</>}
           </Btn>
         </form>
         {!meta && <div className="flex flex-wrap items-center gap-2 px-5 pb-3" aria-label="Try an example request">
           <span className="mr-1 font-mono text-[8px] uppercase tracking-wider text-ink-600">Try</span>
-          {["Look up github.com", "Check 8.8.8.8", "Search for torvalds"].map((suggestion) => <button key={suggestion} type="button" onClick={() => setQ(suggestion)} className="intelz-agent-suggestion focusable rounded-full border border-white/[.08] bg-white/[.025] px-3 py-1.5 text-[9px] text-ink-400 transition-colors hover:border-violet-200/25 hover:bg-violet-300/[.07] hover:text-violet-100">{suggestion}</button>)}
+          {["Look up github.com", "Check 8.8.8.8", "Search for torvalds"].map((suggestion) => <button key={suggestion} type="button" onClick={() => setQ(suggestion)} className="intelz-agent-suggestion focusable rounded-full border border-white/[.08] bg-white/[.025] px-3 py-1.5 text-[9px] text-ink-400 transition-colors hover:border-zinc-200/25 hover:bg-zinc-300/[.07] hover:text-zinc-100">{suggestion}</button>)}
         </div>}
         <p className="px-5 pb-4 text-[10px] leading-relaxed text-ink-600">Username lookups use Kryptonite only and show the profile or corpus records it returns. Other lookup types use their enabled public sources. Matches are leads to review, not verified identity.</p>
       </section>
@@ -364,12 +381,13 @@ async function lightCheck(item: WatchItem): Promise<{ status: WatchItem["status"
 }
 
 export function MonitorView() {
-  const { watchlist, addWatch, removeWatch, updateWatch, pushEvent, pushNotif, requestSearch, toast } = useStore();
+  const { watchlist, addWatch, removeWatch, updateWatch, pushEvent, pushNotif, requestSearch, toast, reserveLookup } = useStore();
   const [target, setTarget] = useState("");
   const [checking, setChecking] = useState<Record<string, boolean>>({});
   const t = target.trim() ? detectType(target) : null;
 
   const check = useCallback(async (item: WatchItem) => {
+    if (!reserveLookup()) return;
     setChecking((c) => ({ ...c, [item.id]: true }));
     pushEvent("info", `monitor probe → ${item.target}`);
     const prev = item.status;
@@ -380,7 +398,7 @@ export function MonitorView() {
       pushNotif("Watchlist change", `${item.target}: ${r.note}`);
     }
     setChecking((c) => ({ ...c, [item.id]: false }));
-  }, [pushEvent, updateWatch, pushNotif]);
+  }, [pushEvent, updateWatch, pushNotif, reserveLookup]);
 
   const checkAll = async () => {
     toast(`Probing ${watchlist.length} targets…`, "info");

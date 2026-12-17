@@ -82,7 +82,7 @@ function EmailScanStatus({ seconds }: { seconds: number }) {
         <div className="relative grid size-16 shrink-0 place-items-center rounded-full border border-signal/20 bg-ink-950/80 text-signal">
           <span className="absolute inset-0 rounded-full border border-signal/20 animate-ping [animation-duration:2.4s]" />
           <span className="absolute inset-1 rounded-full border border-dashed border-signal/30 animate-[spin_12s_linear_infinite]" />
-          <span className="absolute inset-2 rounded-full bg-[conic-gradient(from_0deg,transparent_0deg,rgba(52,211,153,.22)_72deg,transparent_115deg)] animate-[spin_2.2s_linear_infinite]" />
+          <span className="absolute inset-2 rounded-full bg-[conic-gradient(from_0deg,transparent_0deg,rgba(173,173,173,.22)_72deg,transparent_115deg)] animate-[spin_2.2s_linear_infinite]" />
           <Radar size={21} className="relative z-10" />
         </div>
         <div className="min-w-0 flex-1">
@@ -145,7 +145,7 @@ function PasswordCountGraph({ result }: { result: BreachResult }) {
  */
 const SECTION_ORDER = [
   { id: "stealer", title: "Stealer logs", dot: "bg-danger", bar: "bg-danger",
-    note: "These rows can contain credentials. Returned values are visible by default; use the checkbox above to conceal them." },
+    note: "These rows can contain credentials. The free preview shows only a few records and partially masks account and credential values." },
   { id: "breach", title: "Breach records", dot: "bg-amberish", bar: "bg-amberish",
     note: "Source labels and counts are reported by the public indexes." },
   { id: "social", title: "Social & platform hits", dot: "bg-signal", bar: "bg-signal",
@@ -227,12 +227,12 @@ function PossibleAccountCard({ record, index, showCredentials }: { record: unkno
   const avatarUrl = safeHttpsUrl(item.avatarUrl);
   const rows = accountRows(item.rows).map((row) => ({
     ...row,
-    value: !showCredentials && SENSITIVE_FIELD.test(row.key) ? "[hidden by choice]" : credentialSafe(row.value, showCredentials),
+    value: credentialSafe(row.value, showCredentials, row.key),
   }));
   const known = new Set(["title", "label", "subtitle", "rows", "profileUrl", "url", "avatarUrl"]);
   const otherFields = Object.entries(item)
     .filter(([key]) => !known.has(key))
-    .map(([key, value]) => [key, !showCredentials && SENSITIVE_FIELD.test(key) ? "[hidden by choice]" : credentialSafe(value, showCredentials)] as [string, unknown]);
+    .map(([key, value]) => [key, credentialSafe(value, showCredentials, key)] as [string, unknown]);
   return (
     <article className="min-w-0 rounded-xl border border-ink-700 bg-gradient-to-br from-ink-850 to-ink-950 p-3.5 shadow-[0_8px_24px_rgba(0,0,0,.18)]">
       <div className="flex items-start gap-3">
@@ -276,28 +276,40 @@ function sectionOf(name: string, records?: unknown[]): "stealer" | "breach" | "s
 }
 
 /**
- * Tell the operator, per corpus, whether the rows on screen actually carry a
- * credential and — if the proxy withheld it — how to get it. "Doesn't show all
- * the credentials" was often this: rows were present but had `redacted`, and
- * nothing on the card said the toggle would change that.
+ * Tell the operator that credential rows are partially redacted in the free
+ * preview; the UI never offers a control that reveals the original values.
  */
 function updateCredsHint(rows: unknown[], open: boolean, showCredentials: boolean): string {
   const redacted = rows.filter(
     (r) => Array.isArray((r as { redacted?: unknown[] })?.redacted) && (r as { redacted?: unknown[] }).redacted!.length,
   ).length;
-  if (!redacted) return showCredentials ? (open ? "" : "credentials included") : "";
-  return showCredentials
-    ? `${redacted} row${redacted === 1 ? "" : "s"} carry a credential`
-    : `${redacted} credential${redacted === 1 ? "" : "s"} withheld — enable “show credentials”`;
+  if (!redacted) return showCredentials ? (open ? "" : "credential fields are partially redacted") : "";
+  return `${redacted} row${redacted === 1 ? "" : "s"} contain partially redacted credential fields`;
 }
 
-const SENSITIVE_FIELD = /password|passwd|pwd|token|cookie|secret|session|credential|authorization|refresh/i;
-function credentialSafe(value: unknown, show: boolean): unknown {
-  if (show || value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map((item) => credentialSafe(item, show));
-  return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, nested]) => [
-    key, SENSITIVE_FIELD.test(key) ? "[hidden]" : credentialSafe(nested, show),
+const SENSITIVE_FIELD = /password|passwd|pwd|hash|token|cookie|secret|session|credential|authorization|refresh/i;
+const PRIVATE_DISPLAY_FIELD = /password|passwd|pwd|hash|token|cookie|secret|session|credential|authorization|refresh|email|mail|username|login|account/i;
+function redactCredential(value: unknown, field: string): unknown {
+  if (value === null || value === undefined) return value;
+  if (typeof value === "object") return credentialSafe(value, false);
+  const text = String(value);
+  if (/\*{2,}/.test(text)) return text;
+  const at = /email|mail/i.test(field) ? text.lastIndexOf("@") : -1;
+  if (at > 0) {
+    const local = text.slice(0, at);
+    const visible = Math.floor(local.length / 2);
+    return `${local.slice(0, visible)}${"*".repeat(Math.max(1, local.length - visible))}@${text.slice(at + 1)}`;
+  }
+  const visible = Math.floor(text.length / 2);
+  return `${text.slice(0, visible)}${"*".repeat(Math.max(1, Math.min(32, text.length - visible)))}`;
+}
+function credentialSafe(value: unknown, show: boolean, field = ""): unknown {
+  if (value === null || value === undefined) return value;
+  if (Array.isArray(value)) return value.map((item) => credentialSafe(item, show, field));
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, nested]) => [
+    key, PRIVATE_DISPLAY_FIELD.test(key) ? redactCredential(nested, key) : credentialSafe(nested, show, key),
   ]));
+  return !show && PRIVATE_DISPLAY_FIELD.test(field) ? redactCredential(value, field) : value;
 }
 function sensitiveFieldCount(value: unknown): number {
   if (Array.isArray(value)) return value.reduce((count, item) => count + sensitiveFieldCount(item), 0);
@@ -331,7 +343,7 @@ function ExpandableGraphRecord({ record, index, source, showCredentials }: { rec
         <ChevronDown size={13} className="shrink-0 text-ink-500 transition-transform group-open:rotate-180" />
       </summary>
       <div className="border-t border-ink-800 px-3 py-3">
-        {redacted.length > 0 && <p className="mb-2 rounded-md border border-amberish/20 bg-amberish/5 px-2 py-1.5 text-[10px] text-amberish">Source marked these fields as withheld: {redacted.join(", ")}</p>}
+        {redacted.length > 0 && <p className="mb-2 rounded-md border border-amberish/20 bg-amberish/5 px-2 py-1.5 text-[10px] text-amberish">Fields partially masked in this free preview: {redacted.join(", ")}</p>}
         {fields.length ? (
           <dl className="grid grid-cols-[minmax(90px,.35fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5">
             {fields.map(([key, value]) => (
@@ -443,7 +455,7 @@ function CorporaCards({ data, onPivot, showCredentials }: {
           <div className="mb-1 inline-flex items-center gap-1.5 rounded-lg border border-danger/30 bg-danger/10 px-2 py-1 text-xs text-danger">
             <Lock size={11} />
             {redacted.length > 0
-              ? `Credential fields withheld by source · ${redacted.join(", ")}`
+              ? `Credential fields partially masked · ${redacted.join(", ")}`
               : `${hiddenFields} credential field${hiddenFields === 1 ? "" : "s"} hidden`}
           </div>
         )}
@@ -452,7 +464,7 @@ function CorporaCards({ data, onPivot, showCredentials }: {
             <div key={k} className="contents">
               <dt className="break-words font-mono text-[9px] uppercase tracking-wider text-ink-500">{k.replace(/[_-]+/g, " ")}</dt>
               <dd className="min-w-0 break-words text-[11px] leading-relaxed text-ink-200">
-                {SENSITIVE_FIELD.test(k) && !showCredentials ? <span className="text-ink-600">[concealed by choice]</span> : readableValue(v)}
+                {readableValue(credentialSafe(v, showCredentials, k))}
               </dd>
             </div>
           ))}
@@ -639,7 +651,7 @@ function CorporaCards({ data, onPivot, showCredentials }: {
           : null;
         const shownList = list ? (open ? list : list.slice(0, ROWS_PER_CARD)) : null;
         const safeEntries = entries?.map(([key, value]) => [
-          key, !showCredentials && SENSITIVE_FIELD.test(key) ? "[hidden]" : credentialSafe(value, showCredentials),
+          key, credentialSafe(value, showCredentials, key),
         ] as [string, unknown]);
         const shownEntries = safeEntries ? (open ? safeEntries : safeEntries.slice(0, ROWS_PER_CARD)) : null;
         const total = list ? list.length : entries ? entries.length : 0;
@@ -715,8 +727,8 @@ function LiveTraceGraph({ data, target, busy, showCredentials }: { data: Krypton
           <svg viewBox={`0 0 760 ${height}`} role="group" aria-label={`Interactive trace graph for ${target}, sorted by returned record count`} className="w-full min-w-[640px]">
             <defs>
               <linearGradient id="trace-line" x1="0" x2="1">
-                <stop offset="0" stopColor="#64748b" stopOpacity=".55" />
-                <stop offset="1" stopColor="#34d399" stopOpacity=".8" />
+                <stop offset="0" stopColor="#727272" stopOpacity=".55" />
+                <stop offset="1" stopColor="#adadad" stopOpacity=".8" />
               </linearGradient>
             </defs>
             {sources.map((source, index) => {
@@ -724,7 +736,7 @@ function LiveTraceGraph({ data, target, busy, showCredentials }: { data: Krypton
               const returned = source.records.length;
               const reported = source.count ?? returned;
               const section = sectionOf(source.name, source.records);
-              const color = section === "stealer" ? "#fb7185" : section === "breach" ? "#fbbf24" : section === "social" ? "#34d399" : "#94a3b8";
+              const color = section === "stealer" ? "#909090" : section === "breach" ? "#c1c1c1" : section === "social" ? "#adadad" : "#a1a1a1";
               const selected = selectedSource === source.name;
               const openSource = () => { setSelectedSource(selected ? null : source.name); setVisibleRows(100); };
               return <g key={`${source.name}:${index}`} role="button" tabIndex={0} aria-label={`Open ${source.name}: ${returned} returned rows`} aria-pressed={selected}
@@ -732,17 +744,17 @@ function LiveTraceGraph({ data, target, busy, showCredentials }: { data: Krypton
                 onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openSource(); } }}>
                 <path d={`M 154 ${rootY} C 230 ${rootY}, 230 ${y}, 294 ${y}`} fill="none" stroke="url(#trace-line)" strokeWidth={selected ? 3 : 1.5} />
                 <path d={`M 314 ${y} C 395 ${y}, 395 ${y}, 478 ${y}`} fill="none" stroke={color} strokeOpacity={selected ? 1 : .55} strokeWidth={selected ? 3 : 1.5} />
-                <circle cx="300" cy={y} r={selected ? 9 : 7} fill="#0f172a" stroke={color} strokeWidth={selected ? 3 : 2} />
+                <circle cx="300" cy={y} r={selected ? 9 : 7} fill="#171717" stroke={color} strokeWidth={selected ? 3 : 2} />
                 <circle cx="484" cy={y} r={selected ? 9 : 7} fill={color} fillOpacity=".9" />
-                <text x="324" y={y - 3} fill="#e2e8f0" fontSize="12" fontWeight="600">{source.name.length > 26 ? `${source.name.slice(0, 24)}…` : source.name}</text>
-                <text x="324" y={y + 13} fill="#94a3b8" fontSize="10">{section === "other" ? "Public source" : section === "stealer" ? "Credential corpus" : section === "breach" ? "Breach corpus" : "Social source"} · select to open rows</text>
-                <text x="504" y={y + 4} fill="#e2e8f0" fontSize="12" fontWeight="600">{returned.toLocaleString()} returned</text>
-                {reported > returned ? <text x="620" y={y + 4} fill="#fbbf24" fontSize="10">of {reported.toLocaleString()} reported</text> : null}
+                <text x="324" y={y - 3} fill="#e7e7e7" fontSize="12" fontWeight="600">{source.name.length > 26 ? `${source.name.slice(0, 24)}…` : source.name}</text>
+                <text x="324" y={y + 13} fill="#a1a1a1" fontSize="10">{section === "other" ? "Public source" : section === "stealer" ? "Credential corpus" : section === "breach" ? "Breach corpus" : "Social source"} · select to open rows</text>
+                <text x="504" y={y + 4} fill="#e7e7e7" fontSize="12" fontWeight="600">{returned.toLocaleString()} returned</text>
+                {reported > returned ? <text x="620" y={y + 4} fill="#c1c1c1" fontSize="10">of {reported.toLocaleString()} reported</text> : null}
               </g>;
             })}
-            <circle cx="132" cy={rootY} r="20" fill="#0f172a" stroke="#e2e8f0" strokeOpacity=".5" />
-            <text x="132" y={rootY + 4} textAnchor="middle" fill="#e2e8f0" fontSize="10" fontWeight="700">Q</text>
-            <text x="12" y={rootY + 40} fill="#94a3b8" fontSize="10">{target.length > 20 ? `${target.slice(0, 18)}…` : target}</text>
+            <circle cx="132" cy={rootY} r="20" fill="#171717" stroke="#e7e7e7" strokeOpacity=".5" />
+            <text x="132" y={rootY + 4} textAnchor="middle" fill="#e7e7e7" fontSize="10" fontWeight="700">Q</text>
+            <text x="12" y={rootY + 40} fill="#a1a1a1" fontSize="10">{target.length > 20 ? `${target.slice(0, 18)}…` : target}</text>
           </svg>
           {activeSource && (
             <div className="mt-3 space-y-2 rounded-xl border border-ink-700 bg-ink-950/70 p-3">
@@ -863,7 +875,7 @@ async function publicDiscordProfileLookup(id: string): Promise<KryptoniteLookupR
 
 
 export function BreachView() {
-  const { pushEvent, pushNotif, bumpSession, opts, toast, setOpts } = useStore();
+  const { pushEvent, pushNotif, bumpSession, reserveLookup, opts, toast, setOpts } = useStore();
   const enabled = opts.breach !== false;
   const [tab, setTab] = useState<Tab>("tracer");
   const [email, setEmail] = useState("");
@@ -878,7 +890,7 @@ export function BreachView() {
   const [krypBusy, setKrypBusy] = useState(false);
   const [krypResult, setKrypResult] = useState<BreachResult | null>(null);
   const [krypData, setKrypData] = useState<KryptoniteLookupResult | null>(null);
-  const [krypCreds, setKrypCreds] = useState(true);
+  const krypCreds = false;
   const [krypElapsed, setKrypElapsed] = useState(0);
   const [traceMessages, setTraceMessages] = useState<TraceMessage[]>(() => [
     { role: "assistant", text: pick(GREETINGS) },
@@ -913,7 +925,7 @@ export function BreachView() {
 
   const runEmail = async (target?: string) => {
     const q = (target ?? email).trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(q) || busy) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(q) || busy || !reserveLookup()) return;
     if (target) setEmail(target);
     setBusy(true);
     setEmailKrypBusy(true);
@@ -980,6 +992,11 @@ export function BreachView() {
       setTraceMessages((messages) => [...messages, { role: "assistant", text: route.error }]);
       return;
     }
+    if (!reserveLookup()) {
+      setTraceMessages((messages) => [...messages, { role: "assistant", text: "The daily limit is 60 lookups. It resets at 00:00 UTC; sign in with a whitelisted GitHub account for unlimited access." }]);
+      setKrypQ("");
+      return;
+    }
 
     setTraceModuleLabel(route.label);
     setKrypQ(route.query);
@@ -1009,7 +1026,7 @@ export function BreachView() {
       const summary = status === "err"
         ? displayResult.rows.find((row) => row.k === "status")?.v ?? "The search could not be completed."
         : returned
-          ? `Found ${returned.toLocaleString()} returned record${returned === 1 ? "" : "s"} across ${sourceCount} source${sourceCount === 1 ? "" : "s"}${omitted ? `; ${omitted.toLocaleString()} additional rows were counted but their details are not in this response` : ""}. The graph and returned rows are below.`
+          ? `Found ${returned.toLocaleString()} returned record${returned === 1 ? "" : "s"} across ${sourceCount} source${sourceCount === 1 ? "" : "s"}${omitted ? `; ${omitted.toLocaleString()} additional rows were counted but their details are not in this response` : ""}${data.sourcesOmitted ? `; ${data.sourcesOmitted} more source groups are omitted by the free preview` : ""}. The graph and returned rows are below.`
           : reported
             ? `Sources reported ${reported.toLocaleString()} matching rows, but no record details were returned. Nothing has been filled in or guessed.`
             : "No matching rows were returned. That does not prove the identifier is absent from every source.";
@@ -1028,7 +1045,7 @@ export function BreachView() {
   };
 
   const runPassword = async () => {
-    if (password.length < 2 || busy) return;
+    if (password.length < 2 || busy || !reserveLookup()) return;
     setBusy(true);
     bumpSession();
     setResults([]);
@@ -1042,13 +1059,13 @@ export function BreachView() {
   return (
     <div>
       <ViewHead
-        title="Exposure & Intel Agent"
-        sub="Guided public-source research and privacy-preserving password checks"
+        title="Breach lookup"
+        sub="Limited free preview of source-attributed exposure records; credential values are partially redacted"
         right={
           <label className="flex items-center gap-2 cursor-pointer">
             <Tag tone={enabled ? "green" : "amber"}>{enabled ? "live" : "off"}</Tag>
             <input type="checkbox" checked={enabled} onChange={(e) => setOpts({ ...opts, breach: e.target.checked })}
-              className="accent-[#cfc9b6] cursor-pointer" title="Enable or disable exposure checks" />
+              className="accent-[#c9c9c9] cursor-pointer" title="Enable or disable exposure checks" />
             <span className="text-[11px] text-ink-400">exposure checks</span>
           </label>
         }
@@ -1056,7 +1073,7 @@ export function BreachView() {
 
       {/* tabs */}
       <div className="inline-flex flex-wrap items-center rounded-xl border border-ink-700 bg-ink-900/70 p-1 gap-1 mb-5">
-        {([["tracer", "Intel Agent", <Bot key="b" size={14} />], ["email", "Email exposure", <Database key="d" size={14} />], ["password", "Password check", <KeyRound key="k" size={14} />]] as const).map(([v, label, icon]) => (
+        {([["tracer", "Intel Agent", <Bot key="b" size={14} />], ["email", "Breach lookup", <Database key="d" size={14} />], ["password", "Password check", <KeyRound key="k" size={14} />]] as const).map(([v, label, icon]) => (
           <button key={v} onClick={() => { setTab(v as Tab); setResults([]); }}
             className={cn(
               "focusable rounded-lg font-medium px-3 h-9 text-[13px] inline-flex items-center gap-2 transition-colors cursor-pointer",
@@ -1112,13 +1129,7 @@ export function BreachView() {
                     </Btn>
                   </form>
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-3 text-xs text-ink-500">
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input type="checkbox" checked={krypCreds} onChange={(event) => setKrypCreds(event.target.checked)} className="accent-blood" />
-                    Show credential fields when returned
-                  </label>
-                  {krypCreds && <span className="text-amberish">Returned credential fields are visible</span>}
-                </div>
+                <div className="px-4 pb-3 text-[10px] text-ink-500">Credential and account identifiers stay partially redacted in this free preview.</div>
               </section>
               {(krypBusy || krypResult) && (
                 <GraphDisclosure
@@ -1167,11 +1178,8 @@ export function BreachView() {
                 ))}
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[10px] text-ink-500">
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input type="checkbox" checked={krypCreds} onChange={(event) => setKrypCreds(event.target.checked)} className="accent-blood" />
-                  Show credential fields returned by Kryptonite
-                </label>
-                <span>Email lookups use Kryptonite only</span>
+                <span>Free preview · up to 3 source groups, 2 rows each; credentials are half-redacted</span>
+                <span>Breach lookups use Kryptonite only</span>
               </div>
             </>
           ) : (

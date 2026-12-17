@@ -315,7 +315,7 @@ export function ConverterView() {
                   onChange={(e) => setQuality(+e.target.value)}
                   onPointerUp={() => reconvert()}
                   onKeyUp={() => reconvert()}
-                  className="w-full accent-[#c22a30] cursor-pointer" />
+                  className="w-full accent-[#4b4b4b] cursor-pointer" />
               </div>
             )}
           </div>
@@ -632,7 +632,7 @@ function saveName(id: string, mode: "mp4" | "mp3", note: string): string {
 }
 
 export function YouTubeView() {
-  const { toast, pushEvent, bumpSession } = useStore();
+  const { toast, pushEvent, bumpSession, reserveLookup } = useStore();
   const [url, setUrl] = useState("");
   const [mode, setMode] = useState<"mp4" | "mp3">("mp4");
   const [busy, setBusy] = useState(false);
@@ -645,6 +645,7 @@ export function YouTubeView() {
   const fetch_ = async () => {
     if (busy) return;
     if (!id) { setFailed(true); return; }
+    if (!reserveLookup()) return;
     setBusy(true); setFailed(false); setFailDetail(null); setResult(null);
     bumpSession();
     pushEvent("cmd", `youtube ${mode} · ${id}`);

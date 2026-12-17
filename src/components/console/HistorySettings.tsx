@@ -80,7 +80,7 @@ export function HistoryView() {
         <Panel pad={false}>
           <div className="flex items-center gap-3 px-4 h-9 border-b border-ink-700">
             <input type="checkbox" checked={allSel} onChange={() => setSel(allSel ? {} : Object.fromEntries(list.map((h) => [h.id, true])))}
-              className="accent-[#cfc9b6] cursor-pointer" />
+              className="accent-[#c9c9c9] cursor-pointer" />
             <span className="font-mono text-[9.5px] uppercase tracking-[0.16em] text-ink-500">selector</span>
           </div>
           <div className="max-h-[520px] overflow-y-auto">
@@ -88,7 +88,7 @@ export function HistoryView() {
               const hits = h.results.filter((r) => r.status === "ok").length;
               return (
                 <div key={h.id} className="flex items-center gap-3 px-4 py-2.5 border-b border-ink-750 last:border-0 hover:bg-ink-800/60 group">
-                  <input type="checkbox" checked={!!sel[h.id]} onChange={() => setSel((s) => ({ ...s, [h.id]: !s[h.id] }))} className="accent-[#cfc9b6] cursor-pointer" />
+                  <input type="checkbox" checked={!!sel[h.id]} onChange={() => setSel((s) => ({ ...s, [h.id]: !s[h.id] }))} className="accent-[#c9c9c9] cursor-pointer" />
                   <button onClick={() => open(h.id)} className="focusable flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer">
                     <span className="font-mono text-[12.5px] text-ink-100 truncate group-hover:underline">{h.q}</span>
                     <Tag className="hidden sm:inline-flex shrink-0">{TYPE_LABEL[h.type] ?? h.type}</Tag>

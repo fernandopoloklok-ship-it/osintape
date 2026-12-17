@@ -6,7 +6,7 @@ import { cn } from "../../utils/cn";
 import { ExpandableGraphRecord, sectionOf } from "./ExposureGraphParts";
 
 type SourceNode = { id: string; name: string; records: unknown[]; reported: number; section: "stealer" | "breach" | "social" | "other" };
-const sectionColor = { stealer: "#e77b7b", breach: "#d8bd83", social: "#9ac8b2", other: "#9aa5b1" };
+const sectionColor = { stealer: "#929292", breach: "#bfbfbf", social: "#bdbdbd", other: "#a4a4a4" };
 const sectionTitle = { stealer: "Credential corpus", breach: "Breach corpus", social: "Public profile source", other: "Index source" };
 
 function safeSearch(value: unknown): string {
@@ -145,14 +145,14 @@ export default function EmailExposureDashboard({ data, summary, target, showCred
                   <path d={`M 148 ${rootY} C 226 ${rootY}, 226 ${y}, 294 ${y}`} fill="none" stroke="url(#email-graph-line)" strokeWidth={selectedNode ? 2.5 : 1.25} strokeDasharray={status === "err" ? "3 6" : "5 6"} className="email-branch" style={{ animationDelay: `${index * 90}ms` }} />
                   <circle cx="300" cy={y} r={selectedNode ? 9 : 7} fill="#070707" stroke={color} strokeWidth={selectedNode ? 3 : 2} filter={selectedNode ? "url(#email-node-glow)" : undefined} />
                   <text x="322" y={y - 3} fill="#f2f2f2" fontSize="12" fontWeight="600">{node.name.length > 31 ? `${node.name.slice(0, 29)}…` : node.name}</text>
-                  <text x="322" y={y + 13} fill="#777" fontSize="9">{sectionTitle[node.section]} · click to inspect</text>
+                  <text x="322" y={y + 13} fill="#777777" fontSize="9">{sectionTitle[node.section]} · click to inspect</text>
                   <rect x="570" y={y - 4} width="72" height="7" rx="3.5" fill="#191919" />
                   <rect x="570" y={y - 4} width={72 * rowPct / 100} height="7" rx="3.5" fill={color} fillOpacity=".85" className="origin-left motion-safe:animate-[intelz-bar-grow_700ms_ease-out_both]" style={{ transformOrigin: "left", animationDelay: `${index * 80}ms` }} />
                   <text x="660" y={y + 4} fill={color} fontSize="11" fontWeight="600">{node.records.length.toLocaleString()}</text>
                 </g>;
               })}
               <circle cx="112" cy={rootY} r="23" fill="#0c0c0c" stroke="#a3a3a3" strokeOpacity=".45" />
-              <circle cx="112" cy={rootY} r="29" fill="none" stroke="#fff" strokeOpacity=".08" className="motion-safe:animate-pulse" />
+              <circle cx="112" cy={rootY} r="29" fill="none" stroke="#ffffff" strokeOpacity=".08" className="motion-safe:animate-pulse" />
               <text x="112" y={rootY + 4} textAnchor="middle" fill="#f5f5f5" fontSize="12" fontWeight="700">@</text>
               <text x="10" y={rootY + 42} fill="#737373" fontSize="9">{target.length > 19 ? `${target.slice(0, 17)}…` : target}</text>
             </svg>

@@ -14,7 +14,7 @@ export default function Runner({ type, placeholder, examples, only, label }: {
   only?: string[];
   label?: string;
 }) {
-  const { opts, pushEvent, addHistory, bumpSession } = useStore();
+  const { opts, pushEvent, addHistory, bumpSession, reserveLookup } = useStore();
   const [q, setQ] = useState("");
   const [results, setResults] = useState<ModuleResult[]>([]);
   const [meta, setMeta] = useState<{ q: string; type: string; ms: number } | null>(null);
@@ -42,6 +42,7 @@ export default function Runner({ type, placeholder, examples, only, label }: {
     if (!query || running) return;
     if (type === "discord" && !extractDiscordId(query)) return;
     if (type === "invite" && !inviteCode(query)) return;
+    if (!reserveLookup()) return;
     cancelRef.current = false;
     const t = type === "auto" ? detectType(query) : (type as Exclude<SelType, "auto">);
     const nq = normalize(query, t);
@@ -60,7 +61,7 @@ export default function Runner({ type, placeholder, examples, only, label }: {
     setRunning(false);
     setMeta({ q: rec.q, type: rec.type, ms: rec.ms });
     if (rec.results.length) addHistory(rec);
-  }, [running, type, opts, only, pushEvent, bumpSession, addHistory]);
+  }, [running, type, opts, only, pushEvent, bumpSession, reserveLookup, addHistory]);
 
   return (
     <div>

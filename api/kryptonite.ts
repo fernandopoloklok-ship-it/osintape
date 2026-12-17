@@ -9,10 +9,12 @@
  * Roblox and Minecraft modules are refused because they are unsupported here
  * or are documented as credential/leaked-data searches.
  *
- * GET /api/kryptonite?module=email&q=user@example.com[&creds=0]
- *   -> { ok, module, found, count, records, usage }; credentials are included by default
+ * GET /api/kryptonite?module=email&q=user@example.com
+ *   -> { ok, module, found, count, records, usage }; email previews are limited and credential values are masked
  *   501 no KRYP_API_KEY, 400 bad module/query, 401/403/429 forwarded, 502 other
  */
+
+import { allowGuestPreview, allowLookup, allowRequest } from "./_security";
 
 const ALLOWED = new Set([
   "email", "username", "name", "footprint", "telegram", "social", "ip",
@@ -165,10 +167,12 @@ export default async function handler(req: any, res: any) {
     res.setHeader("Access-Control-Allow-Origin", origin);
   }
   res.setHeader("Access-Control-Allow-Methods", "GET, OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "content-type");
+  res.setHeader("Access-Control-Allow-Headers", "content-type, authorization");
 
   if (req.method === "OPTIONS") { res.status(204).end(); return; }
   if (req.method !== "GET") { res.status(405).json({ error: "method not allowed" }); return; }
+  // Protect the shared upstream licence even when callers bypass the UI.
+  if (!await allowRequest(req, res, "kryptonite", 30, 60_000)) return;
 
   const base = (process.env.KRYP_API_BASE || "https://www.kryptonite.wtf/api/v1").replace(/\/$/, "");
 
@@ -186,7 +190,12 @@ export default async function handler(req: any, res: any) {
 
   const module = typeof req.query?.module === "string" ? req.query.module.trim().toLowerCase() : "";
   const q = typeof req.query?.q === "string" ? req.query.q.trim() : "";
+  const guestPreview = req.query?.guest === "1";
 
+  if (module === FREE_PROBE && guestPreview) {
+    res.status(400).json({ error: "anonymous preview is only available for email lookups" });
+    return;
+  }
   if (module === FREE_PROBE) {
     // Deliberately outside the lookup path: no query validation, no records,
     // no quota. Returns only plan/quota metadata.
@@ -236,7 +245,17 @@ export default async function handler(req: any, res: any) {
         });
         return;
       }
-      res.status(200).json({ ok: true, module: FREE_PROBE, key_valid: true, key_prefix: masked, plan: body });
+      // /me is an upstream response; expose only small, scalar quota metadata,
+      // never pass arbitrary provider fields back (which might include keys or
+      // internal diagnostics).
+      const planFields = new Set(["plan", "tier", "status", "limit", "used", "remaining", "day", "reset", "expires_at"]);
+      const safePlan = body && typeof body === "object" && !Array.isArray(body)
+        ? Object.fromEntries(Object.entries(body as Record<string, unknown>)
+            .filter(([name, value]) => planFields.has(name.toLowerCase()) &&
+              (typeof value === "string" || typeof value === "number" || typeof value === "boolean"))
+            .map(([name, value]) => [name, typeof value === "string" ? value.slice(0, 100) : value]))
+        : null;
+      res.status(200).json({ ok: true, module: FREE_PROBE, key_valid: true, key_prefix: masked, plan: safePlan });
       return;
     } catch {
       res.status(502).json({ error: "Could not reach Kryptonite /me" });
@@ -255,6 +274,19 @@ export default async function handler(req: any, res: any) {
   if (problem) {
     res.status(400).json({ error: problem, error_description: problem, field: module });
     return;
+  }
+  if (guestPreview && module !== "email") {
+    res.status(400).json({ error: "one-time anonymous preview supports email lookups only" });
+    return;
+  }
+
+  if (guestPreview) {
+    if (!await allowGuestPreview(req, res)) return;
+  } else {
+    // The allowlisted owner is determined by GitHub's /user response for the
+    // bearer token, never a query parameter, browser profile, or displayed name.
+    const quota = await allowLookup(req, res);
+    if (!quota.allowed) return;
   }
 
   // Per the API reference: telegram strips a leading @, ip takes `address`
@@ -394,37 +426,49 @@ export default async function handler(req: any, res: any) {
     }
     const raw: any = module === "social" ? mergeAnswers(answers) : mergeAnswers(good);
 
-    // The operator explicitly requires every returned credential row to be
-    // visible by default. Only an explicit `creds=0` (used by the UI's
-    // optional conceal switch) redacts credential-shaped fields. CORS is not
-    // authorization; callers should treat this endpoint and its response as
-    // sensitive and deploy it only for the intended application.
-    const includeCred = !/^(0|false|no|off)$/i.test(String(req.query?.creds ?? "1"));
-    const BLOCKED = /^(password|pass|passwd|pwd|hash|hashed_password|cookie|cookies|token|access_token|refresh_token|session|auth|secret|autofill)$/i;
-    /**
-     * Strip credential fields — but never silently. A stealer-log row is
-     * mostly a password plus an email; dropping the password left a row that
-     * looked like an ordinary contact record, so an operator could not tell a
-     * credential hit from a plain marketing entry. Each object that lost a
-     * field now carries `redacted: ["password"]`, which the UI renders as
-     * "credential present · not transmitted" when the operator explicitly
-     * conceals credentials. The default mode returns the upstream row intact.
-     */
-    const scrub = (v: unknown): unknown => {
-      if (includeCred) return v;
+    // No authenticated paid entitlement exists in this app yet, so every
+    // request is handled as a free-tier preview. Ignore client-supplied `creds=1`:
+    // secrets must be redacted at the server boundary, not just hidden in React.
+    const FREE_BREACH_PREVIEW = guestPreview || module === "email" || module === "footprint";
+    const SECRET_FIELD = /pass(?:word|wd)?|pwd|hash|cookie|token|session|auth|secret|autofill|credential|authorization|refresh/i;
+    const EMAIL_ID_FIELD = /email|mail|username|user|login|account/i;
+    const halfMask = (raw: unknown, field: string): unknown => {
+      if (raw === null || raw === undefined) return raw;
+      if (typeof raw === "object") return scrub(raw);
+      const value = String(raw);
+      const at = field.toLowerCase().includes("email") || field.toLowerCase() === "mail" ? value.lastIndexOf("@") : -1;
+      if (at > 0) {
+        const local = value.slice(0, at);
+        const visible = Math.floor(local.length / 2);
+        return `${local.slice(0, visible)}${"*".repeat(Math.max(1, local.length - visible))}@${value.slice(at + 1)}`;
+      }
+      const visible = Math.floor(value.length / 2);
+      return `${value.slice(0, visible)}${"*".repeat(Math.max(1, Math.min(32, value.length - visible)))}`;
+    };
+    /** Keep credential field names as evidence, but mask at least half of each
+     * value. The free email breach lookup also caps sources, rows and fields. */
+    function scrub(v: unknown): unknown {
       if (Array.isArray(v)) return v.map(scrub);
       if (v && typeof v === "object") {
         const out: Record<string, unknown> = {};
-        const stripped: string[] = [];
+        const credentialFields: string[] = [];
+        const identityFields: string[] = [];
         for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-          if (BLOCKED.test(k)) { stripped.push(k.toLowerCase()); continue; }
-          out[k] = scrub(val);
+          if (SECRET_FIELD.test(k)) {
+            out[k] = halfMask(val, k);
+            credentialFields.push(k.toLowerCase());
+          } else if (FREE_BREACH_PREVIEW && EMAIL_ID_FIELD.test(k)) {
+            out[k] = halfMask(val, k);
+            identityFields.push(k.toLowerCase());
+          } else out[k] = scrub(val);
         }
-        if (stripped.length) out.redacted = [...new Set(stripped)];
+        const priorRedacted = Array.isArray((v as Record<string, unknown>).redacted) ? (v as Record<string, unknown>).redacted as string[] : [];
+        if (priorRedacted.length || credentialFields.length) out.redacted = [...new Set([...priorRedacted, ...credentialFields])];
+        if (identityFields.length) out.masked_fields = identityFields;
         return out;
       }
       return v;
-    };
+    }
 
     // Hoist Kryptonite's `source.name` to a flat `source_name` so the UI can
     // label provenance without rendering a dead `source` row.
@@ -458,8 +502,8 @@ export default async function handler(req: any, res: any) {
     // a 1,000-row corpus shipped 339 KB of duplicated rows that the client
     // discards anyway (it prefers `sources`), so the browser paid parse time
     // for rows it never rendered.
-    const ROWS_PER_SOURCE = 600;
-    const MAX_TOTAL_ROWS = 2000;
+    const ROWS_PER_SOURCE = guestPreview ? 1 : FREE_BREACH_PREVIEW ? 2 : 600;
+    const MAX_TOTAL_ROWS = guestPreview ? 1 : FREE_BREACH_PREVIEW ? 6 : 2000;
     const sources = [...bySource.entries()]
       .map(([name, recs]) => ({
         name,
@@ -508,13 +552,14 @@ export default async function handler(req: any, res: any) {
     // Cap the passthrough. A single ip query can nest hundreds of leak rows in
     // `ip.leaks`; forwarding that verbatim produced a multi-megabyte response
     // that the browser then had to parse. Truncate arrays and note the cut.
-    const MAX_ARRAY = 600;
+    const MAX_ARRAY = guestPreview ? 1 : FREE_BREACH_PREVIEW ? 2 : 600;
     const capDeep = (v: unknown, depth = 0): unknown => {
       if (depth > 6) return undefined;
       if (Array.isArray(v)) return v.slice(0, MAX_ARRAY).map((x) => capDeep(x, depth + 1));
       if (v && typeof v === "object") {
         const out: Record<string, unknown> = {};
-        for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+        const entries = Object.entries(v as Record<string, unknown>);
+        for (const [k, val] of (FREE_BREACH_PREVIEW ? entries.slice(0, 8) : entries)) {
           const capped = capDeep(val, depth + 1);
           if (capped !== undefined) out[k] = capped;
           // Named properties on arrays are omitted by JSON.stringify, so the
@@ -540,8 +585,8 @@ export default async function handler(req: any, res: any) {
         // size, not whatever survived truncation. Then cap for transport.
         const clean = scrub(v);
         liftRecordArrays(clean, k);
-        extra[k] = capDeep(clean);
-        if (Array.isArray(clean) && clean.length > MAX_ARRAY) {
+        if (!FREE_BREACH_PREVIEW) extra[k] = capDeep(clean);
+        if (!FREE_BREACH_PREVIEW && Array.isArray(clean) && clean.length > MAX_ARRAY) {
           extra[`${k}_truncated`] = clean.length - MAX_ARRAY;
         }
       }
@@ -578,12 +623,22 @@ export default async function handler(req: any, res: any) {
         existing.truncated = existing.count - returned.length;
       }
     }
-    // Return the largest sources first and share one explicit row budget across
-    // them. Every omitted row remains visible in `truncated`, never silently lost.
+    // Anonymous home previews expose at most one source and one row. The
+    // regular free email preview allows three sources and two rows each; both
+    // paths expose only essential fields and redact credentials.
+    // Counts disclose that this is a sample; full credentials are never sent.
+    const minimalRecord = (record: any): any => {
+      if (!FREE_BREACH_PREVIEW || !record || typeof record !== "object" || Array.isArray(record)) return record;
+      const keep = /^(source_name|source|breach|name|title|date|created|created_at|collected|first_seen|last_seen|username|user|email|mail|login|password|passwd|pwd|token|cookie|secret|redacted|masked_fields)$/i;
+      return Object.fromEntries(Object.entries(record).filter(([key]) => keep.test(key)).slice(0, 8));
+    };
     sources.sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+    const sourceLimit = guestPreview ? 1 : 3;
+    const omittedSources = FREE_BREACH_PREVIEW ? Math.max(0, sources.length - sourceLimit) : 0;
+    const visibleSources = FREE_BREACH_PREVIEW ? sources.slice(0, sourceLimit) : sources;
     let rowBudget = MAX_TOTAL_ROWS;
-    for (const source of sources) {
-      const returned = source.records.slice(0, Math.min(ROWS_PER_SOURCE, rowBudget));
+    for (const source of visibleSources) {
+      const returned = source.records.slice(0, Math.min(ROWS_PER_SOURCE, rowBudget)).map(minimalRecord);
       rowBudget -= returned.length;
       source.records = returned;
       const truncated = Math.max(0, source.count - returned.length);
@@ -603,9 +658,10 @@ export default async function handler(req: any, res: any) {
       module,
       found: !!raw?.found || totalFound > 0,
       count: Number.isFinite(raw?.count) && raw.count > 0 ? raw.count : totalFound,
-      records: recordsCapped ? records.slice(0, MAX_TOTAL_ROWS) : records,
+      records: (recordsCapped ? records.slice(0, MAX_TOTAL_ROWS) : records).map(minimalRecord),
       ...(recordsCapped ? { records_truncated: records.length - MAX_TOTAL_ROWS } : {}),
-      sources,
+      sources: visibleSources,
+      ...(omittedSources ? { sources_omitted: omittedSources } : {}),
       extra,
       ...(Array.isArray(raw?.partial_errors) && raw.partial_errors.length
         ? { partial_errors: raw.partial_errors.slice(0, 8) }

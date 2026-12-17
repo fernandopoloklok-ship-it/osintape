@@ -20,11 +20,11 @@ export default function LiquidBackground({ dim = 1, motion = true }: { dim?: num
   useEffect(() => { handleRef.current?.setMotion(motion); }, [motion]);
 
   return (
-    <div className="fixed inset-0 z-0 overflow-hidden" aria-hidden style={{ background: "#05070d" }}>
+    <div className="fixed inset-0 z-0 overflow-hidden" aria-hidden style={{ background: "#070707" }}>
       <canvas ref={canvasRef} className="w-full h-full block" />
       {fallback && (
         <div className="absolute inset-0" style={{
-          background: "radial-gradient(120% 90% at 25% 15%, #0c1220 0%, #05070d 60%), radial-gradient(70% 60% at 75% 85%, #0a1424 0%, transparent 60%)",
+          background: "radial-gradient(120% 90% at 25% 15%, #121212 0%, #070707 60%), radial-gradient(70% 60% at 75% 85%, #131313 0%, transparent 60%)",
         }} />
       )}
     </div>

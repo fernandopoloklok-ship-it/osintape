@@ -180,7 +180,7 @@ function KryptoniteUsernameCard({ r }: { r: ModuleResult }) {
         return <div key={`${field.label}-${index}`} className="grid min-w-0 grid-cols-[minmax(86px,0.38fr)_1fr] gap-2 border-b border-white/[.055] py-2 last:border-0">
           <dt className="text-[10px] font-medium text-ink-500">{field.label}</dt>
           <dd className="min-w-0 break-words text-[11px] leading-relaxed text-ink-100">
-            {safeUrl ? <a href={safeUrl} target="_blank" rel="noreferrer" className="underline decoration-violet-300/30 underline-offset-2 hover:text-violet-100">{field.value}</a> : field.value}
+            {safeUrl ? <a href={safeUrl} target="_blank" rel="noreferrer" className="underline decoration-zinc-300/30 underline-offset-2 hover:text-zinc-100">{field.value}</a> : field.value}
           </dd>
         </div>;
       })}
@@ -201,9 +201,9 @@ function KryptoniteUsernameCard({ r }: { r: ModuleResult }) {
     </div>}
     {r.note && <p className="border-b border-ink-800 px-3.5 py-3 text-[10px] leading-relaxed text-ink-400">{r.note}</p>}
     <div className="space-y-3 p-3">
-      {evidence.profiles.length > 0 && <section aria-label="Returned profile details" className="overflow-hidden rounded-xl border border-violet-200/10 bg-violet-300/[.025]">
-        <header className="border-b border-violet-200/[.08] px-3 py-2">
-          <h4 className="text-[11px] font-semibold text-violet-100">Profile details</h4>
+      {evidence.profiles.length > 0 && <section aria-label="Returned profile details" className="overflow-hidden rounded-xl border border-zinc-200/10 bg-zinc-300/[.025]">
+        <header className="border-b border-zinc-200/[.08] px-3 py-2">
+          <h4 className="text-[11px] font-semibold text-zinc-100">Profile details</h4>
           <p className="mt-0.5 text-[9px] text-ink-500">Fields returned by Kryptonite; these are not verified identity matches.</p>
         </header>
         <div className="divide-y divide-white/[.05]">

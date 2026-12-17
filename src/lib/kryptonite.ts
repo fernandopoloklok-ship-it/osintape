@@ -9,8 +9,8 @@
  * name, footprint, telegram, ip and social. The proxy refuses Discord ID,
  * password, phone, domain, Roblox and Minecraft modules because Kryptonite documents
  * those as plaintext password search, "leak rows", "leak-origin search" and
- * "leak enrichment". Returned credential fields are shown by default; the
- * operator can explicitly conceal them in the UI.
+ * "leak enrichment". Email breach previews are limited and credential values
+ * are partially redacted server-side; the browser applies a second safe pass.
  *
  * Nothing runs automatically: the operator types a target, presses a button,
  * and sees exactly which proxy answered plus remaining daily quota.
@@ -45,6 +45,8 @@ export interface KryptonitePayload {
   /** Module-specific objects (profile, ip, geo, platforms, stealer logs…). */
   extra?: Record<string, unknown>;
   usage?: KryptoniteUsage;
+  /** Omitted source groups for a free-tier limited email breach preview. */
+  sources_omitted?: number;
   /** Failed branches from a successful partial social fan-out. */
   partial_errors?: Array<{ module?: string; status?: number }>;
 }
@@ -99,35 +101,42 @@ function groupBySource(records: unknown[]): Array<{ name: string; records: unkno
     .sort((a, b) => b.records.length - a.records.length);
 }
 
-/** Credential-shaped fields redacted only when the operator explicitly
- *  conceals them; this second pass applies that choice consistently. */
-const BLOCKED_FIELD = /^(password|pass|passwd|pwd|hash|hashed_password|cookie|cookies|token|access_token|refresh_token|session|auth|secret|autofill)$/i;
+/** Credential and account-identifier fields kept only in partially masked form. */
+const PRIVATE_FIELD = /password|passwd|pwd|hash|cookie|token|session|auth|secret|autofill|credential|authorization|refresh/i;
 function hasCredentialField(row: unknown): boolean {
   if (!row || typeof row !== "object") return false;
   const value = row as Record<string, unknown>;
   return (Array.isArray(value.redacted) && value.redacted.length > 0)
-    || Object.keys(value).some((key) => BLOCKED_FIELD.test(key));
+    || Object.keys(value).some((key) => PRIVATE_FIELD.test(key));
 }
-/**
- * Second-pass scrub so a browser render can never reintroduce a credential the
- * server withheld. Credentials are shown by default (the operator asked for
- * stolen/breached rows to be visible); unchecking the toggle re-enables the
- * scrub. When full rows are on the server already decided to send them, and
- * stripping again here would silently undo that choice — which is the exact
- * bug this module was fixed for.
- */
-let allowCredentials = true;
-export function setKryptoniteCredentials(on: boolean): void { allowCredentials = on; }
-export function kryptoniteCredentialsEnabled(): boolean { return allowCredentials; }
+
+// No authenticated paid entitlement is wired up; do not allow the browser to
+// request or locally reveal full credentials. The server applies this too.
+let allowCredentials = false;
+export function setKryptoniteCredentials(_on: boolean): void { allowCredentials = false; }
+export function kryptoniteCredentialsEnabled(): boolean { return false; }
+
+function maskPrivateValue(value: unknown, field: string): unknown {
+  if (value === null || value === undefined) return value;
+  if (typeof value === "object") return safe(value);
+  const text = String(value);
+  if (/\*{2,}/.test(text)) return text;
+  const at = /email|mail/i.test(field) ? text.lastIndexOf("@") : -1;
+  if (at > 0) {
+    const local = text.slice(0, at);
+    const visible = Math.floor(local.length / 2);
+    return `${local.slice(0, visible)}${"*".repeat(Math.max(1, local.length - visible))}@${text.slice(at + 1)}`;
+  }
+  const visible = Math.floor(text.length / 2);
+  return `${text.slice(0, visible)}${"*".repeat(Math.max(1, Math.min(32, text.length - visible)))}`;
+}
 
 function safe(v: unknown): unknown {
-  if (allowCredentials) return v;
   if (Array.isArray(v)) return v.map(safe);
   if (v && typeof v === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
-      if (BLOCKED_FIELD.test(k)) continue;
-      out[k] = safe(val);
+      out[k] = PRIVATE_FIELD.test(k) ? maskPrivateValue(val, k) : safe(val);
     }
     return out;
   }
@@ -152,6 +161,8 @@ export interface KryptoniteLookupResult {
   extras?: Array<{ name: string; value: unknown }>;
   /** Failed branches are kept visible when a fan-out returns partial results. */
   partialErrors?: Array<{ module?: string; status?: number }>;
+  /** Number of extra source groups omitted by the minimal email preview. */
+  sourcesOmitted?: number;
   /** Convenience counts shown in the header strip. */
   stats?: { breaches: number; stealer: number; social: number; platforms: number; credentialRows?: number };
 }
@@ -233,8 +244,14 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
   let lastError = "";
   for (let attempt = 0; attempt < 2 && !res; attempt++) {
     try {
+      const headers: Record<string, string> = {};
+      try {
+        const token = localStorage.getItem("proxy_gh_token_v1");
+        if (token && token.length <= 4096) headers.Authorization = `Bearer ${token}`;
+      } catch { /* private browsing: continue anonymously */ }
       res = await fetch(url.toString(), {
         credentials: "omit",
+        headers,
         redirect: "error",
         signal: AbortSignal.timeout(capSeconds * 1000),
       });
@@ -346,6 +363,8 @@ function hoistRecordArrays(value: unknown, name: string, out: Array<{ name: stri
 function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLookupResult {
   const bodies = parts.map((p) => p.body).filter(Boolean) as KryptonitePayload[];
   const partialErrors = bodies.flatMap((body) => Array.isArray(body.partial_errors) ? body.partial_errors : []);
+  const sourcesOmitted = bodies.reduce((count, body) => count + (Number(body.sources_omitted) || 0), 0);
+  const limitedNote = sourcesOmitted ? ` Free preview omits ${sourcesOmitted} additional source group${sourcesOmitted === 1 ? "" : "s"}.` : "";
   const partialNote = partialErrors.length
     ? ` Partial result: ${partialErrors.length} upstream branch${partialErrors.length === 1 ? "" : "es"} failed${partialErrors.some((e) => e.status) ? ` (HTTP ${[...new Set(partialErrors.map((e) => e.status).filter(Boolean))].join(", ")})` : ""}; this is not a complete social search.`
     : "";
@@ -481,6 +500,7 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
       groups: [],
       extras: [],
       partialErrors,
+      sourcesOmitted,
       stats,
     };
   }
@@ -492,7 +512,7 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
     { k: "corpora", v: String(groups.length), mono: true },
   ];
   if (stealer) rows.push({ k: "stealer rows", v: String(stealer), mono: true });
-  if (credentialRows) rows.push({ k: "credential rows", v: `${credentialRows} ${kryptoniteCredentialsEnabled() ? "returned" : "withheld"}`, mono: true });
+  if (credentialRows) rows.push({ k: "credential rows", v: `${credentialRows} partially redacted`, mono: true });
   if (social) rows.push({ k: "social rows", v: String(social), mono: true });
 
   const lead = groups[0];
@@ -511,16 +531,16 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
       status: "warn",
       rows,
       note:
-        "Records returned through public-source searches. Credential fields are included when the source returns them and " +
-        (kryptoniteCredentialsEnabled() ? "credential fields are shown by default when returned by the source. " : "credential fields are concealed in this view. ") +
+        "Records returned through public-source searches. Credential values are partially redacted in this free preview. " +
         "Password/phone/domain search modules are not reachable from this app. Each corpus below is shown separately — a record is a " +
-        "candidate match, not a confirmed identity." + partialNote,
+        "candidate match, not a confirmed identity." + limitedNote + partialNote,
       tags,
     },
     usage,
     groups,
     extras,
     partialErrors,
+    sourcesOmitted,
     stats,
   };
 }

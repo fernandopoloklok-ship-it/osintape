@@ -136,7 +136,7 @@ export function GrabifyView() {
         <ShieldAlert size={16} className={consent ? "text-ink-400" : "text-blood"} />
         <label className="flex items-center gap-2.5 cursor-pointer flex-1 min-w-[260px]">
           <input type="checkbox" checked={consent} onChange={(e) => { setConsent(e.target.checked); localStorage.setItem(CONSENT_KEY, e.target.checked ? "1" : "0"); }}
-            className="size-4 accent-[#cfc9b6] cursor-pointer" />
+            className="size-4 accent-[#c9c9c9] cursor-pointer" />
           <span className="text-[12px] text-ink-200">
             <span className="text-ink-100 font-medium">Authorized law enforcement tool only</span> — unlocks only with a valid government ID. Strictly not for everyday use by regular citizens.
           </span>
