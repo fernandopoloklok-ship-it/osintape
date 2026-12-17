@@ -680,6 +680,7 @@ try {
   assert.ok(/LicenseGate/.test(await readFile('src/App.tsx', 'utf8')), 'the workspace requires license-key sign-in');
   const licenseGateSource = await readFile('src/components/LicenseGate.tsx', 'utf8');
   assert.ok(/AllSeeingEye/.test(licenseGateSource) && />Authorize<\/div>/.test(licenseGateSource)
+    && /window\.location\.hash = ""/.test(licenseGateSource) && !/hash === "#home".*#console|hash = "#console"/.test(licenseGateSource)
     && !/One license key|Your key is verified|emerald-300/.test(licenseGateSource),
     'license authorization uses the site emblem, monochrome palette, and simplified header/footer');
   const authPanelSource = await readFile('src/components/AuthPanel.tsx', 'utf8');
