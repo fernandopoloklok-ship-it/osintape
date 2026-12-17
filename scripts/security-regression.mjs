@@ -928,6 +928,9 @@ try {
     assert.ok(landing.includes(String.raw`if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(target))`), 'landing preview validates email addresses with whitespace-aware regex escapes');
     assert.ok(/onSubmit=\{openSearch\}/.test(landing) && /void runGuestPreview\(\)/.test(landing) && /Email preview/.test(landing), 'submitting an email from the landing search keeps the visitor on the home page');
     assert.ok(/<form className="flex flex-col gap-2 sm:flex-row" onSubmit=/.test(view) && /<Btn type="submit" kind="solid"/.test(view) && !/onClick=\{runEmail\}/.test(view), 'email exposure check is a real submit button and works on click or Enter');
+    const dropdownStyles = await readFile('src/index.css', 'utf8');
+    const graphParts = await readFile('src/components/console/ExposureGraphParts.tsx', 'utf8');
+    assert.ok(/@keyframes intelz-dropdown-in/.test(dropdownStyles) && /prefers-reduced-motion: reduce/.test(dropdownStyles) && /intelz-dropdown-in/.test(view) && /intelz-dropdown-in/.test(graphParts), 'credential detail dropdowns animate down and honor reduced-motion preferences');
     assert.ok(!/Using Kryptonite|Querying Kryptonite|Searching Kryptonite|Kryptonite email query/i.test(view + landing), 'user-facing lookup UI avoids prohibited provider progress wording');
     const guestProxy = await readFile('api/kryptonite.ts', 'utf8');
     assert.ok(/new Set\(\[/.test(guestProxy) && /process\.env\.BREACH_ALLOWED_ORIGINS/.test(guestProxy) && /allowedOrigins\.has\(origin\)/.test(guestProxy), 'deployment origins extend rather than override the known app origins');

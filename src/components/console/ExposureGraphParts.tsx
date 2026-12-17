@@ -53,7 +53,7 @@ export function ExpandableGraphRecord({ record, index, source, showCredentials }
         <span className="max-w-[30%] truncate rounded-full border border-ink-800 px-2 py-0.5 font-mono text-[8px] uppercase tracking-wider text-ink-500">{source}</span>
         <ChevronDown size={13} className="shrink-0 text-ink-500 transition-transform group-open:rotate-180" />
       </summary>
-      <div className="border-t border-ink-800 px-3 py-3 group-open:animate-[intelz-enter_250ms_ease-out_both]">
+      <div className="intelz-dropdown-in border-t border-ink-800 px-3 py-3">
         {hidden.length > 0 && <p className="mb-2 rounded-md border border-amberish/20 bg-amberish/5 px-2 py-1.5 text-[10px] text-amberish">Fields partially masked in this free preview: {hidden.join(", ")}</p>}
         {fields.length ? <dl className="grid grid-cols-[minmax(90px,.35fr)_minmax(0,1fr)] gap-x-3 gap-y-2">
           {fields.map(([key, value]) => <div key={key} className="contents"><dt className="break-words font-mono text-[9px] uppercase tracking-wider text-ink-500">{key.replace(/[_-]+/g, " ")}</dt><dd className="min-w-0 break-words text-[11px] leading-relaxed text-ink-200">{display(value, showCredentials, key)}</dd></div>)}

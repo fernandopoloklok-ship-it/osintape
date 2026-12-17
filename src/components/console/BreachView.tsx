@@ -69,7 +69,7 @@ function GraphDisclosure({ title, summary, children, defaultOpen = false }: { ti
           {open ? "Close graph" : "Open graph"}{open ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
         </span>
       </button>
-      {open && <div className="border-t border-ink-800 p-3">{children}</div>}
+      {open && <div className="intelz-dropdown-in border-t border-ink-800 p-3">{children}</div>}
     </section>
   );
 }
@@ -342,7 +342,7 @@ function ExpandableGraphRecord({ record, index, source, showCredentials }: { rec
         <span className="text-[9px] text-ink-500">{source}</span>
         <ChevronDown size={13} className="shrink-0 text-ink-500 transition-transform group-open:rotate-180" />
       </summary>
-      <div className="border-t border-ink-800 px-3 py-3">
+      <div className="intelz-dropdown-in border-t border-ink-800 px-3 py-3">
         {redacted.length > 0 && <p className="mb-2 rounded-md border border-amberish/20 bg-amberish/5 px-2 py-1.5 text-[10px] text-amberish">Fields partially masked in this free preview: {redacted.join(", ")}</p>}
         {fields.length ? (
           <dl className="grid grid-cols-[minmax(90px,.35fr)_minmax(0,1fr)] gap-x-3 gap-y-1.5">
@@ -566,7 +566,9 @@ function CorporaCards({ data, onPivot, showCredentials }: {
                 return card(
                   g.name,
                   tone,
-                  shown.map((record, index) => recordRows(record, index, g.name)),
+                  <div key={open ? "expanded" : "sample"} className={cn("space-y-2", open && g.records.length > ROWS_PER_CARD && g.records.some((record) => sensitiveFieldCount(record) > 0) && "intelz-dropdown-in")}>
+                    {shown.map((record, index) => recordRows(record, index, g.name))}
+                  </div>,
                   g.records.length,
                   discrepancy > 0 || footer ? (
                     <>
@@ -604,7 +606,9 @@ function CorporaCards({ data, onPivot, showCredentials }: {
               const shown = open ? g.records : g.records.slice(0, ROWS_PER_CARD);
               const hidden = g.records.length - shown.length;
               return card(
-                g.name, "text-ink-300", shown.map((record, index) => recordRows(record, index, g.name)), g.records.length,
+                g.name, "text-ink-300", <div key={open ? "expanded" : "sample"} className={cn("space-y-2", open && g.records.length > ROWS_PER_CARD && g.records.some((record) => sensitiveFieldCount(record) > 0) && "intelz-dropdown-in")}>
+                  {shown.map((record, index) => recordRows(record, index, g.name))}
+                </div>, g.records.length,
                 (g.count ?? g.records.length) > g.records.length || hidden > 0 || open ? (
                   <>
                     {(g.count ?? g.records.length) > g.records.length && (
@@ -658,7 +662,7 @@ function CorporaCards({ data, onPivot, showCredentials }: {
         return card(
           e.name,
           "text-ink-300",
-          <div className="space-y-2">
+          <div key={open ? "expanded" : "sample"} className={cn("space-y-2", open && total > ROWS_PER_CARD && sensitiveFieldCount(e.value) > 0 && "intelz-dropdown-in")}>
             {shownList
               ? shownList.map((record, index) => recordRows(record, index, e.name))
               : shownEntries
