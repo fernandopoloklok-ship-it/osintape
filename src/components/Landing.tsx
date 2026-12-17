@@ -29,7 +29,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
   const runGuestPreview = async () => {
     if (guestPreviewBusy || guestPreviewUsed !== false) return;
     const target = query.trim();
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(target)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(target)) {
       setGuestPreviewError("Enter a valid email address for the one-time preview.");
       return;
     }
@@ -70,6 +70,10 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
   const openSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const target = query.trim();
+    if (target && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(target)) {
+      void runGuestPreview();
+      return;
+    }
     if (!target) {
       go("search");
       onEnter();
@@ -143,7 +147,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
           <form id="quick-search-form" onSubmit={openSearch} className="oath-search flex min-h-[58px] items-center gap-3 rounded-full border border-white/[.14] bg-[#090909]/90 p-2 pl-4 backdrop-blur-2xl sm:min-h-[64px] sm:pl-5">
             <Search size={19} className="shrink-0 text-zinc-100/75"/>
             <input id="quick-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="e.g. username, email, domain, IP address" aria-label="Enter a username, email, domain, IP address, or identifier" className="min-w-0 flex-1 bg-transparent text-[12px] text-white outline-none placeholder:text-white/35 sm:text-[13px]" />
-            <button type="submit" className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-white px-4 text-[10px] font-semibold text-[#131313] transition-all hover:bg-zinc-100 sm:h-11 sm:px-6 sm:text-[11px]">Search <ArrowRight size={14}/></button>
+            <button type="submit" className="inline-flex h-10 shrink-0 items-center gap-2 rounded-full bg-white px-4 text-[10px] font-semibold text-[#131313] transition-all hover:bg-zinc-100 sm:h-11 sm:px-6 sm:text-[11px]">{/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(query.trim()) ? "Email preview" : "Search"} <ArrowRight size={14}/></button>
           </form>
           <div className="mt-3 flex flex-col items-center gap-2 text-center">
             <p className="text-[9px] text-white/50">No login · one email preview per network · one source and one row max · credentials are partially redacted</p>

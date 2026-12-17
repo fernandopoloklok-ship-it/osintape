@@ -223,7 +223,7 @@ export function agentConversationReply(message: string): string | null {
     return chooseAgentReply(["Got it. Send the identifier when you’re ready, and I’ll run only the checks enabled for it.", "Okay. What target should I look up?", "Whenever you’re ready, paste a username, email, domain, IP address, or platform ID."]);
   }
   if (/^(?:help|i need help|can you help(?: me)?|what can you do|what can you help with|what can i search|what do you support|what do you search|show modes|how does this work|how do i use this)$/.test(text)) {
-    return "I can run source-backed lookups for usernames, emails, domains, IP addresses, and supported platform IDs. For a username, I query Kryptonite only; other lookup types use their enabled sources. Try ‘look up torvalds’ or paste a target. I don’t invent matches or claim AI analysis.";
+    return "I can run source-backed lookups for usernames, emails, domains, IP addresses, and supported platform IDs. Username lookups use their dedicated source; other lookup types use their enabled sources. Try ‘look up torvalds’ or paste a target. I don’t invent matches or claim AI analysis.";
   }
   if (/^(?:are you there|you there|are you working|status|what are you doing)$/.test(text)) {
     return "I’m here and ready. No lookup is running right now—send a target or tell me what you want to check.";

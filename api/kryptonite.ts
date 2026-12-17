@@ -148,10 +148,16 @@ export default async function handler(req: any, res: any) {
   res.setHeader("Cache-Control", "no-store");
   res.setHeader("Vary", "Origin");
 
-  const allowedOrigins = (process.env.BREACH_ALLOWED_ORIGINS ||
-    process.env.OAUTH_ALLOWED_ORIGINS ||
-    "https://fernandopoloklok-ship-it.github.io,https://authspy.vercel.app,https://osintape-api.vercel.app")
-    .split(",").map((o: string) => o.trim()).filter(Boolean);
+  // Custom deployment origins extend (rather than replace) the known app
+  // origins. Previously a single custom BREACH_ALLOWED_ORIGINS value masked
+  // the GitHub Pages origin and made every browser lookup fail with 403.
+  const allowedOrigins = new Set([
+    "https://fernandopoloklok-ship-it.github.io",
+    "https://authspy.vercel.app",
+    "https://osintape-api.vercel.app",
+    ...(process.env.BREACH_ALLOWED_ORIGINS || "").split(","),
+    ...(process.env.OAUTH_ALLOWED_ORIGINS || "").split(","),
+  ].map((origin: string) => origin.trim()).filter(Boolean));
 
   // Browsers always send Origin on cross-origin fetch, so an unlisted browser
   // page is refused here and can never read the response. Header-less callers
@@ -160,7 +166,7 @@ export default async function handler(req: any, res: any) {
   // that did not send a listed Origin.
   const origin = req.headers?.origin;
   if (typeof origin === "string" && origin !== "") {
-    if (!allowedOrigins.includes(origin)) {
+    if (!allowedOrigins.has(origin)) {
       res.status(403).json({ error: "origin not allowed" });
       return;
     }

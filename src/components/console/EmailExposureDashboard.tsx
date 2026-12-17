@@ -98,7 +98,7 @@ export default function EmailExposureDashboard({ data, summary, target, showCred
               </span>
             </div>
             <h2 className="mt-1.5 break-all font-mono text-sm font-medium text-ink-100">{target}</h2>
-            <p className="mt-1 text-[11px] leading-relaxed text-ink-400">Kryptonite email query · source-labeled records · absence from an index is not proof of absence elsewhere.</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-ink-400">Email exposure check · source-labeled records · absence from an index is not proof of absence elsewhere.</p>
           </div>
           <div className="flex items-center gap-1.5 rounded-lg border border-ink-700 bg-black/20 px-2.5 py-1.5 font-mono text-[9px] text-ink-400"><Activity size={12} className="text-signal" />REPORT READY</div>
         </div>
