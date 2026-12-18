@@ -372,9 +372,9 @@ function StaticWorldMap({ locations }: { locations: BreachMarker[] }) {
 }
 
 const WORLD_VIEW: [number, number] = [24, 0];
-const TILE_URL = "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
-const TILE_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>';
+/* Official OpenStreetMap tiles — free, no API key, no account. */
+const TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+const TILE_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
 function markerRadius(count: number, maxCount: number): number {
   return 5 + (count / maxCount) * 6;
@@ -406,7 +406,7 @@ export default function LocationBreachMap({ locations }: { locations: BreachMark
       return;
     }
     map.setView(WORLD_VIEW, 1, { animate: false });
-    const tiles = tileLayer(TILE_URL, { attribution: TILE_ATTRIBUTION, subdomains: "abcd", maxZoom: 18 });
+    const tiles = tileLayer(TILE_URL, { attribution: TILE_ATTRIBUTION, maxZoom: 19 });
     let loaded = false;
     let failed = 0;
     tiles.on("tileload", () => { loaded = true; });
