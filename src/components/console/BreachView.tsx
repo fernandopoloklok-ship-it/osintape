@@ -79,10 +79,8 @@ function GraphDisclosure({ title, summary, children, defaultOpen = false }: { ti
 function EmailScanStatus({ seconds }: { seconds: number }) {
   return (
     <section className="anim-card relative overflow-hidden rounded-2xl border border-signal/20 bg-gradient-to-br from-signal/[.08] via-ink-900/80 to-ink-950 p-5 sm:p-6" aria-live="polite">
-      <div className="pointer-events-none absolute -right-8 -top-10 size-40 rounded-full bg-signal/[.06] blur-3xl" />
       <div className="relative flex items-center gap-4 sm:gap-5">
         <div className="relative grid size-16 shrink-0 place-items-center rounded-full border border-signal/20 bg-ink-950/80 text-signal">
-          <span className="absolute inset-0 rounded-full border border-signal/20 animate-ping [animation-duration:2.4s]" />
           <span className="absolute inset-1 rounded-full border border-dashed border-signal/30 animate-[spin_12s_linear_infinite]" />
           <span className="absolute inset-2 rounded-full bg-[conic-gradient(from_0deg,transparent_0deg,rgba(173,173,173,.22)_72deg,transparent_115deg)] animate-[spin_2.2s_linear_infinite]" />
           <Radar size={21} className="relative z-10" />
@@ -90,7 +88,7 @@ function EmailScanStatus({ seconds }: { seconds: number }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h3 className="text-sm font-semibold text-ink-100">Checking exposure</h3>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-signal/20 bg-signal/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-signal"><span className="size-1.5 rounded-full bg-signal animate-pulse" />live</span>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-signal/20 bg-signal/10 px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider text-signal"><span className="size-1.5 rounded-full bg-signal" />live</span>
           </div>
           <p className="mt-1 text-xs leading-relaxed text-ink-400">Waiting for the source response. A result or an explicit error will appear here; no reply is not treated as a clean result.</p>
           <div className="mt-3 flex items-center gap-2 font-mono text-[10px] text-ink-500">
@@ -664,13 +662,13 @@ function LiveTraceGraph({ data, target, busy }: { data: KryptoniteLookupResult |
   return (
     <section className="rounded-2xl border border-ink-750 bg-gradient-to-br from-ink-900 to-ink-950 overflow-hidden">
       <header className="flex flex-wrap items-center gap-3 px-4 py-3 border-b border-ink-800">
-        <div className="size-10 shrink-0 overflow-hidden rounded-full border border-sky-300/20 bg-black/80 shadow-[0_0_24px_rgba(70,145,230,.12)]"><LiveSignalGlobe className="size-full" scanning={busy} /></div>
+        <div className="size-10 shrink-0 overflow-hidden rounded-full border border-sky-300/20 bg-black/80"><LiveSignalGlobe className="size-full" scanning={busy} /></div>
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold text-ink-100">Live trace</h3>
           <p className="text-xs text-ink-500">Sources ranked by returned records · largest first</p>
         </div>
         <span className="inline-flex items-center gap-2 rounded-full border border-ink-700 px-2.5 py-1 text-xs text-ink-300">
-          <span className={cn("size-1.5 rounded-full", busy ? "bg-signal animate-pulse" : sources.length ? "bg-signal" : "bg-ink-500")} />
+          <span className={cn("size-1.5 rounded-full", busy ? "bg-signal" : sources.length ? "bg-signal" : "bg-ink-500")} />
           {busy ? "Searching" : sources.length ? `${totalRows} returned` : "Ready"}
         </span>
       </header>
@@ -696,7 +694,6 @@ function LiveTraceGraph({ data, target, busy }: { data: KryptoniteLookupResult |
                 onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); openSource(); } }}>
                 <path d={`M 154 ${rootY} C 230 ${rootY}, 230 ${y}, 294 ${y}`} pathLength={1} fill="none" stroke="url(#trace-line)" strokeWidth={selected ? 3 : 1.5} className={busy ? "intelz-lookup-edge intelz-lookup-edge--active" : "intelz-lookup-edge"} style={{ animationDelay: `${index * 55}ms` }} />
                 <path d={`M 314 ${y} C 395 ${y}, 395 ${y}, 478 ${y}`} pathLength={1} fill="none" stroke={color} strokeOpacity={selected ? 1 : .55} strokeWidth={selected ? 3 : 1.5} className={busy ? "intelz-lookup-edge intelz-lookup-edge--active" : "intelz-lookup-edge"} style={{ animationDelay: `${index * 55 + 120}ms` }} />
-                {busy && <circle cx="300" cy={y} r="12" fill="none" stroke="#8cbfff" strokeOpacity=".65" className="intelz-lookup-node-pulse" />}
                 <circle cx="300" cy={y} r={selected ? 9 : 7} fill="#171717" stroke={color} strokeWidth={selected ? 3 : 2} />
                 <circle cx="484" cy={y} r={selected ? 9 : 7} fill={color} fillOpacity=".9" />
                 <text x="324" y={y - 3} fill="#e7e7e7" fontSize="12" fontWeight="600">{source.name.length > 26 ? `${source.name.slice(0, 24)}…` : source.name}</text>
@@ -705,7 +702,6 @@ function LiveTraceGraph({ data, target, busy }: { data: KryptoniteLookupResult |
                 {reported > returned ? <text x="620" y={y + 4} fill="#c1c1c1" fontSize="10">of {reported.toLocaleString()} reported</text> : null}
               </g>;
             })}
-            {busy && <circle cx="132" cy={rootY} r="28" fill="none" stroke="#8cbfff" strokeOpacity=".6" className="intelz-lookup-node-pulse" />}
             <circle cx="132" cy={rootY} r="20" fill="#171717" stroke="#e7e7e7" strokeOpacity=".5" />
             <text x="132" y={rootY + 4} textAnchor="middle" fill="#e7e7e7" fontSize="10" fontWeight="700">Q</text>
             <text x="12" y={rootY + 40} fill="#a1a1a1" fontSize="10">{target.length > 20 ? `${target.slice(0, 18)}…` : target}</text>
@@ -759,7 +755,7 @@ function LiveTraceGraph({ data, target, busy }: { data: KryptoniteLookupResult |
         </div>
       ) : (
         <div className="flex items-center gap-3 px-5 py-8 text-sm text-ink-400">
-          <span className={cn("size-2 rounded-full", busy ? "bg-signal animate-pulse" : "bg-ink-600")} />
+          <span className={cn("size-2 rounded-full", busy ? "bg-signal" : "bg-ink-600")} />
           {busy ? "Waiting for the first source response…" : "Run a trace to map returned sources here."}
         </div>
       )}

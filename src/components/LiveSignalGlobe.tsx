@@ -166,21 +166,10 @@ export default function LiveSignalGlobe({ className = "", scanning = false }: { 
       }
       context.setLineDash([]);
       for (const node of visibleNodes) {
-        const pulse = reducedMotion ? 0 : (Math.sin(seconds * 2.2 + node.index * 1.7) + 1) / 2;
         context.beginPath();
-        context.arc(node.x, node.y, 2.2 + pulse * 1.7, 0, Math.PI * 2);
-        context.fillStyle = `rgba(87, 164, 255, ${0.55 + pulse * 0.4})`;
-        context.shadowColor = "rgba(73, 151, 255, .8)";
-        context.shadowBlur = 8 + pulse * 8;
+        context.arc(node.x, node.y, 2.6, 0, Math.PI * 2);
+        context.fillStyle = "rgba(87, 164, 255, 0.7)";
         context.fill();
-        context.shadowBlur = 0;
-        if (pulse > 0.72) {
-          context.beginPath();
-          context.arc(node.x, node.y, 5 + pulse * 5, 0, Math.PI * 2);
-          context.strokeStyle = `rgba(87, 164, 255, ${(pulse - 0.65) * 0.35})`;
-          context.lineWidth = 0.8;
-          context.stroke();
-        }
       }
       context.restore();
 
@@ -206,10 +195,7 @@ export default function LiveSignalGlobe({ className = "", scanning = false }: { 
         context.beginPath();
         context.arc(x, y, 2, 0, Math.PI * 2);
         context.fillStyle = "rgba(103, 174, 255, .95)";
-        context.shadowColor = "rgba(73, 151, 255, .8)";
-        context.shadowBlur = 10;
         context.fill();
-        context.shadowBlur = 0;
       }
       context.restore();
 

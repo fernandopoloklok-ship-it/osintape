@@ -5,6 +5,7 @@ import type { KryptoniteLookupResult } from "../../lib/kryptonite";
 import { cn } from "../../utils/cn";
 import LiveSignalGlobe from "../LiveSignalGlobe";
 import { ExpandableGraphRecord, sectionOf } from "./ExposureGraphParts";
+import LocationBreachMap, { extractBreachLocations } from "./LocationBreachMap";
 
 type SourceNode = { id: string; name: string; records: unknown[]; reported: number; section: "stealer" | "breach" | "social" | "other" };
 const sectionColor = { stealer: "#929292", breach: "#bfbfbf", social: "#bdbdbd", other: "#a4a4a4" };
@@ -84,6 +85,8 @@ export default function EmailExposureDashboard({ data, summary, target }: {
   const rootY = 38 + ((graphNodes.length - 1) * rowHeight) / 2;
   const maxNode = Math.max(1, ...graphNodes.map((node) => node.records.length));
   const partialCount = data?.partialErrors?.length ?? 0;
+  const locations = useMemo(() => extractBreachLocations(data), [data]);
+  const locatedRecords = locations.reduce((total, marker) => total + marker.count, 0);
 
   return (
     <section className="space-y-4" aria-label="Email exposure intelligence report">
@@ -123,6 +126,17 @@ export default function EmailExposureDashboard({ data, summary, target }: {
         })}
       </div>
 
+      <section className="rounded-2xl border border-ink-700 bg-ink-950/80 p-3 sm:p-4" aria-label="Location breaches map">
+        <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h3 className="text-xs font-semibold text-ink-100">Location breaches</h3>
+          <p className="text-[10px] text-ink-500">Places found in returned records</p>
+          <span className="ml-auto font-mono text-[9px] text-ink-500">
+            {locatedRecords.toLocaleString()} located record{locatedRecords === 1 ? "" : "s"} · {locations.length} place{locations.length === 1 ? "" : "s"}
+          </span>
+        </div>
+        <LocationBreachMap locations={locations} />
+      </section>
+
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1.55fr)_minmax(260px,.75fr)]">
         <section className="overflow-hidden rounded-2xl border border-ink-700 bg-ink-950/80">
           <div className="flex flex-wrap items-center gap-3 border-b border-ink-800 px-4 py-3">
@@ -133,7 +147,6 @@ export default function EmailExposureDashboard({ data, summary, target }: {
             <svg viewBox={`0 0 760 ${graphHeight}`} role="group" aria-label={`Interactive source map for ${target}`} className="w-full min-w-[600px]">
               <defs>
                 <linearGradient id="email-graph-line" x1="0" x2="1"><stop offset="0" stopColor="#a3a3a3" stopOpacity=".18"/><stop offset="1" stopColor="#dedede" stopOpacity=".7"/></linearGradient>
-                <filter id="email-node-glow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="3" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
               </defs>
               {graphNodes.map((node, index) => {
                 const y = 38 + index * rowHeight;
@@ -144,7 +157,7 @@ export default function EmailExposureDashboard({ data, summary, target }: {
                 return <g key={node.id} role="button" tabIndex={0} aria-label={`${node.name}, ${node.records.length} returned rows`} aria-pressed={selectedNode}
                   onClick={activate} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); } }} className="email-source-node cursor-pointer outline-none">
                   <path d={`M 148 ${rootY} C 226 ${rootY}, 226 ${y}, 294 ${y}`} fill="none" stroke="url(#email-graph-line)" strokeWidth={selectedNode ? 2.5 : 1.25} strokeDasharray={status === "err" ? "3 6" : "5 6"} className="email-branch" style={{ animationDelay: `${index * 90}ms` }} />
-                  <circle cx="300" cy={y} r={selectedNode ? 9 : 7} fill="#070707" stroke={color} strokeWidth={selectedNode ? 3 : 2} filter={selectedNode ? "url(#email-node-glow)" : undefined} />
+                  <circle cx="300" cy={y} r={selectedNode ? 9 : 7} fill="#070707" stroke={color} strokeWidth={selectedNode ? 3 : 2} />
                   <text x="322" y={y - 3} fill="#f2f2f2" fontSize="12" fontWeight="600">{node.name.length > 31 ? `${node.name.slice(0, 29)}…` : node.name}</text>
                   <text x="322" y={y + 13} fill="#777777" fontSize="9">{sectionTitle[node.section]} · click to inspect</text>
                   <rect x="570" y={y - 4} width="72" height="7" rx="3.5" fill="#191919" />
@@ -152,9 +165,8 @@ export default function EmailExposureDashboard({ data, summary, target }: {
                   <text x="660" y={y + 4} fill={color} fontSize="11" fontWeight="600">{node.records.length.toLocaleString()}</text>
                 </g>;
               })}
-              <circle cx="112" cy={rootY} r="29" fill="none" stroke="#ffffff" strokeOpacity=".08" className="motion-safe:animate-pulse" />
               <foreignObject x={87} y={rootY - 25} width={50} height={50}>
-                <div className="flex size-full items-center justify-center overflow-hidden rounded-full border border-sky-300/25 bg-black/85 shadow-[0_0_24px_rgba(70,145,230,.18)]">
+                <div className="flex size-full items-center justify-center overflow-hidden rounded-full border border-sky-300/25 bg-black/85">
                   <LiveSignalGlobe className="size-full" />
                 </div>
               </foreignObject>

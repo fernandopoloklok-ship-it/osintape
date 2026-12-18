@@ -37,7 +37,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
   return (
     <div className="oath-inspired-home min-h-screen overflow-hidden text-white">
       <div className="oath-stars" aria-hidden="true">
-        {STARS.map(([left, top, size], index) => <i key={index} style={{ left: `${left}%`, top: `${top}%`, width: size, height: size, animationDelay: `${(index % 7) * -0.7}s` }} />)}
+        {STARS.map(([left, top, size], index) => <i key={index} style={{ left: `${left}%`, top: `${top}%`, width: size, height: size }} />)}
       </div>
       <header className="relative z-20 px-4 pt-4 sm:px-8">
         <div className="oath-nav mx-auto flex h-[58px] max-w-[1080px] items-center justify-between rounded-full border border-white/[.11] bg-[#090909]/75 px-3 backdrop-blur-xl sm:px-4">
@@ -61,7 +61,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
         <section className="grid items-center gap-3 lg:grid-cols-[.92fr_1.08fr] lg:gap-4" aria-labelledby="hero-title">
           <div className="relative z-10 py-5 lg:py-0">
             <p className="mb-5 inline-flex items-center rounded-full border border-zinc-200/15 bg-zinc-200/[.045] px-3 py-1.5 font-mono text-[9px] uppercase tracking-[.16em] text-zinc-100/80">Public-source intelligence</p>
-            <h1 id="hero-title" className="max-w-[570px] text-balance text-[clamp(2.65rem,5.6vw,4.6rem)] font-semibold leading-[.99] tracking-[-.065em] text-white">Search public data<br className="hidden sm:block"/> with <span className="oath-title-glow">context.</span></h1>
+            <h1 id="hero-title" className="max-w-[570px] text-balance text-[clamp(2.65rem,5.6vw,4.6rem)] font-semibold leading-[.99] tracking-[-.065em] text-white">Search public data<br className="hidden sm:block"/> with <span>context.</span></h1>
             <p className="mt-6 max-w-[480px] text-[14px] leading-6 text-[#b3b3b3] sm:text-[15px] sm:leading-7">Explore usernames, emails, domains, IPs, and supported identifiers from one clear workspace. Inspect what each enabled source actually returns.</p>
             <div className="mt-7 flex flex-wrap items-center gap-3">
               <button type="button" onClick={() => { document.getElementById("quick-search")?.focus(); }} className="inline-flex h-10 items-center gap-2 rounded-full bg-white px-5 text-[11px] font-semibold text-[#131313] transition-all hover:bg-zinc-100">Start a search <ArrowRight size={14}/></button>
@@ -70,7 +70,6 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
           </div>
 
           <figure className="oath-orbit relative mx-auto aspect-square w-full max-w-[470px]" aria-label="Illustrative animated globe and query visualization, not live lookup data">
-            <div className="oath-orbit-halo" aria-hidden="true" />
             <div className="oath-orbit-ring oath-orbit-ring-a" aria-hidden="true" />
             <div className="oath-orbit-ring oath-orbit-ring-b" aria-hidden="true" />
             <div className="oath-orbit-ring oath-orbit-ring-c" aria-hidden="true" />
@@ -95,7 +94,6 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
 
       </main>
 
-      <div className="pointer-events-none fixed bottom-0 left-0 right-0 z-0 h-[13vh] oath-bottom-glow" aria-hidden="true"/>
     </div>
   );
 }

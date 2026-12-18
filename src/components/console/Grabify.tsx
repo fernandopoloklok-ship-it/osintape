@@ -198,7 +198,7 @@ export function GrabifyView() {
             <Link2 size={13} /> Create link
           </Btn>
           <Btn kind="line" onClick={test} disabled={testing || !consent}>
-            <Crosshair size={13} className={testing ? "animate-pulse" : ""} /> {testing ? "Capturing…" : "Test on myself"}
+            <Crosshair size={13} /> {testing ? "Capturing…" : "Test on myself"}
           </Btn>
         </div>
         <div className="mt-3 font-mono text-[9.5px] text-ink-500 leading-relaxed">
@@ -240,7 +240,7 @@ export function GrabifyView() {
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2.5">
             <span className="font-mono text-[10.5px] uppercase tracking-[0.18em] text-ink-400">results · {results.length}</span>
-            {live && <span className="flex items-center gap-1 font-mono text-[9px] text-signal"><span className="size-1.5 rounded-full bg-signal animate-pulse" /> live</span>}
+            {live && <span className="flex items-center gap-1 font-mono text-[9px] text-signal"><span className="size-1.5 rounded-full bg-signal" /> live</span>}
           </div>
           <div className="flex gap-2">
             <Btn kind="line" className="h-7 text-[11px]" disabled={!results.length} onClick={() => { download("proxy_grabs.json", JSON.stringify(results, null, 2)); toast("Results exported", "ok"); }}><Download size={11} /> Export</Btn>

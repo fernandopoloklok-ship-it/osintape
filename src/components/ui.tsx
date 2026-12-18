@@ -59,7 +59,7 @@ export function Dot({ status, className }: { status: "ok" | "warn" | "err" | "ru
       status === "ok" && "bg-signal",
       status === "warn" && "bg-amberish",
       status === "err" && "bg-danger",
-      status === "run" && "bg-ink-200 animate-pulse",
+      status === "run" && "bg-ink-200",
       status === "idle" && "bg-ink-500",
       className,
     )} />

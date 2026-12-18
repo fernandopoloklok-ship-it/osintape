@@ -102,7 +102,7 @@ function Stamp({ status }: { status: ModuleResult["status"] }) {
         status === "ok" && "text-signal",
         status === "warn" && "text-amberish",
         status === "err" && "text-danger",
-        status === "run" && "text-ink-300 animate-pulse",
+        status === "run" && "text-ink-300",
       )}>
         {status === "ok" ? "Returned" : status === "warn" ? "Review" : status === "err" ? "Failed" : "Checking…"}
       </span>
