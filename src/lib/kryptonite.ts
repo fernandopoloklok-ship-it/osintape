@@ -5,12 +5,13 @@
  * browser. It lives in the KRYP_API_KEY environment variable of the
  * `api/kryptonite.ts` deployment, which this module calls.
  *
- * Capability boundary: only metadata modules are reachable — email, username,
- * name, footprint, telegram, ip, social and phone. The proxy refuses Discord ID,
- * password, domain, Roblox and Minecraft modules because Kryptonite documents
- * those as plaintext password search, "leak rows", "leak-origin search" and
- * "leak enrichment". Email breach previews are limited by transport caps;
- * credential values are returned in full to the licensed operator.
+ * Capability boundary: reachable modules are email, username, name, footprint,
+ * telegram, ip, social, phone, discord, roblox and domain. The proxy refuses
+ * the password and Minecraft modules because Kryptonite documents those as
+ * plaintext password search. Discord ID, domain and Roblox lookups are enabled
+ * so every lookup plan surfaces source-labeled breach/credential rows; email
+ * breach previews are limited by transport caps, and credential values are
+ * returned in full to the licensed operator.
  *
  * Nothing runs automatically: the operator types a target, presses a button,
  * and sees exactly which proxy answered plus remaining daily quota.
@@ -24,7 +25,8 @@ export const DEFAULT_KRYPTONITE_PROXY = "https://osintape-api.vercel.app/api/kry
 const KRYPTONITE_PROXY_MIRROR = "https://osintape-api-fernandopoloklok-5962s-projects.vercel.app/api/kryptonite";
 
 export type KryptoniteModule =
-  | "email" | "username" | "name" | "footprint" | "telegram" | "ip" | "social" | "phone";
+  | "email" | "username" | "name" | "footprint" | "telegram" | "ip" | "social" | "phone"
+  | "discord" | "roblox" | "domain";
 
 export const KRYPTONITE_MODULES: Array<{ id: KryptoniteModule; label: string; placeholder: string }> = [
   { id: "email", label: "Email", placeholder: "name@example.com" },
@@ -35,6 +37,9 @@ export const KRYPTONITE_MODULES: Array<{ id: KryptoniteModule; label: string; pl
   { id: "footprint", label: "Footprint", placeholder: "email or public username" },
   { id: "ip", label: "IPv4 address", placeholder: "8.8.8.8" },
   { id: "phone", label: "Phone", placeholder: "+639171234567" },
+  { id: "discord", label: "Discord", placeholder: "17-20 digit user ID" },
+  { id: "roblox", label: "Roblox", placeholder: "Roblox username" },
+  { id: "domain", label: "Domain", placeholder: "example.com" },
 ];
 
 export interface KryptoniteUsage { plan?: string; limit?: number; used?: number; remaining?: number; day?: string }
@@ -214,7 +219,8 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
   // Keep this browser cap below Vercel's 300s function ceiling but above the
   // proxy budget, so the server can deliver its final success/error response.
   const slow = module === "username" || module === "name"
-    || module === "footprint" || module === "social";
+    || module === "footprint" || module === "social"
+    || module === "email" || module === "roblox";
   const capSeconds = slow ? 290 : 45;
 
   /**
@@ -288,6 +294,7 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
     const msg = res.status === 429 ? (serviceMessage ? `Upstream limit reached: ${serviceMessage.slice(0, 200)}` : "Too many requests in a short time. Wait and retry.")
       : res.status === 401 ? "License session expired. Sign out and enter your key again."
       : res.status === 403 ? (serviceMessage ? `Search not available: ${serviceMessage.replace(/\s+/g, " ").slice(0, 240)}` : "This search is not available right now.")
+      : res.status === 400 && serviceMessage ? `Rejected: ${serviceMessage.replace(/\s+/g, " ").slice(0, 240)}`
       : `Search source returned an error (HTTP ${res.status}).`;
     return fail(msg);
   }

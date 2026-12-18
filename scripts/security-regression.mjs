@@ -75,8 +75,10 @@ try {
   const { modulesFor, kryptoniteLookup, KRYPTONITE_MODULES, loadKryptoniteProxy, DEFAULT_KRYPTONITE_PROXY } = await import(krypFile.href);
   assert.equal(loadKryptoniteProxy(), DEFAULT_KRYPTONITE_PROXY, 'custom browser proxy settings are ignored');
   assert.equal(legacyBrowserSettings.has('seeing_eye_kryp_proxy_v1'), false, 'legacy custom proxy settings are removed');
-  assert.ok(KRYPTONITE_MODULES.some(({ id }) => id === 'email') && !KRYPTONITE_MODULES.some(({ id }) => id === 'discord'),
-    'Kryptonite offers its supported metadata modes but never its Discord leak-search module');
+  assert.ok(KRYPTONITE_MODULES.some(({ id }) => id === 'email') && KRYPTONITE_MODULES.some(({ id }) => id === 'discord')
+    && KRYPTONITE_MODULES.some(({ id }) => id === 'roblox') && KRYPTONITE_MODULES.some(({ id }) => id === 'domain')
+    && !KRYPTONITE_MODULES.some(({ id }) => id === 'password'),
+    'Kryptonite covers every lookup plan while plaintext password search stays refused');
   let emailLookupUrl = '';
   globalThis.fetch = async url => {
     emailLookupUrl = String(url);
@@ -360,8 +362,8 @@ try {
       'no CORS grant is emitted for a header-less call');
     assert.equal(headerlessUpstream, 1);
 
-    // Credential modules are refused and never forwarded.
-    for (const mod of ['password', 'domain', 'roblox', 'minecraft']) {
+    // Plaintext password search is refused and never forwarded.
+    for (const mod of ['password', 'minecraft']) {
       const r = await call({ module: mod, q: 'example' });
       assert.equal(r.code, 400, `${mod} must be refused by the proxy`);
     }
@@ -391,11 +393,29 @@ try {
       const r = await call({ module: 'username', q: handle });
       assert.notEqual(r.code, 400, `the handle "${handle}" must not be rejected as invalid`);
     }
-    // Discord-ID searches are not supported and must never reach the provider.
-    const shortId = await call({ module: 'discord', q: '12345' });
-    assert.equal(shortId.code, 400);
-    assert.match(shortId.body.error, /not enabled/, 'Discord-ID lookups are refused by the allowlist');
-    assert.equal(upstreamCalls, 0, 'refused Discord-ID lookups never reach Kryptonite');
+    // Discord, Roblox and domain are enabled metadata modules: validated
+    // locally, then forwarded like every other allowlisted module.
+    const badDiscord = await call({ module: 'discord', q: '12345' });
+    assert.equal(badDiscord.code, 400, 'discord IDs are validated before forwarding');
+    assert.ok(/17-20 digits/.test(badDiscord.body.error), 'the discord rejection states the ID rule');
+    const beforeDiscord = headerlessUpstream;
+    const goodDiscord = await call({ module: 'discord', q: '175928847299117063' });
+    assert.equal(goodDiscord.code, 502, 'a well-formed Discord ID is forwarded upstream');
+    assert.equal(headerlessUpstream, beforeDiscord + 1, 'discord reaches Kryptonite like other metadata modules');
+    const badRoblox = await call({ module: 'roblox', q: '!!' });
+    assert.equal(badRoblox.code, 400, 'roblox usernames are validated before forwarding');
+    assert.ok(/Roblox username/.test(badRoblox.body.error), 'the roblox rejection states the handle rule');
+    const beforeRoblox = headerlessUpstream;
+    const goodRoblox = await call({ module: 'roblox', q: 'builderman' });
+    assert.equal(goodRoblox.code, 502, 'a well-formed Roblox username is forwarded upstream');
+    assert.equal(headerlessUpstream, beforeRoblox + 1, 'roblox reaches Kryptonite like other metadata modules');
+    const badDomain = await call({ module: 'domain', q: 'not a domain' });
+    assert.equal(badDomain.code, 400, 'domains are validated before forwarding');
+    assert.ok(/domain looks like/.test(badDomain.body.error), 'the domain rejection states the shape');
+    const beforeDomain = headerlessUpstream;
+    const goodDomain = await call({ module: 'domain', q: 'example.com' });
+    assert.equal(goodDomain.code, 502, 'a well-formed domain is forwarded upstream');
+    assert.equal(headerlessUpstream, beforeDomain + 1, 'domain reaches Kryptonite like other metadata modules');
     // An out-of-range octet is called out.
     const badIp = await call({ module: 'ip', q: '999.1.1.1' });
     assert.equal(badIp.code, 400);
@@ -851,12 +871,12 @@ try {
   assert.equal(isAgentConfirmation('hindi'), 'no');
   assert.equal(isAgentConfirmation('はい'), 'yes');
   const usernamePlan = planModules('sample', 'username', DEFAULT_OPTS);
-  assert.deepEqual(usernamePlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase', 'Kryptonite · Username'],
-    'username lookups include source-backed platform checks and Kryptonite without heuristic sweeps');
+  assert.deepEqual(usernamePlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase', 'Kryptonite · Username', 'Kryptonite · Roblox'],
+    'username lookups include source-backed platform checks plus username and Roblox breach sources');
   const accountPlan = planModules('sample', 'accounts', DEFAULT_OPTS);
-  assert.deepEqual(accountPlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase'],
-    'social-account mode checks real public profile sources including TikTok');
-  assert.ok(!accountPlan.some((module) => /kryptonite/i.test(module.name)), 'account-only mode avoids breach/corpus queries');
+  assert.deepEqual(accountPlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase', 'Kryptonite · Username'],
+    'social-account mode checks real public profile sources including TikTok and the Kryptonite breach source');
+  assert.ok(accountPlan.some((module) => /kryptonite/i.test(module.name)), 'account lookups surface breach/credentials instead of staying corpus-free');
   assert.equal(normalize('@sample', 'accounts'), 'sample', 'account mode normalizes the @ prefix');
   assert.equal(normalize('@sample', 'username'), 'sample', 'automatic username mode accepts the @ prefix');
   assert.equal(normalize('https://www.tiktok.com/@sample?lang=en', 'accounts'), 'sample', 'account mode extracts handles from profile URLs');
@@ -874,12 +894,29 @@ try {
   const phoneIntel = await planModules('+639171234567', 'phone', DEFAULT_OPTS, ['number intel'])[0].run();
   assert.equal(phoneIntel.status, 'ok', 'offline number intel parses a valid E.164 number');
   assert.ok(phoneIntel.rows.some((row) => /Philippines/.test(String(row.v))), 'number intel names the region from numbering-plan metadata');
-  for (const [query, type] of [
-    ['8.8.8.8', 'ip'], ['123456789012345678', 'discord'],
+  // Every remaining lookup plan surfaces breach/credentials through its
+  // dedicated Kryptonite module — including IP, Discord and domain.
+  for (const [query, type, module] of [
+    ['8.8.8.8', 'ip', 'Kryptonite · IP'],
+    ['123456789012345678', 'discord', 'Kryptonite · Discord'],
+    ['google.com', 'domain', 'Kryptonite · Domain'],
   ]) {
-    assert.ok(!planModules(query, type, DEFAULT_OPTS).some((m) => /kryptonite/i.test(m.name)),
-      `${type} lookup does not automatically call Kryptonite`);
+    assert.ok(planModules(query, type, DEFAULT_OPTS).some((m) => m.name === module),
+      `${type} lookups include ${module}`);
   }
+  // Full-name identity lookup: detection, normalization, the plan, and the
+  // Facebook/Instagram site dorks that make name searches actionable.
+  assert.equal(detectType('Ada Lovelace'), 'name', 'multi-word full names auto-detect as name lookups');
+  assert.equal(detectType('torvalds'), 'username', 'a single handle still detects as a username');
+  assert.equal(normalize('  Ada   Lovelace ', 'name'), 'Ada Lovelace', 'name normalize collapses spacing');
+  const namePlan = planModules('Ada Lovelace', 'name', DEFAULT_OPTS).map((module) => module.name);
+  assert.deepEqual(namePlan, ['Kryptonite · Name', 'Kryptonite · Profiles', 'dorks'],
+    'full-name identity lookup runs the Kryptonite name module, the social profile fan-out, and site dorks');
+  const nameNoBreach = planModules('Ada Lovelace', 'name', { ...DEFAULT_OPTS, breach: false }).map((module) => module.name);
+  assert.deepEqual(nameNoBreach, ['dorks'], 'breach toggle disables the Kryptonite name branch');
+  const nameDorks = await planModules('Ada Lovelace', 'name', DEFAULT_OPTS, ['dorks'])[0].run();
+  assert.ok(nameDorks.rows.some((row) => /site:facebook\.com/.test(String(row.v))), 'name dorks target Facebook directly');
+  assert.ok(nameDorks.rows.some((row) => /site:instagram\.com/.test(String(row.v))), 'name dorks target Instagram directly');
   const usernameOnly = planModules('sample', 'username', DEFAULT_OPTS, ['github', 'dorks']);
   assert.deepEqual(usernameOnly.map((module) => module.name), ['GitHub'], 'source filters can select a single real platform adapter');
   assert.deepEqual(planModules('sample', 'accounts', DEFAULT_OPTS, ['tiktok']).map((module) => module.name), ['TikTok'],
@@ -898,8 +935,9 @@ try {
   assert.ok(!/probable|no signal|presence/i.test(JSON.stringify(profilePivots)), 'manual profile links do not invent account-presence evidence');
   assert.ok(plannedEmailSources.some((name) => /kryptonite/i.test(name)), 'email Tracer includes Kryptonite');
   assert.ok(!plannedEmailSources.some((name) => /hibp|xposedornot/i.test(name)), 'email lookups do not query HIBP or XposedOrNot');
-  assert.ok(KRYPTONITE_MODULES.some(({ id }) => id === 'email') && !KRYPTONITE_MODULES.some(({ id }) => id === 'discord'),
-    'Discord public profiles remain separate from Kryptonite lookup modules');
+  assert.ok(KRYPTONITE_MODULES.some(({ id }) => id === 'email') && KRYPTONITE_MODULES.some(({ id }) => id === 'discord')
+    && KRYPTONITE_MODULES.some(({ id }) => id === 'roblox') && KRYPTONITE_MODULES.some(({ id }) => id === 'domain'),
+    'breach-capable modes cover email, Discord, Roblox and domain lookups');
   globalThis.fetch = originalFetch;
   delete globalThis.localStorage;
   assert.equal(planModules('sample', 'username', { ...DEFAULT_OPTS, live: false }).length, 0,
@@ -1168,7 +1206,7 @@ try {
     assert.ok(!/removed legacy email breach endpoint/.test(deploymentSmoke), 'production smoke only checks supported API routes, not an intentionally removed endpoint');
     assert.ok(/kryptonite \/me readiness/.test(deploymentSmoke), 'production smoke verifies the upstream credential readiness endpoint');
     assert.ok(/license key sign-in gate/.test(deploymentSmoke) && /license session verification gate/.test(deploymentSmoke), 'production smoke validates both license authentication paths without a real key');
-    for (const module of ['email', 'username', 'name', 'footprint', 'telegram', 'social', 'ip']) {
+    for (const module of ['email', 'username', 'name', 'footprint', 'telegram', 'social', 'ip', 'phone', 'discord', 'roblox', 'domain']) {
       assert.ok(new RegExp(`${module} lookup gate`).test(deploymentSmoke), `production smoke validates the ${module} lookup route without calling the provider`);
     }
     for (const file of ['api/diag.ts', 'api/kryptonite.ts', 'api/license.ts', 'api/media.ts', 'api/oauth.ts']) {

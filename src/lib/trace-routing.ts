@@ -13,6 +13,9 @@ const LABELS: Record<KryptoniteModule, string> = {
   ip: "IPv4 address",
   social: "Social profiles",
   phone: "Phone",
+  discord: "Discord",
+  roblox: "Roblox",
+  domain: "Domain",
 };
 
 export function cleanTraceRequest(input: string): string {

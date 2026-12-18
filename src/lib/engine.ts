@@ -5,7 +5,7 @@ import { kryptoniteLookup, DEFAULT_KRYPTONITE_PROXY } from "./kryptonite";
 import type { KryptoniteModule } from "./kryptonite";
 /* ============================= types ============================= */
 
-export type SelType = "auto" | "username" | "accounts" | "email" | "phone" | "ip" | "domain" | "discord" | "invite" | "crypto";
+export type SelType = "auto" | "username" | "name" | "accounts" | "email" | "phone" | "ip" | "domain" | "discord" | "invite" | "crypto";
 export type ModStatus = "ok" | "warn" | "err" | "run";
 export type EvKind = "cmd" | "info" | "ok" | "warn" | "err";
 
@@ -124,6 +124,9 @@ export function looksPhone(q: string): boolean {
   return digits.length >= 7 && digits.length <= 15;
 }
 
+/** Two to six name words — mirrors the identity routing in trace-routing.ts. */
+const RE_NAME = /^[\p{L}\p{M}][\p{L}\p{M}'’.-]*(?:\s+[\p{L}\p{M}][\p{L}\p{M}'’.-]*){1,5}$/u;
+
 export function detectType(raw: string): Exclude<SelType, "auto"> {
   const q = raw.trim();
   if (RE_EMAIL.test(q)) return "email";
@@ -138,6 +141,7 @@ export function detectType(raw: string): Exclude<SelType, "auto"> {
     if (/^https?:\/\//i.test(q)) host = new URL(q).hostname;
   } catch { /* keep raw */ }
   if (RE_DOMAIN.test(host) && /\.[a-z]{2,}$/i.test(host)) return "domain";
+  if (RE_NAME.test(q)) return "name";
   return "username";
 }
 
@@ -162,6 +166,7 @@ export function normalize(raw: string, type: Exclude<SelType, "auto">): string {
     return q.toLowerCase().replace(/^www\./, "");
   }
   if (type === "email") return q.toLowerCase();
+  if (type === "name") return q.replace(/\s+/g, " ").trim().slice(0, 100);
   if (type === "phone") {
     // Canonical E.164 when the number is fully qualified; national formats
     // stay as typed because they cannot be resolved without a country.
@@ -176,7 +181,7 @@ export function normalize(raw: string, type: Exclude<SelType, "auto">): string {
 }
 
 export const TYPE_LABEL: Record<string, string> = {
-  auto: "Any", username: "Username", accounts: "Social accounts", email: "Email", phone: "Phone", ip: "IP", domain: "Domain",
+  auto: "Any", username: "Username", name: "Full name", accounts: "Social accounts", email: "Email", phone: "Phone", ip: "IP", domain: "Domain",
   discord: "Discord ID", invite: "Invite", crypto: "Address",
 };
 
@@ -374,6 +379,13 @@ function dorkModule(q: string, kind: string): ModuleResult {
       ["Paste leaks", `"${q}" site:pastebin.com | site:controlc.com`],
       ["Documents", `"${q}" filetype:pdf | filetype:xlsx`],
       ["Social trace", `"${q.split("@")[0]}" site:linkedin.com | site:facebook.com`],
+    ],
+    name: [
+      ["Facebook", `"${q}" site:facebook.com`],
+      ["Instagram", `"${q}" site:instagram.com`],
+      ["LinkedIn", `"${q}" site:linkedin.com`],
+      ["X / TikTok", `"${q}" (site:x.com OR site:twitter.com OR site:tiktok.com)`],
+      ["Documents", `"${q}" filetype:pdf | filetype:docx`],
     ],
     ip: [
       ["Config exposure", `"${q}" filetype:log | filetype:conf`],
@@ -2291,10 +2303,16 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       // The auto/username path includes real profile-source checks; results
       // confirm only the specific platform account, never cross-platform identity.
       accountChecks();
-      live("Kryptonite · Username", kryptoniteModuleMod(q, "username"));
+      if (opts.breach !== false) {
+        live("Kryptonite · Username", kryptoniteModuleMod(q, "username"));
+        // Roblox corpus rows for the same handle — this is the breach source
+        // the dedicated Roblox view surfaces next to its account check.
+        live("Kryptonite · Roblox", kryptoniteModuleMod(q, "roblox"));
+      }
       break;
     case "accounts":
       accountChecks();
+      if (opts.breach !== false) live("Kryptonite · Username", kryptoniteModuleMod(q, "username"));
       break;
     case "email": {
       live("anatomy + mx", emailCoreMod(q));
@@ -2341,12 +2359,22 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       pivot("exposure pivots", () => phonePivotMod(q));
       pivot("dorks", () => dorkModule(q, "phone"));
       break;
+    case "name":
+      // Full-name identity lookup: the name corpus plus the social fan-out
+      // probe (Facebook, Instagram, TikTok, …), then site-targeted dorks.
+      if (opts.breach !== false) {
+        live("Kryptonite · Name", kryptoniteModuleMod(q, "name"));
+        live("Kryptonite · Profiles", kryptoniteModuleMod(q, "social", "Profiles"));
+      }
+      pivot("dorks", () => dorkModule(q, "name"));
+      break;
     case "ip":
       live("geo / asn", ipGeoMod(q));
       live("observed services", passiveInfrastructureMod(q, "internetdb"));
       live("routing ownership", passiveInfrastructureMod(q, "ripe"));
       live("reverse dns", ipPtrMod(q));
       live("reverse ip", revIpMod(q));
+      if (opts.breach !== false) live("Kryptonite · IP", kryptoniteModuleMod(q, "ip"));
       pivot("reputation", () => repPivotMod(q, "ip"));
       pivot("dorks", () => dorkModule(q, "ip"));
       break;
@@ -2355,6 +2383,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       live("dns", dnsMod(q));
       live("certificates", certMod(q));
       live("wayback", waybackMod(q));
+      if (opts.breach !== false) live("Kryptonite · Domain", kryptoniteModuleMod(q, "domain"));
       pivot("reputation", () => repPivotMod(q, "domain"));
       pivot("dorks", () => dorkModule(q, "domain"));
       break;
@@ -2362,6 +2391,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       mods.push({ name: "snowflake", run: snowflakeMod(q) });
       live("discord profile", discordProfileMod(q));
       live("connected accounts", connectionsMod(q));
+      if (opts.breach !== false) live("Kryptonite · Discord", kryptoniteModuleMod(q, "discord"));
       pivot("guild dorks", () => dorkModule(q, "discord"));
       break;
     case "invite":
@@ -2371,7 +2401,9 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       live("chain footprint", cryptoMod(q));
       break;
   }
-  return only ? mods.filter((m) => only.some((name) => name.toLowerCase() === m.name.toLowerCase())) : mods;
+  // Filters match by substring so a platform view (`only: ["roblox"]`) also
+  // receives its dedicated Kryptonite module (`Kryptonite · Roblox`).
+  return only ? mods.filter((m) => only.some((name) => m.name.toLowerCase().includes(name.toLowerCase()))) : mods;
 }
 
 export async function runLookup(

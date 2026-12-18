@@ -217,7 +217,7 @@ function localizedConversationReply(text: string, language: AgentLanguage): stri
   return null;
 }
 
-const ENGLISH_HELP_REPLY = "I can run source-backed lookups for usernames, emails, domains, IP addresses, and supported platform IDs. Username lookups use their dedicated source; other lookup types use their enabled sources. Try ‘look up username: torvalds’ or paste a target. I don’t invent matches or claim AI analysis.";
+const ENGLISH_HELP_REPLY = "I can run source-backed lookups for usernames, full names, emails, domains, IP addresses, and supported platform IDs. Username lookups use their dedicated source; other lookup types use their enabled sources. Try ‘look up username: torvalds’ or paste a target. I don’t invent matches or claim AI analysis.";
 
 export function agentConversationReply(message: string): string | null {
   const text = normalizeAgentMessage(message);
@@ -228,7 +228,7 @@ export function agentConversationReply(message: string): string | null {
   if (language !== "en" && /^[\p{L}\p{M}\p{N}\s'’!?.,-]+$/u.test(text)) return COPY[language].unknown;
   if (/^(?:(?:hi|hello|hey|hiya|yo|howdy|sup|good morning|good afternoon|good evening|good night|morning|afternoon|what'?s up|what'?s good|how are you(?: doing)?(?: today)?|how'?s it going(?: today)?|how is everything)(?: there)?(?:[, ]+(?:tracer|intel agent|friend|buddy))?)(?:[, ]+(?:(?:how are you(?: doing)?(?: today)?|how'?s (?:your day|it going)(?: today| so far| going)?|hope you'?re (?:well|doing well|having a good day)|what about you)))?$/.test(text) || /^(?:hey|hi|hello|hiya|yo|howdy|sup)\b/.test(text) && text.split(/\s+/).length <= 10) {
     return chooseAgentReply([
-      "Hey! I’m here. What would you like to look up? Send a username, email, domain, IP address, or platform ID.",
+      "Hey! I’m here. What would you like to look up? Send a username, full name, email, domain, IP address, or platform ID.",
       "Hi there. Give me an identifier or tell me what to check, and I’ll show which enabled sources actually reply.",
       "Hey! Ready when you are. What target should I check?",
     ]);
@@ -237,13 +237,13 @@ export function agentConversationReply(message: string): string | null {
     return chooseAgentReply(["You’re welcome. Send another target whenever you’re ready.", "Glad to help. I’m here if you want to check something else.", "Anytime—what would you like to look up next?"]);
   }
   if (/^(?:bye|goodbye|see you|later|gotta go|talk later)$/.test(text)) {
-    return chooseAgentReply(["Take care. I’ll be here when you want to run another source-backed lookup.", "See you. Come back anytime with a username, email, domain, IP, or platform ID."]);
+    return chooseAgentReply(["Take care. I’ll be here when you want to run another source-backed lookup.", "See you. Come back anytime with a username, full name, email, domain, IP, or platform ID."]);
   }
   if (/^(?:sorry|my bad|oops|never mind|nevermind)$/.test(text)) {
     return chooseAgentReply(["No worries. We can start fresh whenever you’re ready.", "All good. What would you like to check instead?"]);
   }
   if (/^(?:yes|yeah|yea|yep|yup|sure|ok|okay|okey|alright|k|kk|got it|understood|sounds good|right)$/.test(text)) {
-    return chooseAgentReply(["Got it. Send the identifier when you’re ready, and I’ll run only the checks enabled for it.", "Okay. What target should I look up?", "Whenever you’re ready, paste a username, email, domain, IP address, or platform ID."]);
+    return chooseAgentReply(["Got it. Send the identifier when you’re ready, and I’ll run only the checks enabled for it.", "Okay. What target should I look up?", "Whenever you’re ready, paste a username, full name, email, domain, IP address, or platform ID."]);
   }
   if (/^(?:i(?:'m| am) new(?: here| to this)?|i(?:'m| am) not sure (?:what to do|what to type)|i just joined)(?:[, ]+.*)?$/.test(text)
     && /\b(?:what|how|help|check|search|type|do)\b/.test(text)) return ENGLISH_HELP_REPLY;
@@ -263,7 +263,7 @@ export function agentConversationReply(message: string): string | null {
     return chooseAgentReply(["No problem—nothing to check right now. If you meant ‘nothing’ as a username, say ‘look up username: nothing’ and I’ll check it.", "All good. I won’t start a lookup unless you give me a target or ask me to search one.", "No worries. Send a target whenever you’re ready; I won’t treat this as a username search."]);
   }
   if (/^(?:no|nope|not really|hmm|hmmm|maybe|cool|interesting|i see|makes sense|nice|great|sounds good|wow|really|wild|crazy|true|facts|bet|same|mood|what|huh)$/.test(text)) {
-    return chooseAgentReply(["Got it. Want to check a specific username, email, domain, or IP address?", "Understood. If you have a target in mind, send it over and I’ll show the actual source responses.", "I’m listening. Tell me what you’d like to look up, or ask what kinds of checks are supported."]);
+    return chooseAgentReply(["Got it. Want to check a specific username, full name, email, domain, or IP address?", "Understood. If you have a target in mind, send it over and I’ll show the actual source responses.", "I’m listening. Tell me what you’d like to look up, or ask what kinds of checks are supported."]);
   }
   if (/^(?:bro|bruh|dude|man|buddy|friend)$/.test(text)) {
     return chooseAgentReply(["Hey. What’s up? I can help with a lookup or point you to the right kind of check.", "I’m here. What do you want to check—or are we just chatting for a bit?", "What’s going on? If you have a target, I’ll ask the sources and show what they actually return."]);
@@ -275,7 +275,7 @@ export function agentConversationReply(message: string): string | null {
     return "I’m better at source checks than stand-up: I asked one username for a single result and it came back with a whole corpus. Want to try a real lookup?";
   }
   if (/^(?:i am confused|i'?m confused|i do not understand|i don'?t understand|i dont understand|not sure what to do|not sure what to type|what do i type|what should i enter|what am i supposed to type)$/.test(text)) {
-    return "No problem. Try ‘look up username: torvalds’, paste an @handle, or enter an email, domain, IP address, or supported platform ID. If a bare word is ambiguous, I’ll ask before searching.";
+    return "No problem. Try ‘look up username: torvalds’, paste an @handle, or enter a full name, email, domain, IP address, or supported platform ID. If a bare word is ambiguous, I’ll ask before searching.";
   }
   if (/^(?:that did not work|that didn’t work|it did not work|it didn’t work|something went wrong)$/.test(text)) {
     return "Sorry about that. If a lookup failed, the source may be unavailable or may have returned an error—not a clean no-match. You can try again or send me the exact message you saw.";

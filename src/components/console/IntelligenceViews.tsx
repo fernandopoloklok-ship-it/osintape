@@ -27,7 +27,7 @@ export function AgentView() {
   const [pendingUsername, setPendingUsername] = useState<string | null>(null);
   const [meta, setMeta] = useState<{ q: string; type: string; ms: number } | null>(null);
   const [chat, setChat] = useState<Array<{ role: "assistant" | "user"; text: string }>>([
-    { role: "assistant", text: "Hi, I’m Intel Agent. Ask naturally—like “could you check @northstar for me?”—or say hello, then paste an @username, email, domain, IP address, or supported platform ID. If a bare word could be conversation or a handle, I’ll ask before searching." }
+    { role: "assistant", text: "Hi, I’m Intel Agent. Ask naturally—like “could you check @northstar for me?”—or say hello, then paste an @username, full name, email, domain, IP address, or supported platform ID. If a bare word could be conversation or a handle, I’ll ask before searching." }
   ]);
   const [agentStage, setAgentStage] = useState("");
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -82,7 +82,7 @@ export function AgentView() {
       // reasoning. Use a short, staged compose interval to make status changes
       // legible without implying that a generative model is running.
       const response = agentConversationReply(query)
-        ?? "I can help with source-backed lookups, but I need a target or a clearer request. Try a username, email, domain, IP address, or supported platform ID.";
+        ?? "I can help with source-backed lookups, but I need a target or a clearer request. Try a username, full name, email, domain, IP address, or supported platform ID.";
       const composeMs = Math.min(3200, Math.max(1850, response.split(/\s+/).length * 68));
       const phaseTimers = [850, 1650].map((delay, index) => window.setTimeout(() => setThinkingPhase(index + 1), delay));
       await new Promise((resolve) => window.setTimeout(resolve, composeMs));
