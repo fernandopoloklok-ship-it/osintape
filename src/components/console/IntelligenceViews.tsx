@@ -149,7 +149,7 @@ export function AgentView() {
           <div className="intelz-agent-avatar grid size-10 shrink-0 place-items-center rounded-full border border-zinc-200/20 bg-zinc-300/[.09] text-zinc-100"><Bot size={18} /></div>
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-semibold text-ink-100">Intel Agent</h2>
-            <p className="mt-0.5 text-[11px] text-ink-500">Conversational lookup · source-backed results</p>
+            <p className="mt-0.5 text-[11px] text-ink-500">Artificial Intel and longer thinking</p>
           </div>
           <span className="hidden rounded-full border border-white/[.08] bg-white/[.025] px-2.5 py-1 font-mono text-[9px] text-ink-500 sm:inline" aria-label="Daily Intel Agent quota: 10 lookups">
             10 / day
