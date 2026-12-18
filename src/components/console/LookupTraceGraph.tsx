@@ -21,7 +21,6 @@ export default function LookupTraceGraph({ target, names, results, running }: {
       <header className="flex items-center gap-3 border-b border-ink-800 px-4 py-3">
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold text-ink-100">Live source graph</h3>
-          <p className="text-xs text-ink-500">Globe is illustrative; graph paths show this query’s source status</p>
         </div>
         <span className="inline-flex items-center gap-2 text-xs text-ink-400"><span className={cn("size-1.5 rounded-full", running ? "animate-pulse bg-signal" : "bg-ink-500")} />{running ? `${results.length}/${names.length} complete` : `${results.length} checks`}</span>
       </header>

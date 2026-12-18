@@ -126,8 +126,7 @@ export default function EmailExposureDashboard({ data, summary, target }: {
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1.55fr)_minmax(260px,.75fr)]">
         <section className="overflow-hidden rounded-2xl border border-ink-700 bg-ink-950/80">
           <div className="flex flex-wrap items-center gap-3 border-b border-ink-800 px-4 py-3">
-            <span className="size-10 shrink-0 overflow-hidden rounded-full border border-sky-300/20 bg-black/80 shadow-[0_0_24px_rgba(70,145,230,.12)]"><LiveSignalGlobe className="size-full" /></span>
-            <div className="min-w-0 flex-1"><h3 className="text-xs font-semibold text-ink-100">Source relationship map</h3><p className="mt-0.5 text-[10px] text-ink-500">Globe is illustrative; select a source to inspect returned records</p></div>
+            <div className="min-w-0 flex-1"><h3 className="text-xs font-semibold text-ink-100">Source relationship map</h3></div>
             <span className="font-mono text-[9px] text-ink-500">{graphNodes.length} node{graphNodes.length === 1 ? "" : "s"}</span>
           </div>
           <div className="overflow-x-auto p-3 sm:p-4">
@@ -153,9 +152,12 @@ export default function EmailExposureDashboard({ data, summary, target }: {
                   <text x="660" y={y + 4} fill={color} fontSize="11" fontWeight="600">{node.records.length.toLocaleString()}</text>
                 </g>;
               })}
-              <circle cx="112" cy={rootY} r="23" fill="#0c0c0c" stroke="#a3a3a3" strokeOpacity=".45" />
               <circle cx="112" cy={rootY} r="29" fill="none" stroke="#ffffff" strokeOpacity=".08" className="motion-safe:animate-pulse" />
-              <text x="112" y={rootY + 4} textAnchor="middle" fill="#f5f5f5" fontSize="12" fontWeight="700">@</text>
+              <foreignObject x={87} y={rootY - 25} width={50} height={50}>
+                <div className="flex size-full items-center justify-center overflow-hidden rounded-full border border-sky-300/25 bg-black/85 shadow-[0_0_24px_rgba(70,145,230,.18)]">
+                  <LiveSignalGlobe className="size-full" />
+                </div>
+              </foreignObject>
               <text x="10" y={rootY + 42} fill="#737373" fontSize="9">{target.length > 19 ? `${target.slice(0, 17)}…` : target}</text>
             </svg>
           </div>
