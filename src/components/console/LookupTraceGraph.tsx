@@ -22,7 +22,7 @@ export default function LookupTraceGraph({ target, names, results, running }: {
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold text-ink-100">Live source graph</h3>
         </div>
-        <span className="inline-flex items-center gap-2 text-xs text-ink-400"><span className={cn("size-1.5 rounded-full", running ? "animate-pulse bg-signal" : "bg-ink-500")} />{running ? `${results.length}/${names.length} complete` : `${results.length} checks`}</span>
+        <span className="inline-flex items-center gap-2 text-xs text-ink-400"><span className={cn("size-1.5 rounded-full", running ? "bg-signal" : "bg-ink-500")} />{running ? `${results.length}/${names.length} complete` : `${results.length} checks`}</span>
       </header>
       <div className="max-h-[380px] overflow-auto p-3">
         <svg viewBox={`0 0 760 ${height}`} role="img" aria-label={`Live lookup graph for ${target}`} className="w-full min-w-[620px]">
@@ -38,16 +38,14 @@ export default function LookupTraceGraph({ target, names, results, running }: {
               onClick={activate} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); activate(); } }}
               className={step.result ? "cursor-pointer outline-none" : undefined}>
               <path d={edgePath} pathLength={1} fill="none" stroke={color} strokeOpacity=".48" strokeWidth="1.5" className={status === "run" ? "intelz-lookup-edge intelz-lookup-edge--active" : "intelz-lookup-edge"} style={{ animationDelay: `${index * 45}ms` }} />
-              {status === "run" && <circle cx="282" cy={y} r="11" fill="none" stroke="#8cbfff" strokeOpacity=".7" className="intelz-lookup-node-pulse" />}
               <circle cx="282" cy={y} r="6" fill="#171717" stroke={selected === step.index ? "#ffffff" : color} strokeWidth={selected === step.index ? "3" : "2"} />
               <text x="302" y={y + 4} fill="#e7e7e7" fontSize="12" fontWeight="600">{title.length > 34 ? `${title.slice(0, 32)}…` : title}</text>
               <text x="560" y={y + 4} fill={color} fontSize="10">{status === "run" ? "searching" : status}</text>
               <text x="625" y={y + 4} fill="#a1a1a1" fontSize="10">{step.result ? `${step.result.rows.length} fields · ${step.items} items` : "waiting"}</text>
             </g>;
           })}
-          {running && <circle cx="112" cy={rootY} r="27" fill="none" stroke="#8cbfff" strokeOpacity=".65" className="intelz-lookup-node-pulse" />}
           <foreignObject x={87} y={rootY - 25} width={50} height={50}>
-            <div className="flex size-full items-center justify-center overflow-hidden rounded-full border border-sky-300/25 bg-black/85 shadow-[0_0_24px_rgba(70,145,230,.18)]">
+            <div className="flex size-full items-center justify-center overflow-hidden rounded-full border border-sky-300/25 bg-black/85">
               <LiveSignalGlobe className="size-full" scanning={running} />
             </div>
           </foreignObject>

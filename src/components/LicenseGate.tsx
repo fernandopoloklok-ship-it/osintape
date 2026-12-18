@@ -72,7 +72,7 @@ export default function LicenseGate({ children }: { children: ReactNode }) {
       <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 z-0 aspect-square w-[min(94vw,760px)] -translate-x-1/2 -translate-y-1/2 opacity-45">
         <LiveSignalGlobe className="size-full" scanning={busy || state === "checking"} />
       </div>
-      <section className="relative z-10 w-full max-w-[420px] animate-[intelz-enter_520ms_cubic-bezier(.2,.8,.2,1)_both] rounded-2xl border border-white/[.12] bg-[#101010]/90 p-7 shadow-[0_0_65px_rgba(220,220,220,.08),0_28px_100px_rgba(0,0,0,.65)] backdrop-blur-xl">
+      <section className="relative z-10 w-full max-w-[420px] animate-[intelz-enter_520ms_cubic-bezier(.2,.8,.2,1)_both] rounded-2xl border border-white/[.12] bg-[#101010]/90 p-7 shadow-[0_28px_100px_rgba(0,0,0,.65)] backdrop-blur-xl">
         <div className="mb-6 flex items-center gap-3">
           <AllSeeingEye size={44} className="shrink-0 rounded-xl border border-white/[.10] bg-white/[.03] object-cover" />
           <div className="text-lg font-semibold tracking-tight text-white">Authorize</div>

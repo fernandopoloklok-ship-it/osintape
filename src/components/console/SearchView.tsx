@@ -163,7 +163,6 @@ export default function SearchView() {
               </p>
             </div>
             <figure className="relative mx-auto aspect-square w-full max-w-[220px]">
-              <div className="absolute inset-[10%] rounded-full bg-zinc-100/[.045] blur-2xl" aria-hidden="true" />
               <LiveSignalGlobe className="absolute inset-0 size-full" scanning={Boolean(q.trim())} />
             </figure>
           </section>
@@ -309,7 +308,7 @@ export default function SearchView() {
               {EXAMPLES.map((ex) => (
                 <button
                   key={ex} onClick={() => { setQ(ex); inputRef.current?.focus(); }}
-                  className="focusable font-mono text-[10.5px] px-3 py-1.5 rounded-full border border-white/[.09] bg-ink-850/40 text-ink-400 hover:text-zinc-100 hover:border-zinc-300/35 hover:shadow-[0_0_20px_#a8a8a812] transition-all cursor-pointer"
+                  className="focusable font-mono text-[10.5px] px-3 py-1.5 rounded-full border border-white/[.09] bg-ink-850/40 text-ink-400 hover:text-zinc-100 hover:border-zinc-300/35 transition-all cursor-pointer"
                 >{ex}</button>
               ))}
             </div>
@@ -331,7 +330,7 @@ export default function SearchView() {
               <div className="space-y-2.5">
                 {HOME_FEATURES.map(({ icon: Icon, title, subtitle, detail, view }, index) => (
                   <HomeScrollReveal key={title} delay={index * 75}>
-                    <details className="intelz-home-feature group overflow-hidden rounded-xl border border-white/[.08] bg-gradient-to-br from-white/[.035] to-white/[.012] shadow-[inset_0_1px_#ffffff08] backdrop-blur-xl transition-colors open:border-zinc-300/30 open:shadow-[0_0_28px_#a8a8a812]">
+                    <details className="intelz-home-feature group overflow-hidden rounded-xl border border-white/[.08] bg-gradient-to-br from-white/[.035] to-white/[.012] shadow-[inset_0_1px_#ffffff08] backdrop-blur-xl transition-colors open:border-zinc-300/30">
                       <summary className="focusable flex cursor-pointer list-none items-center gap-3 px-4 py-3.5 marker:hidden [&::-webkit-details-marker]:hidden">
                         <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-zinc-300/15 bg-zinc-300/[.06] text-zinc-200"><Icon size={15}/></span>
                         <span className="min-w-0 flex-1"><span className="block text-xs font-medium text-ink-100">{title}</span><span className="mt-1 block text-[10px] text-ink-500">{subtitle}</span></span>

@@ -155,7 +155,7 @@ export function AgentView() {
             10 / day
           </span>
           <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider", (running || responding) ? "border-zinc-200/25 bg-zinc-300/[.08] text-zinc-100" : "border-white/[.08] bg-white/[.025] text-ink-500")}>
-            <Activity size={11} className={(running || responding) ? "animate-pulse" : ""}/>{responding ? "Thinking…" : running ? `${results.length}/${names.length} live` : "Ready"}
+            <Activity size={11} />{responding ? "Thinking…" : running ? `${results.length}/${names.length} live` : "Ready"}
           </span>
         </header>
         <div className="intelz-agent-transcript max-h-[380px] min-h-[215px] space-y-4 overflow-y-auto px-4 py-5 sm:px-5" aria-live="polite" aria-busy={running || responding}>
@@ -195,7 +195,7 @@ export function AgentView() {
             placeholder="Try ‘look up username: torvalds’ or paste an @handle…"
             aria-label="Identifier to investigate" spellCheck={false} autoComplete="off"
             className={cn(inputCls, "h-12 flex-1 rounded-full border-white/[.09] bg-black/25 px-5 placeholder:text-ink-600 focus:border-zinc-300/40 focus:ring-zinc-300/10")} />
-          <Btn kind="solid" className="h-12 rounded-full px-5 shadow-[0_0_24px_#a8a8a820]" disabled={running || responding || !q.trim()}>
+          <Btn kind="solid" className="h-12 rounded-full px-5" disabled={running || responding || !q.trim()}>
             {running ? <><RefreshCw size={14} className="animate-spin" /> Checking</> : <><Send size={14} /> Send</>}
           </Btn>
         </form>
