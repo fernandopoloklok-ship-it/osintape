@@ -23,6 +23,7 @@
     "js-md5": "^0.11.0",
     "js-sha3": "^0.9.3",
     "leaflet": "^1.9.4",
+    "libphonenumber-js": "^1.13.19",
     "lucide-react": "^1.86.0",
     "react": "19.2.6",
     "react-dom": "19.2.6",
