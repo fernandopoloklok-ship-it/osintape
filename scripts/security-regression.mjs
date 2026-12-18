@@ -929,6 +929,29 @@ try {
     'every email corpus keeps its own source group for sectioning');
   assert.ok(emailKryptonite.kryptoniteEvidence.profiles.some((profile) => profile.fields.some((field) => field.value === 'Sample Person')),
     'email profile objects are rendered as structured profile details');
+
+  // Advanced email trace: profile fan-out, chained name lookup, derived-handle probe.
+  const emailTraceNames = emailPlan.map((module) => module.name);
+  assert.ok(emailTraceNames.includes('Kryptonite · Profiles') && emailTraceNames.includes('Kryptonite · Name'),
+    'email trace fans out to profile and name branches');
+  assert.ok(emailTraceNames.some((name) => /TikTok/.test(name)), 'email trace includes a derived-handle TikTok probe');
+  const chainRequests = [];
+  const mockFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => { chainRequests.push(String(url)); return mockFetch(url); };
+  const nameTrace = await emailPlan.find((module) => module.name === 'Kryptonite · Name').run();
+  assert.equal(nameTrace.title, 'Kryptonite · Name', 'name branch runs after the email response captured a name');
+  assert.ok(chainRequests.some((url) => url.includes('module=name') && url.includes('q=Sample')),
+    'name trace queries the Kryptonite name module with the name found in the email response');
+  const profilePlan = planModules('sample@example.org', 'email', DEFAULT_OPTS);
+  const profileTrace = await profilePlan.find((module) => module.name === 'Kryptonite · Profiles').run();
+  assert.ok(chainRequests.some((url) => url.includes('module=social') && url.includes('q=sample')),
+    'profile fan-out queries the social module with the handle derived from the email local part');
+  assert.ok((profileTrace.note ?? '').includes('derived'), 'profile fan-out labels its query as a derived candidate');
+  const tiktokTrace = await profilePlan.find((module) => module.name === 'TikTok · derived').run();
+  assert.ok((tiktokTrace.note ?? '').includes('derived'), 'derived-handle probes state that the handle was derived');
+  const skipPlan = planModules('a@b.co', 'email', DEFAULT_OPTS);
+  const skippedName = await skipPlan.find((module) => module.name === 'Kryptonite · Name').run();
+  assert.equal(skippedName.status, 'warn', 'name trace skips honestly when no name was captured');
   globalThis.fetch = originalFetch;
   assert.deepEqual(discordBadgeLabels({ badges: [{ id: 'premium', description: 'Nitro' }, { name: 'Server Booster' }] }), ['Nitro', 'Server Booster']);
   assert.deepEqual(discordBadgeLabels({ public_flags: (1 << 22) | (1 << 9) }), ['Early Supporter', 'Active Developer']);

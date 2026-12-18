@@ -814,7 +814,8 @@ function kryptoniteEvidence(data: Awaited<ReturnType<typeof kryptoniteLookup>>):
   };
 }
 
-function kryptoniteModuleMod(query: string, module: KryptoniteModule): Mod {
+function kryptoniteModuleMod(query: string, module: KryptoniteModule, label?: string): Mod {
+  const title = `Kryptonite · ${label ?? `${module[0].toUpperCase()}${module.slice(1)}`}`;
   return async () => {
     try {
       const data = await kryptoniteLookup(DEFAULT_KRYPTONITE_PROXY, module, query);
@@ -822,12 +823,12 @@ function kryptoniteModuleMod(query: string, module: KryptoniteModule): Mod {
       // Every Kryptonite module renders through the sectioned evidence card:
       // profile details plus source-grouped records, never raw JSON in rows/list.
       return {
-        id: uid(), title: `Kryptonite · ${module[0].toUpperCase()}${module.slice(1)}`, source: "Kryptonite", status: data.result.status,
+        id: uid(), title, source: "Kryptonite", status: data.result.status,
         rows, list: [], note: data.result.note, tags: data.result.tags,
         kryptoniteEvidence: kryptoniteEvidence(data),
       };
     } catch (error) {
-      return { id: uid(), title: `Kryptonite · ${module[0].toUpperCase()}${module.slice(1)}`, source: "Kryptonite", status: "err",
+      return { id: uid(), title, source: "Kryptonite", status: "err",
         rows: [{ k: "status", v: error instanceof Error ? error.message : "Kryptonite lookup failed." }] };
     }
   };
@@ -2117,6 +2118,56 @@ void [
   codebergMod, stackoverflowMod,
 ];
 
+/* ------------------------------ advanced email trace ------------------------------ */
+
+/** Local part of an email, used as a candidate handle for profile traces. */
+function emailHandle(email: string): string {
+  return email.split("@")[0].replace(/\+.*$/, "").toLowerCase();
+}
+
+const NAME_FIELD = /^(?:name|full[\s_-]?name|display[\s_-]?name|real[\s_-]?name|legal[\s_-]?name)$/i;
+const FIRST_FIELD = /^first[\s_-]?name$/i;
+const LAST_FIELD = /^(?:last[\s_-]?name|surname)$/i;
+
+function cleanNameCandidate(value: unknown): string | null {
+  const text = String(value ?? "").trim().replace(/\s+/g, " ");
+  if (text.length < 3 || text.length > 80 || text.includes("@") || /\d{3,}/.test(text)) return null;
+  return text;
+}
+
+/** Pull a person-name candidate out of an email lookup result, profiles first. */
+function nameFromEmailResult(result: ModuleResult): string | null {
+  const fields = [
+    ...(result.kryptoniteEvidence?.profiles.flatMap((profile) => profile.fields) ?? []),
+    ...(result.kryptoniteEvidence?.groups.flatMap((group) => group.records.flatMap((record) => record.fields)) ?? []),
+    ...result.rows.map((row) => ({ label: row.k, value: String(row.v ?? "") })),
+  ];
+  for (const field of fields) {
+    if (NAME_FIELD.test(field.label)) {
+      const name = cleanNameCandidate(field.value);
+      if (name) return name;
+    }
+  }
+  const first = fields.find((field) => FIRST_FIELD.test(field.label));
+  const last = fields.find((field) => LAST_FIELD.test(field.label));
+  if (first && last) {
+    const name = cleanNameCandidate(`${first.value} ${last.value}`);
+    if (name) return name;
+  }
+  return null;
+}
+
+/** Honest placeholder for a trace branch that has nothing legitimate to query. */
+function skippedTrace(title: string, source: string, why: string): ModuleResult {
+  return { id: uid(), title, source, status: "warn", rows: [{ k: "status", v: `${why} — trace skipped.` }], list: [] };
+}
+
+/** Every derived-query branch must state what the query was derived from. */
+function withCandidateNote(result: ModuleResult, query: string, origin: string): ModuleResult {
+  const note = `Queried with "${query}" (${origin}) — a candidate, not a confirmed identity.`;
+  return { ...result, note: [result.note, note].filter(Boolean).join(" ") };
+}
+
 export function planModules(q: string, type: Exclude<SelType, "auto">, opts: EngineOpts, only?: string[]): Array<{ name: string; run: Mod }> {
   const mods: Array<{ name: string; run: Mod }> = [];
   const live = (name: string, fn: Mod) => { if (opts.live) mods.push({ name, run: fn }); };
@@ -2147,15 +2198,45 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
     case "accounts":
       accountChecks();
       break;
-    case "email":
+    case "email": {
       live("anatomy + mx", emailCoreMod(q));
-      if (opts.breach !== false) live("Kryptonite · Email", kryptoniteEmailMod(q));
+      const handle = emailHandle(q);
+      // Shared across branches: the name branch queries whatever name the
+      // primary email response actually carried — never a guessed name.
+      const trace: { name: string | null } = { name: null };
+      if (opts.breach !== false) {
+        live("Kryptonite · Email", async () => {
+          const result = await kryptoniteEmailMod(q)();
+          trace.name = nameFromEmailResult(result);
+          return result;
+        });
+        // Possibility profiles: the social fan-out probes the derived handle
+        // across the vendor's platforms (Facebook, TikTok, Instagram, …).
+        live("Kryptonite · Profiles", async () => {
+          if (handle.length < 3) return skippedTrace("Kryptonite · Profiles", "Kryptonite", `handle "${handle}" is too short to probe`);
+          const result = await kryptoniteModuleMod(handle, "social", "Profiles")();
+          return withCandidateNote(result, handle, "derived from the email local part");
+        });
+        // Name: chained on the name found in the email response, skipped honestly otherwise.
+        live("Kryptonite · Name", async () => {
+          if (!trace.name) return skippedTrace("Kryptonite · Name", "Kryptonite", "no name field in the returned email records");
+          const result = await kryptoniteModuleMod(trace.name, "name")();
+          return withCandidateNote(result, trace.name, "found in the email response");
+        });
+      }
+      // Derived-handle platform probe — a live public source, not a breach source.
+      live("TikTok · derived", async () => {
+        if (handle.length < 3) return skippedTrace("TikTok · derived", "relay", `handle "${handle}" is too short to probe`);
+        const result = await tiktokLiveMod(handle)();
+        return withCandidateNote(result, handle, "derived from the email local part");
+      });
       live("emailrep", emailrepMod(q));
       live("gravatar", gravatarMod(q));
       pivot("exposure pivots", () => emailPivotMod(q));
       pivot("dorks", () => dorkModule(q, "email"));
       if (opts.index) mods.push({ name: "handle sweep", run: async () => sweepModule(q.split("@")[0]) });
       break;
+    }
     case "ip":
       live("geo / asn", ipGeoMod(q));
       live("observed services", passiveInfrastructureMod(q, "internetdb"));
