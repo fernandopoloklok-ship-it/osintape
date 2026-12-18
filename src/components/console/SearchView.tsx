@@ -162,12 +162,9 @@ export default function SearchView() {
                 Search across supported identifiers and inspect the evidence each source returns.
               </p>
             </div>
-            <figure className="relative mx-auto aspect-square w-full max-w-[220px]" aria-label="Illustrative animated globe, not live result data">
+            <figure className="relative mx-auto aspect-square w-full max-w-[220px]">
               <div className="absolute inset-[10%] rounded-full bg-zinc-100/[.045] blur-2xl" aria-hidden="true" />
               <LiveSignalGlobe className="absolute inset-0 size-full" scanning={Boolean(q.trim())} />
-              <figcaption className="absolute bottom-[6%] left-1/2 -translate-x-1/2 whitespace-nowrap font-mono text-[7px] uppercase tracking-[.14em] text-ink-500">
-                Illustrative · not live result data
-              </figcaption>
             </figure>
           </section>
         )}
