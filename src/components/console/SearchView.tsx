@@ -16,7 +16,7 @@ const TYPE_ICONS: Record<string, React.ReactNode> = {
   invite: <Link2 size={12} />, crypto: <Bitcoin size={12} />,
 };
 const ALL_TYPES: SelType[] = ["auto", "username", "accounts", "email", "phone", "ip", "domain", "discord", "invite", "crypto"];
-const EXAMPLES = ["torvalds", "8.8.8.8", "github.com", "175928847299117063"];
+const EXAMPLES = ["torvalds", "8.8.8.8", "+639171234567", "github.com", "175928847299117063"];
 const HOME_FEATURES = [
   { icon: Bot, title: "Intel Agent", subtitle: "Route a query conversationally", detail: "Send an identifier and the agent selects a supported lookup type, runs enabled public-source checks, and keeps returned evidence grouped by source.", view: "agent" },
   { icon: Network, title: "Email footprint", subtitle: "Inspect address anchors and hand-offs", detail: "Review the email lookup flow for address anatomy, MX records, Gravatar anchors, and available exposure hand-offs.", view: "email" },
@@ -206,7 +206,7 @@ export default function SearchView() {
 
             {/* type pills */}
             <div className="hidden sm:flex items-center gap-1">
-              {(["auto", "email", "username", "accounts"] as SelType[]).map((t) => (
+              {(["auto", "email", "username", "accounts", "phone"] as SelType[]).map((t) => (
                 <button
                   key={t} onClick={() => setForced(t)}
                   className={cn(
@@ -221,7 +221,7 @@ export default function SearchView() {
                 onClick={() => setPop(pop === "type" ? null : "type")}
                 className={cn(
                   "focusable flex items-center h-8 px-1.5 rounded-lg transition-colors cursor-pointer",
-                  !(["auto", "email", "username", "accounts"] as SelType[]).includes(forced) ? "bg-ink-700 text-ink-100 border border-ink-500" : "text-ink-400 hover:text-ink-200",
+                  !(["auto", "email", "username", "accounts", "phone"] as SelType[]).includes(forced) ? "bg-ink-700 text-ink-100 border border-ink-500" : "text-ink-400 hover:text-ink-200",
                 )}
                 title="More selector types"
               >
