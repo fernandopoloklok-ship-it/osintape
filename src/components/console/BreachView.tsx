@@ -1064,7 +1064,7 @@ export function BreachView() {
                   </div>
                   <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(event) => { event.preventDefault(); void runTracer(); }}>
                     <input value={krypQ} onChange={(event) => setKrypQ(event.target.value)}
-                      placeholder={traceMode === "auto" ? "Ask naturally or enter an email, username, name, Telegram link, IPv4, or Discord user ID" : traceMode === "discordProfile" ? "Discord user ID, mention, or profile URL" : KRYPTONITE_MODULES.find((mode) => mode.id === traceMode)?.placeholder}
+                      placeholder={traceMode === "auto" ? "Ask naturally or enter an email, username, name, phone number, Telegram link, IPv4, or Discord user ID" : traceMode === "discordProfile" ? "Discord user ID, mention, or profile URL" : KRYPTONITE_MODULES.find((mode) => mode.id === traceMode)?.placeholder}
                       aria-label="Request or identifier to trace" spellCheck={false} autoComplete="off"
                       className={cn(inputCls, "h-11 flex-1 bg-ink-950/70")} />
                     <Btn kind="solid" className="h-11 px-4" disabled={!krypQ.trim() || krypBusy}>

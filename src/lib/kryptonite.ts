@@ -6,8 +6,8 @@
  * `api/kryptonite.ts` deployment, which this module calls.
  *
  * Capability boundary: only metadata modules are reachable — email, username,
- * name, footprint, telegram, ip and social. The proxy refuses Discord ID,
- * password, phone, domain, Roblox and Minecraft modules because Kryptonite documents
+ * name, footprint, telegram, ip, social and phone. The proxy refuses Discord ID,
+ * password, domain, Roblox and Minecraft modules because Kryptonite documents
  * those as plaintext password search, "leak rows", "leak-origin search" and
  * "leak enrichment". Email breach previews are limited by transport caps;
  * credential values are returned in full to the licensed operator.
@@ -24,7 +24,7 @@ export const DEFAULT_KRYPTONITE_PROXY = "https://osintape-api.vercel.app/api/kry
 const KRYPTONITE_PROXY_MIRROR = "https://osintape-api-fernandopoloklok-5962s-projects.vercel.app/api/kryptonite";
 
 export type KryptoniteModule =
-  | "email" | "username" | "name" | "footprint" | "telegram" | "ip" | "social";
+  | "email" | "username" | "name" | "footprint" | "telegram" | "ip" | "social" | "phone";
 
 export const KRYPTONITE_MODULES: Array<{ id: KryptoniteModule; label: string; placeholder: string }> = [
   { id: "email", label: "Email", placeholder: "name@example.com" },
@@ -34,6 +34,7 @@ export const KRYPTONITE_MODULES: Array<{ id: KryptoniteModule; label: string; pl
   { id: "name", label: "Full name", placeholder: "first and last name" },
   { id: "footprint", label: "Footprint", placeholder: "email or public username" },
   { id: "ip", label: "IPv4 address", placeholder: "8.8.8.8" },
+  { id: "phone", label: "Phone", placeholder: "+639171234567" },
 ];
 
 export interface KryptoniteUsage { plan?: string; limit?: number; used?: number; remaining?: number; day?: string }
@@ -524,7 +525,7 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
       rows,
       note:
         "Records returned through public-source searches. " +
-        "Password/phone/domain search modules are not reachable from this app. Each corpus below is shown separately — a record is a " +
+        "Password/domain search modules are not reachable from this app. Each corpus below is shown separately — a record is a " +
         "candidate match, not a confirmed identity." + limitedNote + partialNote,
       tags,
     },

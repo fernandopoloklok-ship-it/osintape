@@ -1,5 +1,5 @@
 import type { KryptoniteModule } from "./kryptonite";
-import { extractDiscordId } from "./engine";
+import { extractDiscordId, looksPhone } from "./engine";
 
 export type TraceMode = "auto" | KryptoniteModule | "discordProfile";
 export type TraceRoute = { module: KryptoniteModule | "discordProfile"; query: string; label: string } | { error: string };
@@ -12,12 +12,13 @@ const LABELS: Record<KryptoniteModule, string> = {
   telegram: "Telegram",
   ip: "IPv4 address",
   social: "Social profiles",
+  phone: "Phone",
 };
 
 export function cleanTraceRequest(input: string): string {
   return input.trim()
     .replace(/^(?:(?:hey|hello|hi)[, ]+)?(?:(?:can|could|would) you\s+)?(?:please\s+)?(?:trace|look\s*up|search(?:\s+for)?|investigate|find|check)\s+/i, "")
-    .replace(/^(?:(?:an?|my|the)\s+)?(?:discord(?: user)?(?: id| profile)?|user id|email address|email|user name|username|handle|full name|name|ip address|ipv4|ip|telegram(?: username| account)?|footprint|social(?: profile)?)\s*(?::|=|\s+(?:is\s+)?)\s*/i, "")
+    .replace(/^(?:(?:an?|my|the)\s+)?(?:discord(?: user)?(?: id| profile)?|user id|email address|email|user name|username|handle|full name|name|ip address|ipv4|ip|phone(?: number)?|telegram(?: username| account)?|footprint|social(?: profile)?)\s*(?::|=|\s+(?:is\s+)?)\s*/i, "")
     .trim();
 }
 
@@ -49,11 +50,12 @@ export function routeTraceQuery(input: string, selected: TraceMode = "auto"): Tr
   }
   if (email) return { module: "email", query: email.toLowerCase(), label: labelFor("email") };
   if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(query)) return { module: "ip", query, label: labelFor("ip") };
+  if (looksPhone(query)) return { module: "phone", query, label: labelFor("phone") };
   const telegram = query.match(/^(?:https?:\/\/)?(?:www\.)?t\.me\/([a-z0-9_]{5,32})\/?$/i);
   if (telegram) return { module: "telegram", query: telegram[1], label: labelFor("telegram") };
   if (/^[\p{L}\p{M}][\p{L}\p{M}'’.-]*(?:\s+[\p{L}\p{M}][\p{L}\p{M}'’.-]*){1,5}$/u.test(query)) {
     return { module: "name", query, label: labelFor("name") };
   }
   if (/^@?[a-z0-9_.-]{2,64}$/i.test(query)) return { module: "social", query: query.replace(/^@/, ""), label: labelFor("social") };
-  return { error: "I couldn’t match that to a supported identifier. Choose a lookup mode, or try an email, username, full name, Telegram link, or IPv4 address." };
+  return { error: "I couldn’t match that to a supported identifier. Choose a lookup mode, or try an email, username, full name, phone number, Telegram link, or IPv4 address." };
 }

@@ -5,7 +5,7 @@
  * sent upstream as an `X-API-Key` header. It never reaches a browser.
  *
  * Capability boundary: only metadata modules are forwarded — email, username,
- * name, footprint, telegram, social and ip. Discord ID, password, phone, domain,
+ * name, footprint, telegram, social, ip and phone. Discord ID, password, domain,
  * Roblox and Minecraft modules are refused because they are unsupported here
  * or are documented as credential/leaked-data searches.
  *
@@ -18,7 +18,7 @@ import { allowLookup, allowRequest, consumeLookupTicket } from "./_security.js";
 import { hasValidLicense, licenseTokenFromRequest, verifyLicenseToken } from "./_license.js";
 
 const ALLOWED = new Set([
-  "email", "username", "name", "footprint", "telegram", "social", "ip",
+  "email", "username", "name", "footprint", "telegram", "social", "ip", "phone",
 ]);
 
 /**
@@ -82,6 +82,12 @@ function queryProblem(module: string, raw: string): string | null {
   }
   if (module === "social") {
     if (!HANDLE.test(q)) return "a handle is 2-64 characters: letters, numbers, dot, underscore or hyphen";
+    return null;
+  }
+  if (module === "phone") {
+    if (!/^\+?[\d\s().-]{7,22}$/.test(q)) return "a phone number is 7-15 digits, optionally with a leading + and formatting";
+    const digits = q.replace(/\D/g, "");
+    if (digits.length < 7 || digits.length > 15) return `that is ${digits.length} digits; a phone number has 7-15`;
     return null;
   }
   if (module === "ip") {

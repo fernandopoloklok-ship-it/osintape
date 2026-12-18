@@ -1,9 +1,11 @@
 import { md5 } from "js-md5";
+import { parsePhoneNumberFromString } from "libphonenumber-js";
+import type { CountryCode } from "libphonenumber-js";
 import { kryptoniteLookup, DEFAULT_KRYPTONITE_PROXY } from "./kryptonite";
 import type { KryptoniteModule } from "./kryptonite";
 /* ============================= types ============================= */
 
-export type SelType = "auto" | "username" | "accounts" | "email" | "ip" | "domain" | "discord" | "invite" | "crypto";
+export type SelType = "auto" | "username" | "accounts" | "email" | "phone" | "ip" | "domain" | "discord" | "invite" | "crypto";
 export type ModStatus = "ok" | "warn" | "err" | "run";
 export type EvKind = "cmd" | "info" | "ok" | "warn" | "err";
 
@@ -113,6 +115,15 @@ const RE_ETH = /^0x[a-fA-F0-9]{40}$/;
 const RE_BTC = /^(bc1[a-z0-9]{20,62}|[13][a-km-zA-HJ-NP-Z1-9]{25,34})$/;
 const RE_LTC = /^(ltc1[a-z0-9]{20,62}|[LM][a-km-zA-HJ-NP-Z1-9]{26,33})$/;
 
+/** Phone shapes that auto-detect reliably: +international, national 0…, or (area) formatting. */
+const RE_PHONE = /^(?:\+\d[\d\s().-]{6,20}\d|0\d{9,10}|\(\d{3,4}\)\s?\d{3,4}[-\s]?\d{3,4})$/;
+
+export function looksPhone(q: string): boolean {
+  if (!RE_PHONE.test(q)) return false;
+  const digits = q.replace(/\D/g, "");
+  return digits.length >= 7 && digits.length <= 15;
+}
+
 export function detectType(raw: string): Exclude<SelType, "auto"> {
   const q = raw.trim();
   if (RE_EMAIL.test(q)) return "email";
@@ -121,6 +132,7 @@ export function detectType(raw: string): Exclude<SelType, "auto"> {
   if (RE_IPV6.test(q)) return "ip";
   if (RE_ETH.test(q) || RE_BTC.test(q) || RE_LTC.test(q)) return "crypto";
   if (extractDiscordId(q)) return "discord";
+  if (looksPhone(q)) return "phone";
   let host = q;
   try {
     if (/^https?:\/\//i.test(q)) host = new URL(q).hostname;
@@ -150,12 +162,21 @@ export function normalize(raw: string, type: Exclude<SelType, "auto">): string {
     return q.toLowerCase().replace(/^www\./, "");
   }
   if (type === "email") return q.toLowerCase();
+  if (type === "phone") {
+    // Canonical E.164 when the number is fully qualified; national formats
+    // stay as typed because they cannot be resolved without a country.
+    try {
+      const parsed = parsePhoneNumberFromString(q);
+      if (parsed) return `+${parsed.countryCallingCode}${parsed.nationalNumber}`;
+    } catch { /* keep the operator's formatting */ }
+    return q;
+  }
   if (type === "discord") return extractDiscordId(q) ?? q;
   return q;
 }
 
 export const TYPE_LABEL: Record<string, string> = {
-  auto: "Any", username: "Username", accounts: "Social accounts", email: "Email", ip: "IP", domain: "Domain",
+  auto: "Any", username: "Username", accounts: "Social accounts", email: "Email", phone: "Phone", ip: "IP", domain: "Domain",
   discord: "Discord ID", invite: "Invite", crypto: "Address",
 };
 
@@ -370,6 +391,12 @@ function dorkModule(q: string, kind: string): ModuleResult {
       ["Exposed files", `site:${q} filetype:env | filetype:sql | filetype:bak`],
       ["Admin panels", `site:${q} inurl:admin | inurl:login | inurl:dashboard`],
       ["Docs & leaks", `site:${q} filetype:pdf | filetype:xlsx`],
+    ],
+    phone: [
+      ["Exact number", `"${q}"`],
+      ["Social trace", `"${q}" site:facebook.com | site:x.com | site:twitter.com`],
+      ["Paste mentions", `"${q}" site:pastebin.com`],
+      ["Documents", `"${q}" filetype:pdf | filetype:xlsx`],
     ],
   };
   const list = sets[kind] ?? sets.username;
@@ -734,6 +761,77 @@ function emailPivotMod(email: string): ModuleResult {
       { label: "DeHashed", url: `https://dehashed.com/search?query=${e(email)}` },
       { label: "Reputation", url: `https://emailrep.io/${e(email)}` },
       { label: "Google", url: `https://www.google.com/search?q=%22${e(email)}%22` },
+    ],
+  };
+}
+
+/* ------------------------------ phone lookup ------------------------------ */
+
+const PHONE_TYPE_LABELS: Record<string, string> = {
+  mobile: "Mobile", fixed_line: "Fixed line", fixed_line_or_mobile: "Fixed line or mobile",
+  toll_free: "Toll-free", premium_rate: "Premium rate", shared_cost: "Shared cost",
+  voip: "VoIP", personal_number: "Personal number", pager: "Pager", uan: "UAN",
+  voicemail: "Voicemail", unknown: "Unknown",
+};
+
+function regionName(country: string | undefined): string {
+  if (!country) return "";
+  try {
+    return new Intl.DisplayNames(["en"], { type: "region" }).of(country) ?? country;
+  } catch { return country; }
+}
+
+/** Offline numbering-plan intel: validity, line type, region and formats. No network. */
+function phoneIntelMod(raw: string): Mod {
+  return async () => {
+    const localeCountry = typeof navigator !== "undefined" && /^[A-Za-z]{2}$/.test(navigator.language.slice(-2))
+      ? (navigator.language.slice(-2).toUpperCase() as CountryCode)
+      : undefined;
+    const parsed = parsePhoneNumberFromString(raw, localeCountry ? { defaultCountry: localeCountry } : undefined)
+      ?? parsePhoneNumberFromString(raw);
+    if (!parsed || !parsed.isValid()) {
+      return {
+        id: uid(), title: "Number intel", source: "libphonenumber", status: "warn",
+        rows: [
+          { k: "input", v: raw, mono: true },
+          { k: "status", v: parsed ? "does not match a valid number in its numbering plan" : "could not parse a phone number from this input" },
+        ],
+        note: "Offline numbering-plan metadata (libphonenumber). Nothing is sent anywhere in this check.",
+      };
+    }
+    const type = parsed.getType();
+    const region = regionName(parsed.country);
+    return {
+      id: uid(), title: "Number intel", source: "libphonenumber", status: "ok",
+      rows: [
+        { k: "status", v: "valid for its numbering plan" },
+        { k: "line type", v: (type && PHONE_TYPE_LABELS[type]) || "Unknown" },
+        { k: "country", v: region ? `${region} (+${parsed.countryCallingCode})` : `+${parsed.countryCallingCode}` },
+        { k: "E.164", v: `+${parsed.countryCallingCode}${parsed.nationalNumber}`, mono: true },
+        { k: "international", v: parsed.formatInternational(), mono: true },
+        { k: "national", v: parsed.formatNational(), mono: true },
+      ],
+      note: "Offline numbering-plan metadata (libphonenumber). Nothing is sent anywhere in this check — carrier and subscriber identity are not part of this data.",
+    };
+  };
+}
+
+/** Public hand-offs for a number: profile search pages the operator opens themselves. */
+function phonePivotMod(raw: string): ModuleResult {
+  const e = encodeURIComponent;
+  const digits = raw.replace(/\D/g, "");
+  const quoted = `"${raw.trim()}"`;
+  return {
+    id: uid(), title: "Number pivots", source: "external", status: "ok",
+    rows: [
+      { k: "hand-offs", v: "public profile and mention search pages" },
+      { k: "contact", v: "links open for the operator only — nothing is sent to the number" },
+    ],
+    links: [
+      ...(digits.length >= 7 ? [{ label: "WhatsApp", url: `https://wa.me/${digits}` }] : []),
+      { label: "Facebook", url: `https://www.facebook.com/search/people/?q=${e(raw.trim())}` },
+      { label: "X", url: `https://x.com/search?q=${e(quoted)}&f=live` },
+      { label: "Google", url: `https://www.google.com/search?q=${e(quoted)}` },
     ],
   };
 }
@@ -2237,6 +2335,12 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       if (opts.index) mods.push({ name: "handle sweep", run: async () => sweepModule(q.split("@")[0]) });
       break;
     }
+    case "phone":
+      live("number intel", phoneIntelMod(q));
+      if (opts.breach !== false) live("Kryptonite · Phone", kryptoniteModuleMod(q, "phone"));
+      pivot("exposure pivots", () => phonePivotMod(q));
+      pivot("dorks", () => dorkModule(q, "phone"));
+      break;
     case "ip":
       live("geo / asn", ipGeoMod(q));
       live("observed services", passiveInfrastructureMod(q, "internetdb"));

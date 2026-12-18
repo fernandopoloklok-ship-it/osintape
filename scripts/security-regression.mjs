@@ -361,11 +361,20 @@ try {
     assert.equal(headerlessUpstream, 1);
 
     // Credential modules are refused and never forwarded.
-    for (const mod of ['password', 'phone', 'domain', 'roblox', 'minecraft']) {
+    for (const mod of ['password', 'domain', 'roblox', 'minecraft']) {
       const r = await call({ module: mod, q: 'example' });
       assert.equal(r.code, 400, `${mod} must be refused by the proxy`);
     }
     assert.equal(upstreamCalls, 0, 'refused modules must not reach Kryptonite');
+
+    // Phone is a metadata module: validated locally, then forwarded upstream.
+    const badPhone = await call({ module: 'phone', q: 'abc' });
+    assert.equal(badPhone.code, 400, 'phone numbers are validated before forwarding');
+    assert.ok(/digits/.test(badPhone.body.error), 'the phone rejection states the digit rule');
+    const forwardedBefore = headerlessUpstream;
+    const goodPhone = await call({ module: 'phone', q: '+639171234567' });
+    assert.equal(goodPhone.code, 502, 'a well-formed phone number is forwarded upstream');
+    assert.equal(headerlessUpstream, forwardedBefore + 1, 'phone reaches Kryptonite like other metadata modules');
 
     // Validation per module — and the rejection must say what to fix, not just
     // "invalid query", which reads like a broken module.
@@ -733,7 +742,7 @@ try {
   assert.ok(/License key access active/.test(authPanelSource), 'history settings reflect the unified license-key access model');
   const authConfigSource = await readFile('src/lib/auth.config.ts', 'utf8');
   assert.ok(/ACCOUNT_SIGN_IN_ENABLED = false/.test(authConfigSource), 'the central switch pauses GitHub and Google account sign-in');
-  const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels, isPublicLookupIPv4, normalize } = await import(engineFile.href);
+  const { planModules, DEFAULT_OPTS, extractConnections, relayedJson, discordBadgeLabels, isPublicLookupIPv4, normalize, detectType } = await import(engineFile.href);
   const { agentConversationReply, extractAgentTarget, isAgentConfirmation, isAmbiguousBareUsername, detectAgentLanguage, agentThinkingText, agentLookupThinking } = await load('src/lib/agent-language.ts', [
     ['from "./engine"', `from "${engineFile.href}"`],
   ]);
@@ -851,6 +860,20 @@ try {
   assert.equal(normalize('@sample', 'accounts'), 'sample', 'account mode normalizes the @ prefix');
   assert.equal(normalize('@sample', 'username'), 'sample', 'automatic username mode accepts the @ prefix');
   assert.equal(normalize('https://www.tiktok.com/@sample?lang=en', 'accounts'), 'sample', 'account mode extracts handles from profile URLs');
+  // Phone lookup: detection, E.164 normalization, and the trace plan.
+  assert.equal(detectType('+639171234567'), 'phone', 'international numbers auto-detect as phone');
+  assert.equal(detectType('09171234567'), 'phone', 'national mobile numbers auto-detect as phone');
+  assert.notEqual(detectType('175928847299117063'), 'phone', 'long digit strings like Discord snowflakes are not mistaken for phone numbers');
+  assert.equal(normalize('+63 917 123 4567', 'phone'), '+639171234567', 'phone normalize canonicalizes to E.164');
+  const phonePlanNames = planModules('+639171234567', 'phone', DEFAULT_OPTS).map((module) => module.name);
+  assert.deepEqual(phonePlanNames, ['number intel', 'Kryptonite · Phone', 'exposure pivots', 'dorks'],
+    'phone trace runs offline intel, the Kryptonite phone module, and hand-off pivots');
+  const phoneNoBreach = planModules('+639171234567', 'phone', { ...DEFAULT_OPTS, breach: false }).map((module) => module.name);
+  assert.ok(!phoneNoBreach.some((name) => /kryptonite/i.test(name)), 'breach toggle disables the Kryptonite phone branch');
+  assert.ok(phoneNoBreach.includes('number intel'), 'offline number intel is not a breach source');
+  const phoneIntel = await planModules('+639171234567', 'phone', DEFAULT_OPTS, ['number intel'])[0].run();
+  assert.equal(phoneIntel.status, 'ok', 'offline number intel parses a valid E.164 number');
+  assert.ok(phoneIntel.rows.some((row) => /Philippines/.test(String(row.v))), 'number intel names the region from numbering-plan metadata');
   for (const [query, type] of [
     ['8.8.8.8', 'ip'], ['123456789012345678', 'discord'],
   ]) {
