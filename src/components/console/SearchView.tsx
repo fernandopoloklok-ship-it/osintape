@@ -155,7 +155,6 @@ export default function SearchView() {
         {!hasSession && (
           <section className="anim-rise mb-2 grid items-center gap-1 sm:grid-cols-[1fr_230px]" aria-label="Authorized research workspace">
             <div className="relative z-10 text-center sm:text-left">
-              <p className="mb-2 font-mono text-[9px] uppercase tracking-[.18em] text-zinc-300/65">Authorized · public-source research</p>
               <h1 className="font-disp text-balance text-[clamp(1.55rem,3.5vw,2.35rem)] font-semibold leading-[1.05] tracking-tight text-white">
                 What would you like to investigate?
               </h1>
