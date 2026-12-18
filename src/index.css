@@ -372,3 +372,13 @@ html { scroll-behavior:smooth; scroll-padding-top:5.5rem; }
   .intelz-dashboard-scene { transition:none; }
   .intelz-glass-window::after { opacity:.18; }
 }
+
+/* Leaflet — dark chrome for the location breach map */
+.leaflet-container { background:#0a0a0a; font-family:inherit; }
+.leaflet-control-attribution { background:rgba(8,8,8,.72); color:#7a7a7a; font-size:9px; padding:1px 6px; border-radius:6px 0 0 0; }
+.leaflet-control-attribution a { color:#9a9a9a; }
+.leaflet-popup-content-wrapper { background:#101010; color:#e8e8e8; border:1px solid #2a2a2a; border-radius:10px; box-shadow:0 12px 30px rgba(0,0,0,.5); }
+.leaflet-popup-tip { background:#101010; border:1px solid #2a2a2a; }
+.leaflet-popup-content { margin:8px 12px; font-size:11px; line-height:1.45; }
+.leaflet-popup-close-button { color:#8a8a8a; }
+.leaflet-popup-close-button:hover { color:#e8e8e8; }
