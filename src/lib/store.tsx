@@ -5,7 +5,7 @@ import type { EngineOpts, EvKind, LookupRecord } from "./engine";
 import { cloudLoad, cloudScheduleSync, cloudSyncNow, connectGitHub, connectGoogle, disconnectCloud, getCloudStatus, subscribeCloud } from "./cloud";
 import type { CloudStatus, CloudUser } from "./cloud";
 import { ACCOUNT_SIGN_IN_ENABLED } from "./auth.config";
-import { loadLicenseToken, reserveLicenseLookup, saveLicenseToken } from "./license";
+import { LICENSE_SESSION_STORAGE_KEY, licenseAccountId, loadLicenseToken, reserveLicenseLookup, saveLicenseToken } from "./license";
 
 export interface ActivityEvent { id: string; ts: number; kind: EvKind; text: string }
 export interface Toast { id: string; text: string; kind: "ok" | "warn" | "err" | "info"; undo?: () => void }
@@ -23,68 +23,39 @@ interface Persisted {
   notifs: Notif[];
 }
 
-const KEY = "proxy_v1";
+const KEY_PREFIX = "intelz_account_v2:";
+const LEGACY_SHARED_KEYS = ["proxy_v1", "seeing_eye_cases_v1", "proxy_grab_consent", "proxy_grab_vault", "proxy_grabs_v1", "proxy_grab_links"];
 const HISTORY_CAP = 150;
+
+function storageKey(accountId: string): string {
+  if (!/^[A-Za-z0-9_-]{16,128}$/.test(accountId)) throw new Error("Invalid account scope");
+  return `${KEY_PREFIX}${accountId}`;
+}
 
 const DEFAULTS: Persisted = {
   motion: true,
   history: [], watchlist: [], opts: DEFAULT_OPTS, notifs: [],
 };
 
-const SEED_WATCH: WatchItem[] = [
-  { id: "w1", target: "torvalds", type: "username", added: Date.now() - 86400e3 * 2, lastCheck: Date.now() - 3600e3 * 3, status: "hit", note: "GitHub live · 8 repos · followers climbing" },
-  { id: "w2", target: "github.com", type: "domain", added: Date.now() - 86400e3 * 2, lastCheck: Date.now() - 3600e3 * 3, status: "hit", note: "resolves → 140.82.121.3" },
-  { id: "w3", target: "8.8.8.8", type: "ip", added: Date.now() - 86400e3, lastCheck: null, status: "idle", note: "never checked" },
-];
-
-const SEED_HISTORY: LookupRecord[] = [
-  {
-    id: "h-seed-1", q: "torvalds", type: "username", ts: Date.now() - 3600e3 * 2, ms: 1840,
-    results: [
-      {
-        id: "hs1", title: "GitHub", source: "api.github.com", status: "ok", conf: 98,
-        rows: [
-          { k: "login", v: "torvalds", mono: true }, { k: "id", v: "1024025", mono: true },
-          { k: "created", v: "2011-09-03", mono: true }, { k: "repos / followers", v: "8 / 240000+", mono: true },
-          { k: "name", v: "Linus Torvalds" }, { k: "location", v: "Portland, OR" },
-          { k: "site", v: "kernel.org", mono: true },
-        ],
-        images: [{ label: "avatar", url: "https://github.com/torvalds.png?size=256" }],
-        links: [{ label: "Profile", url: "https://github.com/torvalds" }, { label: "Gists", url: "https://gist.github.com/torvalds" }],
-        tags: ["account confirmed"],
-      },
-      {
-        id: "hs2", title: "Presence sweep", source: "pattern index", status: "ok", conf: 61,
-        rows: [
-          { k: "X / Twitter", v: "no signal" }, { k: "GitLab", v: "probable · 71%" },
-          { k: "Keybase", v: "probable · 66%" }, { k: "Steam", v: "no signal" },
-          { k: "Lichess", v: "probable · 58%" },
-        ],
-        links: [{ label: "GitLab", url: "https://gitlab.com/torvalds" }, { label: "Keybase", url: "https://keybase.io/torvalds" }],
-        tags: ["3/22 probable"],
-      },
-    ],
-  },
-];
-
-function load(): Persisted {
-  const fresh: Persisted = { ...DEFAULTS, watchlist: SEED_WATCH, history: SEED_HISTORY, notifs: SEED_NOTIFS };
+function load(accountId: string | null): Persisted {
+  if (!accountId) return DEFAULTS;
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return fresh;
+    const raw = localStorage.getItem(storageKey(accountId));
+    if (!raw) return DEFAULTS;
     const p = JSON.parse(raw);
-    if (!p || typeof p !== "object") return fresh;
+    if (!p || typeof p !== "object") return DEFAULTS;
     return {
       motion: typeof p.motion === "boolean" ? p.motion : DEFAULTS.motion,
       history: Array.isArray(p.history)
         ? p.history.filter((h: any) => h && typeof h.q === "string" && Array.isArray(h.results))
-        : fresh.history,
-      watchlist: Array.isArray(p.watchlist) ? p.watchlist : fresh.watchlist,
+        : [],
+      watchlist: Array.isArray(p.watchlist) ? p.watchlist : [],
       opts: { ...DEFAULTS.opts, ...(p.opts && typeof p.opts === "object" ? p.opts : {}) },
-      notifs: Array.isArray(p.notifs) ? p.notifs : fresh.notifs,
+      notifs: Array.isArray(p.notifs) ? p.notifs : [],
     };
-  } catch { return fresh; }
+  } catch { return DEFAULTS; }
 }
+
 
 interface Store {
   view: string;
@@ -112,6 +83,7 @@ interface Store {
   bumpSession: () => void;
   reserveLookup: (kind?: "general" | "agent") => Promise<boolean>;
   licenseToken: string | null;
+  accountId: string | null;
   setLicenseToken: (token: string | null) => void;
   signOutLicense: () => void;
   searchSeed: string | null;
@@ -128,15 +100,10 @@ interface Store {
 
 const Ctx = createContext<Store | null>(null);
 
-const SEED_NOTIFS: Notif[] = [
-  { id: "n1", title: "Daily lookup allowance", body: "Regular licenses get 60 lookups across modules and 10 Intel Agent lookups per day. Ownership access is unlimited.", ts: Date.now() - 3600e3 * 2, read: false },
-  { id: "n2", title: "The Collector is watching", body: "Erasure engine online — the figure renders, seethes, and is unmade.", ts: Date.now() - 3600e3 * 9, read: false },
-  { id: "n3", title: "New corpora wired", body: "Breach corpora, comment archives, TikTok relay, geo fallback.", ts: Date.now() - 3600e3 * 30, read: false },
-  { id: "n4", title: "Zero-contact guarantee", body: "Every module queries public sources only. Targets are never touched.", ts: Date.now() - 3600e3 * 49, read: true },
-];
-
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const init = useRef(load());
+  const [licenseToken, setLicenseTokenState] = useState<string | null>(loadLicenseToken);
+  const [licenseScope, setLicenseScope] = useState<string | null>(() => licenseAccountId(licenseToken));
+  const init = useRef(load(licenseScope));
   const [view, setView] = useState("search");
   const [motion, setMotion] = useState(init.current.motion);
   const [opts, setOpts] = useState<EngineOpts>(init.current.opts);
@@ -146,30 +113,74 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [notifs, setNotifs] = useState<Notif[]>(init.current.notifs);
   const [sessionLookups, setSessionLookups] = useState(0);
-  const [licenseToken, setLicenseTokenState] = useState<string | null>(loadLicenseToken);
-  const setLicenseToken = useCallback((token: string | null) => {
-    saveLicenseToken(token);
-    setLicenseTokenState(token);
-  }, []);
-  const signOutLicense = useCallback(() => setLicenseToken(null), [setLicenseToken]);
   const [searchSeed, setSearchSeed] = useState<string | null>(null);
   const [replay, setReplay] = useState<LookupRecord | null>(null);
   const [cloud, setCloud] = useState<CloudStatus>(getCloudStatus());
   const cloudHydrated = useRef(false);
+  const activeScope = useRef(licenseScope);
+  const skipPersist = useRef(false);
+
+  const setLicenseToken = useCallback((token: string | null) => {
+    const nextScope = licenseAccountId(token);
+    if (activeScope.current !== nextScope) {
+      const next = load(nextScope);
+      activeScope.current = nextScope;
+      skipPersist.current = true;
+      cloudHydrated.current = false;
+      try {
+        for (let i = sessionStorage.length - 1; i >= 0; i--) {
+          const key = sessionStorage.key(i);
+          if (key?.startsWith("proxy_cache:")) sessionStorage.removeItem(key);
+        }
+      } catch { /* private mode */ }
+      setLicenseScope(nextScope);
+      setMotion(next.motion);
+      setOpts(next.opts);
+      setHistory(next.history);
+      setWatchlist(next.watchlist);
+      setNotifs(next.notifs);
+      setReplay(null);
+      setSearchSeed(null);
+      setActivity([]);
+      setToasts([]);
+      setSessionLookups(0);
+      setView("search");
+    }
+    saveLicenseToken(token);
+    setLicenseTokenState(token);
+  }, []);
+  const signOutLicense = useCallback(() => setLicenseToken(null), [setLicenseToken]);
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === LICENSE_SESSION_STORAGE_KEY) setLicenseToken(event.newValue);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [setLicenseToken]);
 
   useEffect(() => subscribeCloud(() => setCloud(getCloudStatus())), []);
 
+  // Old builds used one global key, so its contents cannot be safely assigned
+  // to any individual license account. Drop that shared cache instead of
+  // migrating one user's records into another account.
   useEffect(() => {
-    const p: Persisted = { motion, history: history.slice(0, HISTORY_CAP), watchlist, opts, notifs };
-    try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* full */ }
-    cloudScheduleSync(p);
-  }, [motion, history, watchlist, opts, notifs]);
+    try { LEGACY_SHARED_KEYS.forEach((key) => localStorage.removeItem(key)); } catch { /* private mode */ }
+  }, []);
 
-  /* pull the cloud SQLite snapshot once per connect, merge over local */
   useEffect(() => {
-    if (cloud.state === "off") { cloudHydrated.current = false; return; }
+    if (skipPersist.current) { skipPersist.current = false; return; }
+    if (!licenseScope) return;
+    const p: Persisted = { motion, history: history.slice(0, HISTORY_CAP), watchlist, opts, notifs };
+    try { localStorage.setItem(storageKey(licenseScope), JSON.stringify(p)); } catch { /* full */ }
+    cloudScheduleSync({ ...p, accountId: licenseScope });
+  }, [licenseScope, motion, history, watchlist, opts, notifs]);
+
+  /* Pull only this license account's cloud snapshot; never merge other scopes. */
+  useEffect(() => {
+    if (!licenseScope || cloud.state === "off") { cloudHydrated.current = false; return; }
     if (cloud.state !== "on" || cloudHydrated.current) return;
-    const data = cloudLoad();
+    const data = cloudLoad(licenseScope);
     if (!data) return;
     cloudHydrated.current = true;
     if (data.history.length || data.watchlist.length || data.notifs.length) {
@@ -194,7 +205,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
     if (data.opts) setOpts({ ...DEFAULT_OPTS, ...data.opts });
     if (typeof data.motion === "boolean") setMotion(data.motion);
-  }, [cloud.state, cloud.epoch]);
+  }, [cloud.state, cloud.epoch, licenseScope]);
 
   const pushEvent = useCallback((kind: EvKind, text: string) => {
     setActivity((a) => [...a.slice(-160), { id: uid(), ts: Date.now(), kind, text }]);
@@ -275,6 +286,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     bumpSession: () => setSessionLookups((n) => n + 1),
     reserveLookup,
     licenseToken,
+    accountId: licenseScope,
     setLicenseToken,
     signOutLicense,
     searchSeed,
@@ -286,7 +298,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     signInGoogle: () => ACCOUNT_SIGN_IN_ENABLED ? connectGoogle() : Promise.reject(new Error("Account sign-in is temporarily disabled.")),
     signOut: () => { cloudHydrated.current = false; disconnectCloud(); },
     syncNow: () => cloudSyncNow(),
-  }), [view, go, motion, opts, history, watchlist, activity, toasts, notifs, sessionLookups, reserveLookup, licenseToken, setLicenseToken, signOutLicense, searchSeed, replay, cloud, pushEvent, toast, dismissToast]);
+  }), [view, go, motion, opts, history, watchlist, activity, toasts, notifs, sessionLookups, reserveLookup, licenseToken, licenseScope, setLicenseToken, signOutLicense, searchSeed, replay, cloud, pushEvent, toast, dismissToast]);
 
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

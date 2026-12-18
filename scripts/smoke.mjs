@@ -320,7 +320,7 @@ if (ttInput) {
   await sleep(80);
   ttInput.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   await sleep(1400);
-  has("Handle signal") || has("tikwm relay") ? ok("tiktok probe completes") : fail("tiktok probe broken");
+  has("sources answered") ? ok("TikTok source-backed lookup completes") : fail("TikTok account lookup broken");
 } else fail("tiktok input missing");
 
 // ---- history got the new runs ----

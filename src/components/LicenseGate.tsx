@@ -1,12 +1,14 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowRight, KeyRound } from "lucide-react";
 import AllSeeingEye from "./AllSeeingEye";
+import LiveSignalGlobe from "./LiveSignalGlobe";
 import { signInWithLicenseKey, verifyLicenseSession } from "../lib/license";
 import { useStore } from "../lib/store";
 
 export default function LicenseGate({ children }: { children: ReactNode }) {
   const { licenseToken, setLicenseToken } = useStore();
   const [state, setState] = useState<"checking" | "locked" | "open">(licenseToken ? "checking" : "locked");
+  const [verifiedToken, setVerifiedToken] = useState<string | null>(null);
   const [key, setKey] = useState("");
   const [ownershipKey, setOwnershipKey] = useState("");
   const [busy, setBusy] = useState(false);
@@ -15,21 +17,28 @@ export default function LicenseGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     let current = true;
     if (!licenseToken) {
+      setVerifiedToken(null);
       setState("locked");
       return () => { current = false; };
     }
+    if (verifiedToken === licenseToken) {
+      setState("open");
+      return () => { current = false; };
+    }
+    setVerifiedToken(null);
     setState("checking");
     void verifyLicenseSession(licenseToken).then((valid) => {
       if (!current) return;
       if (valid.valid) {
+        setVerifiedToken(licenseToken);
         setState("open");
       } else {
         setLicenseToken(null);
-          setState("locked");
+        setState("locked");
       }
     });
     return () => { current = false; };
-  }, [licenseToken, setLicenseToken]);
+  }, [licenseToken, verifiedToken, setLicenseToken]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -41,6 +50,7 @@ export default function LicenseGate({ children }: { children: ReactNode }) {
     try {
       const session = await signInWithLicenseKey(submittedKey, ownerLogin);
       setLicenseToken(session.token);
+      setVerifiedToken(session.token);
       setKey("");
       setOwnershipKey("");
       // Start newly authorized sessions on the landing page. An existing
@@ -54,13 +64,15 @@ export default function LicenseGate({ children }: { children: ReactNode }) {
     }
   };
 
-  if (state === "open") return children;
+  if (state === "open" && licenseToken && verifiedToken === licenseToken) return children;
 
   return (
     <main className="relative isolate grid min-h-screen place-items-center overflow-hidden bg-ink-950 px-5 py-10 text-ink-100">
       <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_50%_42%,rgba(220,220,220,.13),transparent_48%),radial-gradient(ellipse_at_50%_100%,rgba(170,170,170,.08),transparent_42%)]" />
-      <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 -z-10 size-[min(82vw,720px)] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/[.035] shadow-[0_0_100px_30px_rgba(220,220,220,.045)] motion-safe:animate-pulse" />
-      <section className="w-full max-w-[420px] animate-[intelz-enter_520ms_cubic-bezier(.2,.8,.2,1)_both] rounded-2xl border border-white/[.12] bg-[#101010]/90 p-7 shadow-[0_0_65px_rgba(220,220,220,.08),0_28px_100px_rgba(0,0,0,.65)] backdrop-blur-xl">
+      <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 z-0 aspect-square w-[min(94vw,760px)] -translate-x-1/2 -translate-y-1/2 opacity-45">
+        <LiveSignalGlobe className="size-full" scanning={busy || state === "checking"} />
+      </div>
+      <section className="relative z-10 w-full max-w-[420px] animate-[intelz-enter_520ms_cubic-bezier(.2,.8,.2,1)_both] rounded-2xl border border-white/[.12] bg-[#101010]/90 p-7 shadow-[0_0_65px_rgba(220,220,220,.08),0_28px_100px_rgba(0,0,0,.65)] backdrop-blur-xl">
         <div className="mb-6 flex items-center gap-3">
           <AllSeeingEye size={44} className="shrink-0 rounded-xl border border-white/[.10] bg-white/[.03] object-cover" />
           <div className="text-lg font-semibold tracking-tight text-white">Authorize</div>

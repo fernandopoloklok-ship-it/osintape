@@ -166,6 +166,13 @@ a[href] { transition: color 150ms ease, filter 150ms ease; }
 .intelz-portrait-frame { z-index: 1; }
 .email-branch { animation: email-path 1.1s ease-out both, email-path-flow 14s linear 1.1s infinite; }
 .email-source-node circle { transition: r 180ms ease, stroke-width 180ms ease, filter 180ms ease; }
+.live-signal-globe { display:block; overflow:visible; }
+@keyframes intelz-lookup-edge-in { from { stroke-dashoffset:1; opacity:.12; } to { stroke-dashoffset:0; opacity:1; } }
+@keyframes intelz-lookup-edge-flow { to { stroke-dashoffset:-.1; } }
+@keyframes intelz-lookup-node-pulse { 0% { transform:scale(.65); opacity:.72; } 75%,100% { transform:scale(1.55); opacity:0; } }
+.intelz-lookup-edge { stroke-dasharray:1; stroke-dashoffset:0; animation:intelz-lookup-edge-in 620ms cubic-bezier(.2,.7,.2,1) both; }
+.intelz-lookup-edge--active { stroke-dasharray:.045 .055; stroke-dashoffset:0; animation:intelz-lookup-edge-flow 1.15s linear infinite; }
+.intelz-lookup-node-pulse { transform-box:fill-box; transform-origin:center; animation:intelz-lookup-node-pulse 1.7s ease-out infinite; }
 .email-source-node:hover circle, .email-source-node:focus-visible circle { filter: drop-shadow(0 0 5px #ffffff66); stroke-width: 3; }
 .intelz-art-chip { pointer-events: none; position: absolute; z-index: 2; display: inline-flex; align-items: center; gap: 8px; padding: 9px 11px; border: 1px solid #ffffff1a; border-radius: 10px; background: #080808d9; color: #bcbcbc; font: 8px/1 var(--font-mono); letter-spacing: .15em; box-shadow: 0 12px 32px #00000088; backdrop-filter: blur(12px); animation: intelz-chip-float 5.4s ease-in-out infinite; }
 .intelz-art-chip--top { top: 18%; right: -3%; }

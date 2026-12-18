@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { ArrowRight, ArrowUpRight, CircleHelp, Database, Globe2, LockKeyhole, Network, Search, Shield, UserRound, Workflow } from "lucide-react";
 import { useStore } from "../lib/store";
+import LiveSignalGlobe from "./LiveSignalGlobe";
 
 const STARS = [
   [3, 10, 1], [7, 23, 2], [12, 6, 1], [16, 39, 1], [21, 16, 2], [27, 8, 1], [31, 32, 1], [36, 19, 2], [41, 6, 1], [47, 29, 1], [53, 12, 2], [58, 39, 1], [63, 8, 1], [68, 23, 2], [73, 14, 1], [78, 36, 1], [83, 6, 2], [88, 26, 1], [93, 13, 1], [97, 37, 2], [5, 61, 1], [14, 77, 2], [25, 68, 1], [35, 88, 2], [46, 73, 1], [57, 91, 1], [69, 71, 2], [81, 86, 1], [92, 66, 2],
@@ -68,23 +69,16 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
             </div>
           </div>
 
-          <div className="oath-orbit relative mx-auto aspect-square w-full max-w-[470px]" aria-label="Illustrative network visualization, not live lookup data">
-            <div className="oath-orbit-halo" aria-hidden="true"/>
-            <div className="oath-orbit-ring oath-orbit-ring-a" aria-hidden="true"/><div className="oath-orbit-ring oath-orbit-ring-b" aria-hidden="true"/><div className="oath-orbit-ring oath-orbit-ring-c" aria-hidden="true"/>
-            <svg className="absolute inset-0 m-auto h-[84%] w-[84%] overflow-visible" viewBox="0 0 420 420" fill="none" aria-hidden="true">
-              <path d="M82 131C122 120 131 119 169 167M321 91C289 113 277 135 251 166M68 284C111 274 133 255 168 233M337 291C299 275 284 259 251 235" stroke="url(#orbit-line)" strokeWidth="1" strokeDasharray="3 7"/>
-              <path d="M210 85C252 85 287 103 311 132M335 207C335 251 312 285 278 308M210 335C167 335 133 316 109 287M85 210C85 167 107 134 142 110" stroke="#b6b6b6" strokeOpacity=".24" strokeWidth=".8"/>
-              <defs><linearGradient id="orbit-line"><stop stopColor="#cacaca" stopOpacity="0"/><stop offset=".5" stopColor="#cacaca" stopOpacity=".8"/><stop offset="1" stopColor="#bdbdbd" stopOpacity=".1"/></linearGradient><linearGradient id="shield-fill" x1="158" y1="119" x2="263" y2="303" gradientUnits="userSpaceOnUse"><stop stopColor="#ededed"/><stop offset="1" stopColor="#868686"/></linearGradient></defs>
-              <path d="M210 113l68 27v57c0 53-28 91-68 112-40-21-68-59-68-112v-57l68-27z" fill="url(#shield-fill)" fillOpacity=".13" stroke="#d5d5d5" strokeOpacity=".76" strokeWidth="1.4"/>
-              <path d="M210 132l49 19v46c0 41-19 69-49 87-30-18-49-46-49-87v-46l49-19z" stroke="#cacaca" strokeOpacity=".38"/>
-              <path d="M210 154v97m-24-71h48m-48 47h48" stroke="#e9e9e9" strokeOpacity=".75" strokeWidth="3" strokeLinecap="round"/>
-              <circle cx="186" cy="180" r="6" fill="#a8a8a8"/><circle cx="234" cy="180" r="6" fill="#a8a8a8"/><circle cx="186" cy="227" r="6" fill="#bdbdbd"/><circle cx="234" cy="227" r="6" fill="#bdbdbd"/>
-              {[{x:82,y:131,c:"#cacaca"},{x:321,y:91,c:"#bdbdbd"},{x:68,y:284,c:"#cacaca"},{x:337,y:291,c:"#bdbdbd"},{x:210,y:69,c:"#cacaca"}].map((point, index)=><g key={index}><circle cx={point.x} cy={point.y} r="17" fill={point.c} fillOpacity=".07"/><circle cx={point.x} cy={point.y} r="5" fill={point.c}/><circle cx={point.x} cy={point.y} r="2" fill="white"/></g>)}
-            </svg>
-            <div className="oath-float-card oath-float-card-top"><span className="grid size-8 place-items-center rounded-full border border-white/10 bg-white/[.06] text-zinc-100"><UserRound size={15}/></span><span><b>Profile checks</b><small>Source-by-source context</small></span></div>
-            <div className="oath-float-card oath-float-card-right"><span className="grid size-8 place-items-center rounded-full border border-white/10 bg-white/[.06] text-zinc-100"><Network size={15}/></span><span><b>Connected signals</b><small>Illustrative relationship map</small></span></div>
-            <div className="oath-orbit-caption absolute bottom-[9%] left-1/2 -translate-x-1/2 whitespace-nowrap font-mono text-[8px] uppercase tracking-[.17em] text-white/35">Public information · careful review</div>
-          </div>
+          <figure className="oath-orbit relative mx-auto aspect-square w-full max-w-[470px]" aria-label="Illustrative animated globe and query visualization, not live lookup data">
+            <div className="oath-orbit-halo" aria-hidden="true" />
+            <div className="oath-orbit-ring oath-orbit-ring-a" aria-hidden="true" />
+            <div className="oath-orbit-ring oath-orbit-ring-b" aria-hidden="true" />
+            <div className="oath-orbit-ring oath-orbit-ring-c" aria-hidden="true" />
+            <LiveSignalGlobe className="absolute inset-[6%] z-[1] h-[88%] w-[88%]" scanning={Boolean(query.trim())} />
+            <div className="oath-float-card oath-float-card-top"><span className="grid size-8 place-items-center rounded-full border border-white/10 bg-white/[.06] text-zinc-100"><UserRound size={15}/></span><span><b>Public-source query</b><small>Source-by-source context</small></span></div>
+            <div className="oath-float-card oath-float-card-right"><span className="grid size-8 place-items-center rounded-full border border-white/10 bg-white/[.06] text-zinc-100"><Network size={15}/></span><span><b>Signal mapping</b><small>Illustrative relationship map</small></span></div>
+            <figcaption className="oath-orbit-caption absolute bottom-[9%] left-1/2 -translate-x-1/2 whitespace-nowrap font-mono text-[8px] uppercase tracking-[.17em] text-white/45">Illustrative visualization · not live result data</figcaption>
+          </figure>
         </section>
 
         <section className="relative z-20 mx-auto mt-1 w-full max-w-[730px]" aria-label="Search public information">

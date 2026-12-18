@@ -19,15 +19,31 @@ import type { Notif, WatchItem } from "./store";
 import { ACCOUNT_SIGN_IN_ENABLED, GOOGLE_CLIENT_ID, OAUTH_EXCHANGE_URLS } from "./auth.config";
 
 const TOKEN_KEY = "proxy_gh_token_v1";
-const GIST_KEY = "proxy_gh_gist_v1";
+const GIST_KEY_PREFIX = "proxy_gh_gist_v2:";
 const USER_KEY = "proxy_gh_user_v1";
 const GIST_FILE = "research.sqlite.b64";
 
 const GH_OAUTH_KEY = "proxy_gh_oauth_v1";
 const GUSER_KEY = "proxy_g_user_v1";
-const GFILE_KEY = "proxy_g_file_v1";
+const GFILE_KEY_PREFIX = "proxy_g_file_v2:";
 const GFILE_NAME = "osintape-research.sqlite.b64";
 const GSCOPE = "openid email profile https://www.googleapis.com/auth/drive.file";
+
+try {
+  localStorage.removeItem("proxy_gh_gist_v1");
+  localStorage.removeItem("proxy_g_file_v1");
+} catch { /* browser storage unavailable */ }
+
+function accountCacheKey(provider: Provider): string | null {
+  try {
+    const raw = localStorage.getItem(provider === "github" ? USER_KEY : GUSER_KEY);
+    if (!raw) return null;
+    const user = JSON.parse(raw) as Partial<CloudUser>;
+    if (user.provider !== provider || typeof user.login !== "string" || !user.login.trim()) return null;
+    const suffix = encodeURIComponent(`${provider}:${user.login.trim().toLowerCase()}`);
+    return provider === "github" ? `${GIST_KEY_PREFIX}${suffix}` : `${GFILE_KEY_PREFIX}${suffix}`;
+  } catch { return null; }
+}
 
 export type Provider = "github" | "google";
 export interface CloudUser { login: string; avatar: string; name: string | null; provider: Provider }
@@ -41,6 +57,7 @@ export interface CloudStatus {
   syncing: boolean;
 }
 export interface Snapshot {
+  accountId: string;
   history: LookupRecord[];
   watchlist: WatchItem[];
   notifs: Notif[];
@@ -49,13 +66,15 @@ export interface Snapshot {
 }
 
 const SCHEMA = `
-CREATE TABLE IF NOT EXISTS research (
-  id TEXT PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS research_scoped (
+  account_id TEXT NOT NULL,
+  id TEXT NOT NULL,
   q TEXT NOT NULL,
   type TEXT NOT NULL,
   ts INTEGER NOT NULL,
   ms INTEGER NOT NULL,
-  results TEXT NOT NULL
+  results TEXT NOT NULL,
+  PRIMARY KEY (account_id, id)
 );
 CREATE TABLE IF NOT EXISTS kv (
   k TEXT PRIMARY KEY,
@@ -66,6 +85,7 @@ CREATE TABLE IF NOT EXISTS kv (
 let SQL: SqlJsStatic | null = null;
 let db: SqlJsDatabase | null = null;
 let hydrated = false;
+let hydratedScope: string | null = null;
 let status: CloudStatus = {
   state: "off", user: null, provider: null, lastSync: null, epoch: 0, error: null, syncing: false,
 };
@@ -123,13 +143,24 @@ async function ensureSql(): Promise<SqlJsStatic> {
 
 function openDb(bytes?: Uint8Array): void {
   if (!SQL) throw new Error("sqlite not initialized");
+  const initialize = () => {
+    db!.run(SCHEMA);
+    // Older builds stored every license's records in one unscoped table. Do
+    // not guess which account owned those rows: discard the shared data.
+    db!.run("DROP TABLE IF EXISTS research");
+    db!.run("DELETE FROM kv WHERE k = 'snapshot'");
+  };
   try {
     db = bytes && bytes.length ? new SQL.Database(bytes) : new SQL.Database();
-    db.run(SCHEMA);
+    initialize();
+    hydrated = false;
+    hydratedScope = null;
   } catch {
-    // corrupt payload → fresh database (never lose the session over it)
+    // corrupt payload → fresh, account-scoped database.
     db = new SQL.Database();
-    db.run(SCHEMA);
+    initialize();
+    hydrated = false;
+    hydratedScope = null;
   }
 }
 
@@ -173,7 +204,8 @@ async function getGistContent(id: string): Promise<string | null> {
 }
 
 async function putGist(content: string): Promise<void> {
-  const id = localStorage.getItem(GIST_KEY);
+  const cacheKey = accountCacheKey("github");
+  const id = cacheKey ? localStorage.getItem(cacheKey) : null;
   if (id) {
     try {
       await gh<GistResp>(`/gists/${id}`, {
@@ -183,7 +215,7 @@ async function putGist(content: string): Promise<void> {
       return;
     } catch (e) {
       if ((e as { status?: number }).status !== 404) throw e;
-      localStorage.removeItem(GIST_KEY);
+      if (cacheKey) localStorage.removeItem(cacheKey);
     }
   }
   const g = await gh<GistResp>("/gists", {
@@ -194,7 +226,7 @@ async function putGist(content: string): Promise<void> {
       files: { [GIST_FILE]: { content } },
     }),
   });
-  localStorage.setItem(GIST_KEY, g.id);
+  if (cacheKey) localStorage.setItem(cacheKey, g.id);
 }
 
 export async function connectGitHub(pat: string): Promise<CloudUser> {
@@ -208,7 +240,8 @@ export async function connectGitHub(pat: string): Promise<CloudUser> {
     localStorage.setItem(USER_KEY, JSON.stringify(user));
 
     await ensureSql();
-    const cachedId = localStorage.getItem(GIST_KEY);
+    const gistKey = accountCacheKey("github");
+    const cachedId = gistKey ? localStorage.getItem(gistKey) : null;
     let content = cachedId ? await getGistContent(cachedId) : null;
     let bytes: Uint8Array | undefined;
     if (content) {
@@ -330,16 +363,17 @@ async function driveDownload(id: string): Promise<string | null> {
 }
 
 async function driveUpload(content: string): Promise<void> {
-  const cached = localStorage.getItem(GFILE_KEY);
+  const cacheKey = accountCacheKey("google");
+  const cached = cacheKey ? localStorage.getItem(cacheKey) : null;
   const target = cached || await driveFind();
   if (target) {
     const res = await gfetch(
       `https://www.googleapis.com/upload/drive/v3/files/${target}?uploadType=media`,
       { method: "PATCH", headers: { "Content-Type": "text/plain" }, body: content },
     );
-    if (res.ok) { localStorage.setItem(GFILE_KEY, target); return; }
+    if (res.ok) { if (cacheKey) localStorage.setItem(cacheKey, target); return; }
     if (res.status !== 404) throw new Error(`Drive update failed (${res.status})`);
-    localStorage.removeItem(GFILE_KEY);
+    if (cacheKey) localStorage.removeItem(cacheKey);
   }
   const boundary = "osintape" + Math.random().toString(36).slice(2);
   const meta = JSON.stringify({ name: GFILE_NAME, description: "IntelZ · research database" });
@@ -353,13 +387,14 @@ async function driveUpload(content: string): Promise<void> {
   });
   if (!res.ok) throw new Error(`Drive create failed (${res.status})`);
   const j = await res.json() as { id?: string };
-  if (j.id) localStorage.setItem(GFILE_KEY, j.id);
+  if (j.id && cacheKey) localStorage.setItem(cacheKey, j.id);
 }
 
 async function openGoogleDb(): Promise<void> {
   await ensureSql();
   let bytes: Uint8Array | undefined;
-  const fileId = localStorage.getItem(GFILE_KEY);
+  const cacheKey = accountCacheKey("google");
+  const fileId = cacheKey ? localStorage.getItem(cacheKey) : null;
   try {
     const content = fileId ? await driveDownload(fileId) : await driveFind().then((id) => (id ? driveDownload(id) : null));
     if (content) {
@@ -447,20 +482,27 @@ export function disconnectCloud(): void {
   try { db?.close(); } catch { /* noop */ }
   db = null;
   hydrated = false;
+  hydratedScope = null;
   pendingSnap = null;
   if (syncTimer) { clearTimeout(syncTimer); syncTimer = null; }
   emit({ state: "off", user: null, provider: null, lastSync: null, error: null, syncing: false });
 }
 
 /** Pull the cloud snapshot out of SQLite. Called once per connect by the store. */
-export function cloudLoad(): {
+export function cloudLoad(accountId: string): {
   history: LookupRecord[];
   watchlist: WatchItem[];
   notifs: Notif[];
   opts: EngineOpts | null;
   motion: boolean | null;
 } | null {
-  if (!db || status.state !== "on") return null;
+  if (!db || status.state !== "on" || !/^[A-Za-z0-9_-]{16,128}$/.test(accountId)) return null;
+  if (hydratedScope !== accountId) {
+    hydrated = false;
+    hydratedScope = accountId;
+    if (pendingSnap && pendingSnap.accountId !== accountId) pendingSnap = null;
+    if (syncTimer) { clearTimeout(syncTimer); syncTimer = null; }
+  }
   const out = {
     history: [] as LookupRecord[],
     watchlist: [] as WatchItem[],
@@ -469,7 +511,7 @@ export function cloudLoad(): {
     motion: null as boolean | null,
   };
   try {
-    const rs = db.exec("SELECT id, q, type, ts, ms, results FROM research ORDER BY ts DESC LIMIT 150");
+    const rs = db.exec(`SELECT id, q, type, ts, ms, results FROM research_scoped WHERE account_id = '${accountId}' ORDER BY ts DESC LIMIT 150`);
     for (const row of rs[0]?.values ?? []) {
       const [id, q, type, ts, ms, results] = row;
       if (typeof q !== "string") continue;
@@ -484,7 +526,7 @@ export function cloudLoad(): {
         results: parsed as LookupRecord["results"],
       });
     }
-    const kv = db.exec("SELECT v FROM kv WHERE k = 'snapshot'");
+    const kv = db.exec(`SELECT v FROM kv WHERE k = 'snapshot:${accountId}'`);
     const raw = kv[0]?.values?.[0]?.[0];
     if (typeof raw === "string") {
       const s = JSON.parse(raw) as Partial<Snapshot>;
@@ -503,18 +545,18 @@ export function cloudLoad(): {
 /* ------------------------------ sync ------------------------------- */
 
 function writeSnapshot(snap: Snapshot): void {
-  if (!db) return;
+  if (!db || !/^[A-Za-z0-9_-]{16,128}$/.test(snap.accountId) || hydratedScope !== snap.accountId) return;
   db.run("BEGIN");
   try {
-    db.run("DELETE FROM research");
+    db.run("DELETE FROM research_scoped WHERE account_id = ?", [snap.accountId]);
     for (const r of snap.history) {
       db.run(
-        "INSERT OR REPLACE INTO research (id, q, type, ts, ms, results) VALUES (?, ?, ?, ?, ?, ?)",
-        [r.id, r.q, r.type, r.ts, r.ms, JSON.stringify(r.results)],
+        "INSERT OR REPLACE INTO research_scoped (account_id, id, q, type, ts, ms, results) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [snap.accountId, r.id, r.q, r.type, r.ts, r.ms, JSON.stringify(r.results)],
       );
     }
     db.run("INSERT OR REPLACE INTO kv (k, v) VALUES (?, ?)", [
-      "snapshot",
+      `snapshot:${snap.accountId}`,
       JSON.stringify({ watchlist: snap.watchlist, notifs: snap.notifs, opts: snap.opts, motion: snap.motion }),
     ]);
     db.run("COMMIT");
@@ -557,7 +599,7 @@ export async function cloudSyncNow(): Promise<void> {
 
 /** Debounced write-through: called by the store on every persisted change. */
 export function cloudScheduleSync(snap: Snapshot): void {
-  if (status.state !== "on" || !db || !hydrated) return;
+  if (status.state !== "on" || !db || !hydrated || hydratedScope !== snap.accountId) return;
   pendingSnap = snap;
   if (syncTimer) clearTimeout(syncTimer);
   syncTimer = setTimeout(() => { void cloudSyncNow(); }, 1200);

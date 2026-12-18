@@ -8,13 +8,14 @@ import { Btn, Dot, Tag, Toggle } from "../ui";
 import { ModuleCard, PendingCard, ResultsHeader, organizeResults } from "./Results";
 import { cn } from "../../utils/cn";
 import LookupTraceGraph from "./LookupTraceGraph";
+import LiveSignalGlobe from "../LiveSignalGlobe";
 
 const TYPE_ICONS: Record<string, React.ReactNode> = {
-  auto: <Crosshair size={12} />, email: <AtSign size={12} />, username: <User size={12} />,
+  auto: <Crosshair size={12} />, email: <AtSign size={12} />, username: <User size={12} />, accounts: <Network size={12} />,
   ip: <Server size={12} />, domain: <Globe size={12} />, discord: <MessageCircle size={12} />,
   invite: <Link2 size={12} />, crypto: <Bitcoin size={12} />,
 };
-const ALL_TYPES: SelType[] = ["auto", "username", "email", "ip", "domain", "discord", "invite", "crypto"];
+const ALL_TYPES: SelType[] = ["auto", "username", "accounts", "email", "ip", "domain", "discord", "invite", "crypto"];
 const EXAMPLES = ["torvalds", "8.8.8.8", "github.com", "175928847299117063"];
 const HOME_FEATURES = [
   { icon: Bot, title: "Intel Agent", subtitle: "Route a query conversationally", detail: "Send an identifier and the agent selects a supported lookup type, runs enabled public-source checks, and keeps returned evidence grouped by source.", view: "agent" },
@@ -149,12 +150,27 @@ export default function SearchView() {
 
   return (
     <div className={cn("min-h-full flex flex-col", !hasSession && "justify-center")}>
-      <div className={cn("w-full mx-auto", hasSession ? "max-w-[980px] pt-6" : "max-w-[660px] pb-16")}>
+      <div className={cn("w-full mx-auto", hasSession ? "max-w-[980px] pt-6" : "max-w-[860px] pb-12")}>
 
         {!hasSession && (
-          <h1 className="anim-rise font-disp font-semibold tracking-tight text-center text-[clamp(1.5rem,3.4vw,2.15rem)] mb-8">
-            What would you like to investigate?
-          </h1>
+          <section className="anim-rise mb-2 grid items-center gap-1 sm:grid-cols-[1fr_230px]" aria-label="Authorized research workspace">
+            <div className="relative z-10 text-center sm:text-left">
+              <p className="mb-2 font-mono text-[9px] uppercase tracking-[.18em] text-zinc-300/65">Authorized · public-source research</p>
+              <h1 className="font-disp text-balance text-[clamp(1.55rem,3.5vw,2.35rem)] font-semibold leading-[1.05] tracking-tight text-white">
+                What would you like to investigate?
+              </h1>
+              <p className="mx-auto mt-3 max-w-[480px] text-[12px] leading-5 text-ink-400 sm:mx-0">
+                Search across supported identifiers and inspect the evidence each source returns.
+              </p>
+            </div>
+            <figure className="relative mx-auto aspect-square w-full max-w-[220px]" aria-label="Illustrative animated globe, not live result data">
+              <div className="absolute inset-[10%] rounded-full bg-zinc-100/[.045] blur-2xl" aria-hidden="true" />
+              <LiveSignalGlobe className="absolute inset-0 size-full" scanning={Boolean(q.trim())} />
+              <figcaption className="absolute bottom-[6%] left-1/2 -translate-x-1/2 whitespace-nowrap font-mono text-[7px] uppercase tracking-[.14em] text-ink-500">
+                Illustrative · not live result data
+              </figcaption>
+            </figure>
+          </section>
         )}
 
         {/* ============ query card ============ */}
@@ -165,7 +181,7 @@ export default function SearchView() {
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") run(q); }}
-              placeholder="Search email, username, IP…"
+              placeholder="Search email, username, social accounts, IP…"
               spellCheck={false}
               autoFocus={!hasSession}
               className="flex-1 bg-transparent h-[52px] text-[15px] text-ink-100 placeholder:text-ink-500 min-w-0"
@@ -195,7 +211,7 @@ export default function SearchView() {
 
             {/* type pills */}
             <div className="hidden sm:flex items-center gap-1">
-              {(["auto", "email", "username"] as SelType[]).map((t) => (
+              {(["auto", "email", "username", "accounts"] as SelType[]).map((t) => (
                 <button
                   key={t} onClick={() => setForced(t)}
                   className={cn(
@@ -210,7 +226,7 @@ export default function SearchView() {
                 onClick={() => setPop(pop === "type" ? null : "type")}
                 className={cn(
                   "focusable flex items-center h-8 px-1.5 rounded-lg transition-colors cursor-pointer",
-                  !["auto", "email", "username"].includes(forced) ? "bg-ink-700 text-ink-100 border border-ink-500" : "text-ink-400 hover:text-ink-200",
+                  !(["auto", "email", "username", "accounts"] as SelType[]).includes(forced) ? "bg-ink-700 text-ink-100 border border-ink-500" : "text-ink-400 hover:text-ink-200",
                 )}
                 title="More selector types"
               >
@@ -253,7 +269,7 @@ export default function SearchView() {
                 <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-400 mb-3">Module groups</div>
                 <div className="space-y-3">
                   <Toggle on={opts.live} onChange={(b) => setOpts({ ...opts, live: b })} label="Live public sources" />
-                  <Toggle on={opts.index} onChange={(b) => setOpts({ ...opts, index: b })} label="Presence pattern index" />
+                  <Toggle on={opts.index} onChange={(b) => setOpts({ ...opts, index: b })} label="Manual profile pivots (not probed)" />
                   <Toggle on={opts.pivots} onChange={(b) => setOpts({ ...opts, pivots: b })} label="Dorks & pivot hand-offs" />
                   <Toggle on={opts.breach !== false} onChange={(b) => setOpts({ ...opts, breach: b })} label="Kryptonite email source" />
                 </div>

@@ -3,7 +3,7 @@ import { kryptoniteLookup, DEFAULT_KRYPTONITE_PROXY } from "./kryptonite";
 import type { KryptoniteModule } from "./kryptonite";
 /* ============================= types ============================= */
 
-export type SelType = "auto" | "username" | "email" | "ip" | "domain" | "discord" | "invite" | "crypto";
+export type SelType = "auto" | "username" | "accounts" | "email" | "ip" | "domain" | "discord" | "invite" | "crypto";
 export type ModStatus = "ok" | "warn" | "err" | "run";
 export type EvKind = "cmd" | "info" | "ok" | "warn" | "err";
 
@@ -47,7 +47,7 @@ export interface LookupRecord {
 }
 export interface EngineOpts {
   live: boolean;      // hit public APIs
-  index: boolean;     // heuristic presence sweep
+  index: boolean;     // manual public-profile pivots (not a presence check)
   pivots: boolean;    // dork / pivot cards
   breach?: boolean;   // breach-exposure module (default on; opt out per device)
 }
@@ -131,6 +131,18 @@ export function detectType(raw: string): Exclude<SelType, "auto"> {
 
 export function normalize(raw: string, type: Exclude<SelType, "auto">): string {
   const q = raw.trim();
+  if (type === "accounts" || type === "username") {
+    const withoutAt = q.replace(/^@/, "");
+    if (type === "username") return withoutAt;
+    if (/^https?:\/\//i.test(withoutAt)) {
+      try {
+        const url = new URL(withoutAt);
+        const segment = url.pathname.split("/").filter(Boolean).pop() ?? "";
+        return decodeURIComponent(segment.replace(/^@/, ""));
+      } catch { /* leave invalid URLs for the provider to reject */ }
+    }
+    return withoutAt;
+  }
   if (type === "domain") {
     try {
       if (/^https?:\/\//i.test(q)) return new URL(q).hostname.toLowerCase();
@@ -143,7 +155,7 @@ export function normalize(raw: string, type: Exclude<SelType, "auto">): string {
 }
 
 export const TYPE_LABEL: Record<string, string> = {
-  auto: "Any", username: "Username", email: "Email", ip: "IP", domain: "Domain",
+  auto: "Any", username: "Username", accounts: "Social accounts", email: "Email", ip: "IP", domain: "Domain",
   discord: "Discord ID", invite: "Invite", crypto: "Address",
 };
 
@@ -305,7 +317,6 @@ const PLATFORMS: Array<[string, (u: string) => string]> = [
   ["Pastebin", (u) => `https://pastebin.com/u/${u}`],
   ["Bluesky", (u) => `https://bsky.app/profile/${u}`],
   ["Linktree", (u) => `https://linktr.ee/${u}`],
-  ["Twitch", (u) => `https://www.twitch.tv/${u}`],
   ["DeviantArt", (u) => `https://deviantart.com/${u}`],
   ["Patreon", (u) => `https://patreon.com/${u}`],
   ["Snapchat", (u) => `https://snapchat.com/add/${u}`],
@@ -313,26 +324,16 @@ const PLATFORMS: Array<[string, (u: string) => string]> = [
 ];
 
 function sweepModule(q: string): ModuleResult {
-  const rows: Row[] = [];
-  const links: PivotLink[] = [];
-  let hits = 0;
-  for (const [name, fn] of PLATFORMS) {
-    const r = seedRand(q.toLowerCase() + "::" + name);
-    const present = r() < 0.52;
-    if (present) {
-      hits++;
-      rows.push({ k: name, v: `probable · ${Math.round(58 + r() * 39)}%` });
-      links.push({ label: name.split(" ")[0], url: fn(encodeURIComponent(q)) });
-    } else {
-      rows.push({ k: name, v: "no signal" });
-    }
-  }
+  const links = PLATFORMS.map(([name, profileUrl]) => ({
+    label: name,
+    url: profileUrl(encodeURIComponent(q)),
+  }));
   return {
-    id: uid(), title: "Presence sweep", source: "pattern index",
-    status: hits > 0 ? "ok" : "warn",
-    conf: Math.min(96, 40 + hits * 3),
-    rows, links: links.slice(0, 14),
-    tags: [`${hits}/${PLATFORMS.length} probable`],
+    id: uid(), title: "Profile pivots", source: "manual links", status: "warn",
+    rows: [{ k: "source checks", v: "not run — open a profile link to verify manually" }],
+    links,
+    note: "These are navigation links only. No profile-existence check or identity match was made.",
+    tags: ["not probed"],
   };
 }
 
@@ -439,11 +440,14 @@ function githubMod(q: string): Mod {
         tags: ["account confirmed"],
       };
     } catch (e: any) {
-      const gone = String(e.message).includes("404") || String(e.message).includes("403");
+      const message = String(e?.message ?? "");
+      const notFound = /HTTP 404\b/.test(message);
+      const limited = /HTTP 403\b|HTTP 429\b/.test(message);
       return {
-        id: uid(), title: "GitHub", source: "live", status: gone ? "warn" : "err",
-        rows: [{ k: "account", v: gone ? "not found / rate-limited" : "source unreachable" }],
+        id: uid(), title: "GitHub", source: "live", status: notFound || limited ? "warn" : "err",
+        rows: [{ k: "account", v: notFound ? "not found on GitHub" : limited ? "rate-limited or access-restricted; not a negative result" : "source unavailable" }],
         links: [{ label: "Open profile", url: `https://github.com/${encodeURIComponent(q)}` }],
+        note: limited ? "The API refused this request; account existence was not determined." : undefined,
       };
     }
   };
@@ -815,19 +819,12 @@ function kryptoniteModuleMod(query: string, module: KryptoniteModule): Mod {
     try {
       const data = await kryptoniteLookup(DEFAULT_KRYPTONITE_PROXY, module, query);
       const rows = data.result.rows.map(({ k, v, mono }) => ({ k, v, ...(mono ? { mono } : {}) }));
-      if (module !== "username") {
-        for (const extra of data.extras ?? []) {
-          const value = typeof extra.value === "string" ? extra.value : JSON.stringify(extra.value);
-          rows.push({ k: extra.name, v: String(value) });
-        }
-      }
-      const list = module === "username" ? [] : (data.groups ?? []).flatMap((group) => group.records.map((record) => ({
-        a: `${group.name}: ${typeof record === "string" ? record : JSON.stringify(record)}`,
-      })));
+      // Every Kryptonite module renders through the sectioned evidence card:
+      // profile details plus source-grouped records, never raw JSON in rows/list.
       return {
         id: uid(), title: `Kryptonite · ${module[0].toUpperCase()}${module.slice(1)}`, source: "Kryptonite", status: data.result.status,
-        rows, list, note: data.result.note, tags: data.result.tags,
-        ...(module === "username" ? { kryptoniteEvidence: kryptoniteEvidence(data) } : {}),
+        rows, list: [], note: data.result.note, tags: data.result.tags,
+        kryptoniteEvidence: kryptoniteEvidence(data),
       };
     } catch (error) {
       return { id: uid(), title: `Kryptonite · ${module[0].toUpperCase()}${module.slice(1)}`, source: "Kryptonite", status: "err",
@@ -984,10 +981,10 @@ function rdapMod(domain: string): Mod {
       const registrar = j.entities?.find((x: any) => x.roles?.includes("registrar"));
       const regName = registrar?.vcardArray?.[1]?.find((v: any[]) => v[0] === "fn")?.[3];
       const rows: Row[] = [
-        { k: "registered", v: ev("registration") ?? "redacted", mono: true },
-        { k: "expires", v: ev("expiration") ?? "redacted", mono: true },
+        { k: "registered", v: ev("registration") ?? "not published", mono: true },
+        { k: "expires", v: ev("expiration") ?? "not published", mono: true },
         { k: "changed", v: ev("last changed") ?? "—", mono: true },
-        { k: "registrar", v: regName ?? "redacted" },
+        { k: "registrar", v: regName ?? "not published" },
         { k: "status", v: (j.status ?? []).slice(0, 3).join(", ") || "—", mono: true },
       ];
       const ns = (j.nameservers ?? []).map((n: any) => String(n.ldhName).toLowerCase()).slice(0, 4);
@@ -1400,10 +1397,11 @@ function blueskyMod(q: string): Mod {
         links: [{ label: "Profile", url: `https://bsky.app/profile/${j.handle ?? q}` }],
         tags: ["account confirmed"],
       };
-    } catch {
+    } catch (error) {
+      const missing = /HTTP 400\b|HTTP 404\b/.test(String((error as Error)?.message ?? ""));
       return {
-        id: uid(), title: "Bluesky", source: "live api", status: "warn",
-        rows: [{ k: "account", v: "no bluesky profile at this handle" }],
+        id: uid(), title: "Bluesky", source: "live api", status: missing ? "warn" : "err",
+        rows: [{ k: "account", v: missing ? "no matching profile returned" : "public API unavailable; no negative result" }],
         links: [{ label: "Bluesky", url: `https://bsky.app/profile/${encodeURIComponent(q)}` }],
       };
     }
@@ -2124,13 +2122,30 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
   const live = (name: string, fn: Mod) => { if (opts.live) mods.push({ name, run: fn }); };
   const pivot = (name: string, make: () => ModuleResult) => { if (opts.pivots) mods.push({ name, run: async () => make() }); };
 
+  const accountChecks = () => {
+    const addAccountCheck = (name: string, run: Mod) => live(name, async () => {
+      const result = await run();
+      const caveat = "A result is specific to this platform; a matching handle alone does not establish that accounts belong to the same person.";
+      return { ...result, note: [result.note, caveat].filter(Boolean).join(" ") };
+    });
+    addAccountCheck("GitHub", githubMod(q));
+    addAccountCheck("GitLab", gitlabMod(q));
+    addAccountCheck("Reddit", redditMod(q));
+    addAccountCheck("Bluesky", blueskyMod(q));
+    addAccountCheck("TikTok", tiktokLiveMod(q));
+    addAccountCheck("Roblox", async () => robloxLookup(q));
+    addAccountCheck("Keybase", keybaseMod(q));
+  };
+
   switch (type) {
     case "username":
-      // Username searches are intentionally a single, source-bounded request.
-      // Kryptonite's username response can include both profile objects and
-      // leak/corpus records; the adapter renders both without adding other
-      // platform probes, search-engine pivots, or presence sweeps.
+      // The auto/username path includes real profile-source checks; results
+      // confirm only the specific platform account, never cross-platform identity.
+      accountChecks();
       live("Kryptonite · Username", kryptoniteModuleMod(q, "username"));
+      break;
+    case "accounts":
+      accountChecks();
       break;
     case "email":
       live("anatomy + mx", emailCoreMod(q));
@@ -2171,7 +2186,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       live("chain footprint", cryptoMod(q));
       break;
   }
-  return only ? mods.filter((m) => only.includes(m.name)) : mods;
+  return only ? mods.filter((m) => only.some((name) => name.toLowerCase() === m.name.toLowerCase())) : mods;
 }
 
 export async function runLookup(

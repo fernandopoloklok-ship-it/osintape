@@ -10,7 +10,7 @@
  * or are documented as credential/leaked-data searches.
  *
  * GET /api/kryptonite?module=email&q=user@example.com
- *   -> { ok, module, found, count, records, usage }; credential values are masked for safety
+ *   -> { ok, module, found, count, records, usage }; credential values pass through unmasked
  *   501 no KRYP_API_KEY, 400 bad module/query, 401/403/429 forwarded, 502 other
  */
 
@@ -431,41 +431,17 @@ export default async function handler(req: any, res: any) {
     }
     const raw: any = module === "social" ? mergeAnswers(answers) : mergeAnswers(good);
 
-    // Ignore client-supplied `creds=1`: sensitive credential values must be
-    // redacted at the server boundary, not just hidden in React.
-    const SECRET_FIELD = /pass(?:word|wd)?|pwd|hash|cookie|token|session|auth|secret|autofill|credential|authorization|refresh|(?:api|private)[_-]?key/i;
-    const halfMask = (raw: unknown, field: string): unknown => {
-      if (raw === null || raw === undefined) return raw;
-      if (typeof raw === "object") return scrub(raw);
-      const value = String(raw);
-      const at = field.toLowerCase().includes("email") || field.toLowerCase() === "mail" ? value.lastIndexOf("@") : -1;
-      if (at > 0) {
-        const local = value.slice(0, at);
-        const visible = Math.floor(local.length / 2);
-        return `${local.slice(0, visible)}${"*".repeat(Math.max(1, local.length - visible))}@${value.slice(at + 1)}`;
-      }
-      const visible = Math.floor(value.length / 2);
-      return `${value.slice(0, visible)}${"*".repeat(Math.max(1, Math.min(32, value.length - visible)))}`;
-    };
-    /** Keep credential field names as evidence, but mask at least half of each
-     * value. A license session does not disable this safety boundary. */
+    /** Transport bounds only: nesting depth, per-record field count, and string
+     * length. Credential values pass through in full — the licensed operator
+     * sees exactly what the source returned. */
     function scrub(v: unknown, depth = 0): unknown {
       if (depth > 6) return "[truncated]";
       if (Array.isArray(v)) return v.map((item) => scrub(item, depth + 1));
       if (v && typeof v === "object") {
         const out: Record<string, unknown> = {};
-        const credentialFields: string[] = [];
         const entries = Object.entries(v as Record<string, unknown>);
-        for (const [k, val] of entries.slice(0, 80)) {
-          if (SECRET_FIELD.test(k)) {
-            out[k] = halfMask(val, k);
-            credentialFields.push(k.toLowerCase());
-          } else out[k] = scrub(val, depth + 1);
-        }
+        for (const [k, val] of entries.slice(0, 80)) out[k] = scrub(val, depth + 1);
         if (entries.length > 80) out.fields_truncated = entries.length - 80;
-        const prior = (v as Record<string, unknown>).redacted;
-        const priorRedacted = Array.isArray(prior) ? prior.filter((item): item is string => typeof item === "string").slice(0, 80) : [];
-        if (priorRedacted.length || credentialFields.length) out.redacted = [...new Set([...priorRedacted, ...credentialFields])];
         return out;
       }
       if (typeof v === "string" && v.length > 2000) return `${v.slice(0, 2000)}…`;
@@ -625,8 +601,8 @@ export default async function handler(req: any, res: any) {
         existing.truncated = existing.count - returned.length;
       }
     }
-    // All authenticated license sessions use the same response budget. Secret
-    // values remain masked; rows from returned sources are otherwise included.
+    // All authenticated license sessions use the same response budget. Rows
+    // from returned sources are included within the transport caps.
     const visibleSources = sources;
     const omittedSources = 0;
     let rowBudget = MAX_TOTAL_ROWS;

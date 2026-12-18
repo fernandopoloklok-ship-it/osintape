@@ -3,6 +3,7 @@ import { Activity, AlertTriangle, AtSign, Database, Layers3, Search, ShieldCheck
 import type { BreachResult } from "../../lib/breach";
 import type { KryptoniteLookupResult } from "../../lib/kryptonite";
 import { cn } from "../../utils/cn";
+import LiveSignalGlobe from "../LiveSignalGlobe";
 import { ExpandableGraphRecord, sectionOf } from "./ExposureGraphParts";
 
 type SourceNode = { id: string; name: string; records: unknown[]; reported: number; section: "stealer" | "breach" | "social" | "other" };
@@ -31,8 +32,8 @@ function AnimatedCount({ value }: { value: number }) {
   return <span aria-label={value.toLocaleString()}>{Math.round(count).toLocaleString()}</span>;
 }
 
-export default function EmailExposureDashboard({ data, summary, target, showCredentials }: {
-  data: KryptoniteLookupResult | null; summary: BreachResult; target: string; showCredentials: boolean;
+export default function EmailExposureDashboard({ data, summary, target }: {
+  data: KryptoniteLookupResult | null; summary: BreachResult; target: string;
 }) {
   const groups = data?.groups ?? [];
   const extras = data?.extras ?? [];
@@ -68,6 +69,7 @@ export default function EmailExposureDashboard({ data, summary, target, showCred
     return Object.keys(row).some((key) => /password|passwd|pwd|token|cookie|secret|credential/i.test(key))
       || (Array.isArray(row.redacted) && row.redacted.length > 0);
   }).length, 0);
+
   const categoryTotals = ["breach", "stealer", "social", "other"].map((section) => {
     const statValue = section === "breach" ? data?.stats?.breaches : section === "stealer" ? data?.stats?.stealer : section === "social" ? data?.stats?.social : data?.stats?.platforms;
     const fallback = groups.filter((group) => sectionOf(group.name, group.records) === section)
@@ -124,8 +126,8 @@ export default function EmailExposureDashboard({ data, summary, target, showCred
       <div className="grid gap-3 xl:grid-cols-[minmax(0,1.55fr)_minmax(260px,.75fr)]">
         <section className="overflow-hidden rounded-2xl border border-ink-700 bg-ink-950/80">
           <div className="flex flex-wrap items-center gap-3 border-b border-ink-800 px-4 py-3">
-            <span className="grid size-8 place-items-center rounded-lg bg-white/[.04] text-ink-100"><Activity size={15} /></span>
-            <div className="min-w-0 flex-1"><h3 className="text-xs font-semibold text-ink-100">Source relationship map</h3><p className="mt-0.5 text-[10px] text-ink-500">Choose a source node to inspect its returned records</p></div>
+            <span className="size-10 shrink-0 overflow-hidden rounded-full border border-sky-300/20 bg-black/80 shadow-[0_0_24px_rgba(70,145,230,.12)]"><LiveSignalGlobe className="size-full" /></span>
+            <div className="min-w-0 flex-1"><h3 className="text-xs font-semibold text-ink-100">Source relationship map</h3><p className="mt-0.5 text-[10px] text-ink-500">Globe is illustrative; select a source to inspect returned records</p></div>
             <span className="font-mono text-[9px] text-ink-500">{graphNodes.length} node{graphNodes.length === 1 ? "" : "s"}</span>
           </div>
           <div className="overflow-x-auto p-3 sm:p-4">
@@ -185,7 +187,7 @@ export default function EmailExposureDashboard({ data, summary, target, showCred
           <label className="relative block w-full sm:w-56"><Search size={12} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-500"/><input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="Filter returned fields" className="h-8 w-full rounded-lg border border-ink-700 bg-ink-950 pl-8 pr-3 text-[10px] text-ink-100 placeholder:text-ink-600 focus:border-ink-400 focus:outline-none" /></label>
         </header>
         <div className="max-h-[520px] space-y-1.5 overflow-auto p-3">
-          {rows.length ? rows.map((record, index) => <ExpandableGraphRecord key={`${selected.id}:${index}`} record={record} index={index} source={selected.name} showCredentials={showCredentials} />)
+          {rows.length ? rows.map((record, index) => <ExpandableGraphRecord key={`${selected.id}:${index}`} record={record} index={index} source={selected.name} />)
             : <div className="grid min-h-28 place-items-center rounded-xl border border-dashed border-ink-800 p-5 text-center"><div><Database size={19} className="mx-auto mb-2 text-ink-600"/><p className="text-xs text-ink-400">{selected.records.length ? "No records match that filter." : "This source returned no row details."}</p><p className="mt-1 text-[10px] text-ink-600">Counts and record details are kept separate; a count alone does not reveal rows.</p></div></div>}
         </div>
       </section>
