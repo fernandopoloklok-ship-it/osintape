@@ -41,6 +41,10 @@ const PROBES = [
   { name: "telegram lookup gate", path: "/api/kryptonite?module=telegram&q=x", method: "GET", expect: [400] },
   { name: "social lookup gate", path: "/api/kryptonite?module=social&q=x", method: "GET", expect: [400] },
   { name: "ip lookup gate", path: "/api/kryptonite?module=ip&q=x", method: "GET", expect: [400] },
+  { name: "phone lookup gate", path: "/api/kryptonite?module=phone&q=invalid", method: "GET", expect: [400] },
+  { name: "discord lookup gate", path: "/api/kryptonite?module=discord&q=invalid", method: "GET", expect: [400] },
+  { name: "roblox lookup gate", path: "/api/kryptonite?module=roblox&q=x", method: "GET", expect: [400] },
+  { name: "domain lookup gate", path: "/api/kryptonite?module=domain&q=invalid", method: "GET", expect: [400] },
   { name: "diagnostics", path: "/api/diag?format=json", method: "GET", expect: [200] },
 ];
 

@@ -17,8 +17,12 @@
 import { allowLookup, allowRequest, consumeLookupTicket } from "./_security.js";
 import { hasValidLicense, licenseTokenFromRequest, verifyLicenseToken } from "./_license.js";
 
+// Password and Minecraft stay refused: plaintext password search is out of
+// scope for this deployment. Discord ID, Roblox and domain are enabled so
+// every lookup plan can surface source-labeled breach/credential rows.
 const ALLOWED = new Set([
   "email", "username", "name", "footprint", "telegram", "social", "ip", "phone",
+  "discord", "roblox", "domain",
 ]);
 
 /**
@@ -81,7 +85,11 @@ function queryProblem(module: string, raw: string): string | null {
     return null;
   }
   if (module === "social") {
-    if (!HANDLE.test(q)) return "a handle is 2-64 characters: letters, numbers, dot, underscore or hyphen";
+    // The social fan-out accepts a public username, and — for full-name
+    // identity lookups — a person's name to probe across platforms.
+    const looksName = q.length >= 2 && q.length <= 100 && /\s/.test(q)
+      && /^[\p{L}\p{M}][\p{L}\p{M}'’.\- ]*$/u.test(q);
+    if (!HANDLE.test(q) && !looksName) return "a handle is 2-64 characters: letters, numbers, dot, underscore or hyphen — or a full name of 2-100 characters";
     return null;
   }
   if (module === "phone") {
@@ -96,6 +104,18 @@ function queryProblem(module: string, raw: string): string | null {
     if (m.slice(1).some((n) => Number(n) > 255)) return "each part of an IPv4 address must be 0-255";
     return null;
   }
+  if (module === "discord") {
+    if (!/^\d{17,20}$/.test(q)) return "a Discord user ID is 17-20 digits (copy it from the profile)";
+    return null;
+  }
+  if (module === "roblox") {
+    if (!HANDLE.test(q)) return "a Roblox username is 2-64 characters: letters, numbers, dot, underscore or hyphen";
+    return null;
+  }
+  if (module === "domain") {
+    if (!/^(?!-)[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+$/i.test(q)) return "a domain looks like example.com — letters, numbers and hyphens separated by a dot";
+    return null;
+  }
   return `unknown module "${module}"`;
 }
 
@@ -107,11 +127,14 @@ function queryProblem(module: string, raw: string): string | null {
 const HANDLE_SHAPE: Record<string, string> = {
   email: "a complete Latin-script email address (name@domain.tld)",
   username: "a handle of 2-64 letters, numbers, dot, underscore or hyphen",
-  social: "a single handle — not a display name and not a URL",
+  social: "a public username or a person's full name",
   telegram: "a Telegram username of 5-32 letters, numbers or underscore",
   name: "a person's full name, 2-100 characters",
   footprint: "either an email address or a handle",
   ip: "a public IPv4 address written as four dotted numbers",
+  discord: "a Discord user ID of 17-20 digits",
+  roblox: "a Roblox username of 2-64 letters, numbers, dot, underscore or hyphen",
+  domain: "a domain like example.com",
 };
 
 /**
@@ -313,7 +336,7 @@ export default async function handler(req: any, res: any) {
   // Give slow searches a retry window below the deployment's 300s function
   // limit, while reserving enough time per attempt that one slow response does
   // not consume the whole window and starve all retries.
-  const SLOW = new Set(["email", "username", "name", "footprint", "social"]);
+  const SLOW = new Set(["email", "username", "name", "footprint", "social", "roblox"]);
   const budget = SLOW.has(module) ? 280000 : 40000;
 
   // Dedupe fan-out paths so one query does not double-bill an upstream route.

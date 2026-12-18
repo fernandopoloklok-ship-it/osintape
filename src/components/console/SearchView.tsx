@@ -11,12 +11,12 @@ import LookupTraceGraph from "./LookupTraceGraph";
 import LiveSignalGlobe from "../LiveSignalGlobe";
 
 const TYPE_ICONS: Record<string, React.ReactNode> = {
-  auto: <Crosshair size={12} />, email: <AtSign size={12} />, username: <User size={12} />, accounts: <Network size={12} />,
+  auto: <Crosshair size={12} />, email: <AtSign size={12} />, username: <User size={12} />, name: <Fingerprint size={12} />, accounts: <Network size={12} />,
   phone: <Phone size={12} />, ip: <Server size={12} />, domain: <Globe size={12} />, discord: <MessageCircle size={12} />,
   invite: <Link2 size={12} />, crypto: <Bitcoin size={12} />,
 };
-const ALL_TYPES: SelType[] = ["auto", "username", "accounts", "email", "phone", "ip", "domain", "discord", "invite", "crypto"];
-const EXAMPLES = ["torvalds", "8.8.8.8", "+639171234567", "github.com", "175928847299117063"];
+const ALL_TYPES: SelType[] = ["auto", "username", "name", "accounts", "email", "phone", "ip", "domain", "discord", "invite", "crypto"];
+const EXAMPLES = ["torvalds", "Ada Lovelace", "8.8.8.8", "+639171234567", "github.com", "175928847299117063"];
 const HOME_FEATURES = [
   { icon: Bot, title: "Intel Agent", subtitle: "Route a query conversationally", detail: "Send an identifier and the agent selects a supported lookup type, runs enabled public-source checks, and keeps returned evidence grouped by source.", view: "agent" },
   { icon: Network, title: "Email footprint", subtitle: "Inspect address anchors and hand-offs", detail: "Review the email lookup flow for address anatomy, MX records, Gravatar anchors, and available exposure hand-offs.", view: "email" },
@@ -176,7 +176,7 @@ export default function SearchView() {
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") run(q); }}
-              placeholder="Search email, username, phone number, social accounts, IP…"
+              placeholder="Search email, username, full name, phone number, social accounts, IP…"
               spellCheck={false}
               autoFocus={!hasSession}
               className="flex-1 bg-transparent h-[52px] text-[15px] text-ink-100 placeholder:text-ink-500 min-w-0"
