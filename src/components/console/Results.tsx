@@ -224,6 +224,36 @@ function KryptoniteEvidenceCard({ r }: { r: ModuleResult }) {
     </div>}
     {r.note && <p className="border-b border-ink-800 px-3.5 py-3 text-[10px] leading-relaxed text-ink-400">{r.note}</p>}
     <div className="space-y-3 p-3">
+      {evidence.accounts.length > 0 && <section aria-label="Found accounts" className="overflow-hidden rounded-xl border border-zinc-200/10 bg-zinc-300/[.025]">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-200/[.08] px-3 py-2">
+          <div className="min-w-0">
+            <h4 className="text-[11px] font-semibold text-zinc-100">Found accounts</h4>
+            <p className="mt-0.5 text-[9px] text-ink-500">Name, bio and profile for each account the source returned — candidate evidence only, not verified identity matches.</p>
+          </div>
+          <span className="font-mono text-[9px] text-ink-500">{evidence.accounts.length} {evidence.accounts.length === 1 ? "account" : "accounts"}</span>
+        </header>
+        <div className="grid grid-cols-1 gap-2 p-2 lg:grid-cols-2">
+          {evidence.accounts.map((account, index) => (
+            <article key={`${account.platform}-${index}`} className="min-w-0 overflow-hidden rounded-lg border border-white/[.075] bg-black/[.12]">
+              <header className="flex items-center gap-2 border-b border-white/[.055] px-3 py-1.5">
+                <span className="min-w-0 flex-1 truncate text-[9px] font-semibold uppercase tracking-wide text-ink-400">{account.platform.replace(/[_-]+/g, " ")}</span>
+                <span className="shrink-0 font-mono text-[8px] uppercase tracking-wide text-ink-600">account</span>
+              </header>
+              <dl className="px-3 py-0.5">
+                {account.fields.map((field, fieldIndex) => {
+                  const safeUrl = /url|link|profile/i.test(field.label) ? safeExternalUrl(field.value) : undefined;
+                  return <div key={`${field.label}-${fieldIndex}`} className="grid min-w-0 grid-cols-[minmax(72px,0.34fr)_1fr] gap-2 border-b border-white/[.055] py-1.5 last:border-0">
+                    <dt className="text-[10px] font-medium text-ink-500">{field.label}</dt>
+                    <dd className="min-w-0 break-words text-[11px] leading-relaxed text-ink-100">
+                      {safeUrl ? <a href={safeUrl} target="_blank" rel="noreferrer" className="underline decoration-zinc-300/30 underline-offset-2 hover:text-zinc-100">{field.value}</a> : field.value}
+                    </dd>
+                  </div>;
+                })}
+              </dl>
+            </article>
+          ))}
+        </div>
+      </section>}
       {evidence.profiles.length > 0 && <section aria-label="Returned profile details" className="overflow-hidden rounded-xl border border-zinc-200/10 bg-zinc-300/[.025]">
         <header className="border-b border-zinc-200/[.08] px-3 py-2">
           <h4 className="text-[11px] font-semibold text-zinc-100">Profile details</h4>
@@ -270,7 +300,7 @@ function KryptoniteEvidenceCard({ r }: { r: ModuleResult }) {
           </div>;
         })}
       </section>}
-      {!evidence.profiles.length && !evidence.groups.some((group) => group.count > 0 || group.returned > 0) && <p className="rounded-lg border border-white/[.055] px-3 py-3 text-[10px] leading-relaxed text-ink-500">Kryptonite returned no profile or corpus details for this {moduleLabel} query. That is not proof the information is absent elsewhere.</p>}
+      {!evidence.profiles.length && !evidence.accounts.length && !evidence.groups.some((group) => group.count > 0 || group.returned > 0) && <p className="rounded-lg border border-white/[.055] px-3 py-3 text-[10px] leading-relaxed text-ink-500">Kryptonite returned no profile or corpus details for this {moduleLabel} query. That is not proof the information is absent elsewhere.</p>}
     </div>
     <footer className="border-t border-ink-800 px-3.5 py-2 font-mono text-[9px] text-ink-600">Source: Kryptonite · {moduleLabel} module · candidate data only</footer>
   </Panel>;

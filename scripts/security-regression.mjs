@@ -991,6 +991,36 @@ try {
   assert.ok(emailKryptonite.kryptoniteEvidence.profiles.some((profile) => profile.fields.some((field) => field.value === 'Sample Person')),
     'email profile objects are rendered as structured profile details');
 
+  // Found accounts render as dedicated cards with name/bio/profile rows —
+  // and credential rows never leave their corpus sections.
+  const priorAccountFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({
+    ok: true, module: 'name', found: true, count: 3,
+    records: [
+      { source_name: 'Instagram scrape', platform: 'instagram', username: 'ada.lovelace', name: 'Ada Lovelace', bio: 'Analyst of the Analytical Engine', url: 'https://instagram.com/ada.lovelace' },
+      { source_name: 'Stealer Logs', username: 'ada', password: 'hunter2' },
+    ],
+    platforms: [{ site: 'github', url: 'https://github.com/ada' }, { site: 'linkedin', url: 'https://linkedin.com/in/ada' }],
+  }) });
+  const nameEvidenceResult = await planModules('Ada Lovelace', 'name', DEFAULT_OPTS).find((module) => module.name === 'Kryptonite · Name').run();
+  globalThis.fetch = priorAccountFetch;
+  const foundAccounts = nameEvidenceResult.kryptoniteEvidence.accounts;
+  assert.equal(foundAccounts.length, 3, 'account-shaped hits are extracted as dedicated account cards');
+  const instagramAccount = foundAccounts.find((account) => account.platform === 'instagram');
+  assert.ok(instagramAccount, 'record accounts carry their platform as the card heading');
+  assert.deepEqual(instagramAccount.fields.map((field) => field.label), ['Name', 'Username', 'Bio', 'URL'],
+    'account card rows lead with name, then bio and profile link');
+  assert.ok(!instagramAccount.fields.some((field) => field.label === 'Platform'), 'the platform heading is not repeated as a row');
+  const githubAccount = foundAccounts.find((account) => account.platform === 'github');
+  assert.deepEqual(githubAccount.fields.map((field) => field.label), ['URL'], 'platform-link extras become profile-link cards');
+  assert.ok(!foundAccounts.some((account) => account.fields.some((field) => field.label === 'Password')),
+    'credential rows never render as account cards');
+  assert.ok(nameEvidenceResult.kryptoniteEvidence.groups.some((group) => group.name === 'Instagram scrape')
+    && nameEvidenceResult.kryptoniteEvidence.groups.some((group) => group.name === 'Stealer Logs'),
+    'corpus groups keep every record for the sectioned evidence');
+  assert.ok(!nameEvidenceResult.kryptoniteEvidence.profiles.some((profile) => profile.name === 'platforms'),
+    'consumed platform extras leave Profile details so nothing renders twice');
+
   // Advanced email trace: profile fan-out, chained name lookup, derived-handle probe.
   const emailTraceNames = emailPlan.map((module) => module.name);
   assert.ok(emailTraceNames.includes('Kryptonite · Profiles') && emailTraceNames.includes('Kryptonite · Name'),
@@ -1259,7 +1289,7 @@ try {
     assert.ok(!/r\.list\.slice\(0,\s*[36]\)/.test(results), 'result record lists are not capped to a preview');
     assert.ok(!/More details/.test(results), 'credential records do not require opening a details disclosure');
     assert.ok(/Discord evidence/.test(results), 'Discord results use a dedicated evidence-first card');
-    assert.ok(/KryptoniteEvidenceCard/.test(results) && /Profile details/.test(results) && /Leak & corpus records/.test(results), 'Kryptonite results use readable profile and sectioned record cards instead of raw JSON dumps');
+    assert.ok(/KryptoniteEvidenceCard/.test(results) && /Found accounts/.test(results) && /Name, bio and profile/.test(results) && /Profile details/.test(results) && /Leak & corpus records/.test(results), 'Kryptonite results use found-account cards, readable profile sections and sectioned record cards instead of raw JSON dumps');
     assert.ok(/kryptoniteGroupSection/.test(results) && /Stealer logs/.test(results) && /Breach records/.test(results), 'email and username search results are organized into the same sections as breach lookup');
     assert.ok(/group\.records\.map/.test(results) && /group\.count > group\.returned/.test(results), 'all returned source rows are rendered and unreturned counts are disclosed');
     assert.ok(/organizeResults/.test(results), 'shared result ordering keeps primary evidence ahead of search pivots');
