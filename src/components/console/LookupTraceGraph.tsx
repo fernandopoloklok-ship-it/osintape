@@ -51,7 +51,6 @@ export default function LookupTraceGraph({ target, names, results, running }: {
               <LiveSignalGlobe className="size-full" scanning={running} />
             </div>
           </foreignObject>
-          <text x="112" y={rootY + 42} fill="#a1a1a1" fontSize="10">{target.length > 16 ? `${target.slice(0, 14)}…` : target}</text>
         </svg>
       </div>
       {activeResult && <div className="mx-3 mb-3 rounded-xl border border-ink-750 bg-ink-950/70 p-3" aria-live="polite">

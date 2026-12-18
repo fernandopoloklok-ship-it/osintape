@@ -158,7 +158,6 @@ export default function EmailExposureDashboard({ data, summary, target }: {
                   <LiveSignalGlobe className="size-full" />
                 </div>
               </foreignObject>
-              <text x="10" y={rootY + 42} fill="#737373" fontSize="9">{target.length > 19 ? `${target.slice(0, 17)}…` : target}</text>
             </svg>
           </div>
         </section>
