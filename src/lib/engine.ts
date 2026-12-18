@@ -21,6 +21,8 @@ export interface KryptoniteDisplayGroup {
 }
 export interface KryptoniteEvidence {
   profiles: Array<{ name: string; fields: KryptoniteDisplayField[] }>;
+  /** Account-shaped hits (platform, name, bio, profile link) shown as cards. */
+  accounts: Array<{ platform: string; name: string; fields: KryptoniteDisplayField[] }>;
   groups: KryptoniteDisplayGroup[];
 }
 
@@ -911,10 +913,94 @@ function evidenceFields(value: unknown, sourceName?: string): Array<{ label: str
   return fields.sort((a, b) => priority(a.label) - priority(b.label) || a.label.localeCompare(b.label));
 }
 
+/* Account-shaped hits (platform, name, bio, profile link) surface as their
+ * own cards instead of being buried in generic field rows. Detection is
+ * conservative: credential-bearing rows never qualify — stolen passwords stay
+ * in the stealer/breach sections where they belong. */
+const ACCOUNT_IDENTITY = /^(?:name|display name|full name|username|handle|screen name|nickname)$/i;
+const ACCOUNT_NAME = /^(?:name|display name|full name)$/i;
+const ACCOUNT_HANDLE = /^(?:username|handle|screen name)$/i;
+const ACCOUNT_BIO = /^(?:bio|about|about me|description|headline|tagline|summary)$/i;
+const ACCOUNT_URL = /^(?:url|profile url|profile link|link|website|homepage|uri)$/i;
+const ACCOUNT_PLATFORM = /^(?:platform|site|network|service|provider|app)$/i;
+const ACCOUNT_CREDENTIAL = /pass(?:word|wd)?|pwd|hash|cookie|token|secret|credential|session/i;
+const ACCOUNT_CONTAINER = /platform|account|social|link|profile/i;
+
+/** Leaf label after any nesting prefix ("Profile · Username" → "Username"). */
+const leafLabel = (label: string): string => label.split("·").pop()!.trim();
+
+function accountFrom(item: unknown, platformFallback: string, sourceName: string, loose: boolean) {
+  if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+  const fields = evidenceFields(item, sourceName);
+  const has = (re: RegExp) => fields.some((field) => re.test(leafLabel(field.label)));
+  const identity = has(ACCOUNT_IDENTITY);
+  const bio = has(ACCOUNT_BIO);
+  const url = has(ACCOUNT_URL);
+  if (has(ACCOUNT_CREDENTIAL)) return null;
+  const platformField = fields.find((field) => ACCOUNT_PLATFORM.test(leafLabel(field.label)));
+  const qualifies = loose
+    ? url || (identity && bio)
+    : identity && (bio || (url && (has(ACCOUNT_HANDLE) || !!platformField)));
+  if (!qualifies) return null;
+  const platform = (platformField?.value || platformFallback || "Account").slice(0, 60);
+  // The platform is the card heading — do not repeat it as a row.
+  const rows = platformField ? fields.filter((field) => field !== platformField) : fields;
+  const rank = (label: string) => {
+    const leaf = leafLabel(label).toLowerCase();
+    if (leaf === "name" || leaf === "display name" || leaf === "full name") return 0;
+    if (ACCOUNT_HANDLE.test(leaf)) return 1;
+    if (ACCOUNT_BIO.test(leaf)) return 2;
+    if (ACCOUNT_URL.test(leaf)) return 3;
+    return 4;
+  };
+  const ordered = [...rows].sort((a, b) => rank(a.label) - rank(b.label));
+  const name = ordered.find((field) => ACCOUNT_NAME.test(leafLabel(field.label)))?.value
+    ?? ordered.find((field) => ACCOUNT_HANDLE.test(leafLabel(field.label)))?.value
+    ?? "";
+  return { platform, name, fields: ordered };
+}
+
 function kryptoniteEvidence(data: Awaited<ReturnType<typeof kryptoniteLookup>>): KryptoniteEvidence {
+  const extras = data.extras ?? [];
+  const accounts: KryptoniteEvidence["accounts"] = [];
+  const accountIndex = new Map<string, number>();
+  const addAccount = (candidate: ReturnType<typeof accountFrom>) => {
+    if (!candidate) return;
+    const profileUrl = candidate.fields.find((field) => ACCOUNT_URL.test(leafLabel(field.label)))?.value ?? "";
+    const key = `${candidate.platform.toLowerCase()} ${(candidate.name || profileUrl).toLowerCase()}`;
+    const existing = accountIndex.get(key);
+    if (existing === undefined) {
+      accountIndex.set(key, accounts.length);
+      accounts.push(candidate);
+    } else if (candidate.fields.length > accounts[existing].fields.length) {
+      accounts[existing] = candidate; // same account, richer description wins
+    }
+  };
+  // 1) Corpus records that describe an account — the record itself stays in
+  //    its source group, so the sectioned evidence below remains complete.
+  for (const group of data.groups ?? []) {
+    for (const record of group.records) addAccount(accountFrom(record, group.name, group.name, false));
+  }
+  // 2) Module extras that ARE account lists (platforms, social, profile links).
+  //    Fully-consumed extras leave Profile details so nothing renders twice.
+  const consumedExtras = new Set<number>();
+  extras.forEach((extra, extraIndex) => {
+    if (!ACCOUNT_CONTAINER.test(extra.name)) return;
+    const items = Array.isArray(extra.value) ? extra.value : [extra.value];
+    const objectItems = items.filter((item) => item && typeof item === "object" && !Array.isArray(item));
+    if (!objectItems.length) return;
+    let qualified = 0;
+    for (const item of objectItems) {
+      const candidate = accountFrom(item, extra.name, extra.name, true);
+      if (candidate) { addAccount(candidate); qualified += 1; }
+    }
+    if (qualified === objectItems.length) consumedExtras.add(extraIndex);
+  });
   return {
-    profiles: (data.extras ?? []).map((extra) => ({ name: extra.name, fields: evidenceFields(extra.value) }))
+    profiles: extras.filter((_, index) => !consumedExtras.has(index))
+      .map((extra) => ({ name: extra.name, fields: evidenceFields(extra.value) }))
       .filter((profile) => profile.fields.length > 0),
+    accounts,
     groups: (data.groups ?? []).map((group) => ({
       name: group.name,
       count: group.count ?? group.records.length,
