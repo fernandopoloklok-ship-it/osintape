@@ -9,12 +9,13 @@ import type { KryptoniteLookupResult } from "../../lib/kryptonite";
 /**
  * Location breach map: plots the places Kryptonite returned inside breach
  * records and profile objects (location strings, country fields, raw
- * latitude/longitude pairs) above the source relationship graph. The primary
- * view is a moveable Leaflet map (drag to pan, scroll/pinch to zoom) on free
- * OpenStreetMap/CARTO dark tiles — no API key required — with the bundled
- * SVG world map as an offline fallback when tiles cannot load. Country-level
- * markers land on centroids; records that carry coordinates are plotted
- * exactly.
+ * latitude/longitude pairs — including nested profile/geo objects) above the
+ * source relationship graph. The primary view is a moveable Leaflet map
+ * (drag to pan, scroll/pinch to zoom) on official OpenStreetMap tiles — no
+ * API key or account ever required — darkened via CSS to match the UI, with
+ * the bundled SVG world map as an offline fallback when tiles cannot load.
+ * Country-level markers land on centroids; records that carry coordinates
+ * are plotted exactly.
  */
 
 const MAP_W = 760;
@@ -203,7 +204,9 @@ const PLACES: Record<string, [number, number]> = {
 
 const LAT_KEY = /^(?:lat|latitude)$/i;
 const LNG_KEY = /^(?:l(?:ng|on)|longitude)$/i;
-const PLACE_KEY = /^(?:location|city|country|country_?code|cc|place|region|state)$/i;
+const PLACE_KEY = /^(?:location|city|country|country_?(?:code|name)|cc|place|region|state|nation|address)$/i;
+/** Keys whose string value may label a marker even when it does not resolve to a country. */
+const LABEL_KEY = /^(?:location|city|place|region|state|address)$/i;
 
 function lookupPlace(text: string): { code: string; lat: number; lng: number } | null {
   const trimmed = text.trim();
@@ -229,8 +232,10 @@ function numberish(value: unknown): number | null {
   return null;
 }
 
-/** One marker per record: exact coordinates when present, else a country hit. */
-function recordLocation(record: unknown): { lat: number; lng: number; place: string } | null {
+/** One marker per record: exact coordinates when present, else a country hit.
+ * Walks nested objects and arrays (profile blocks, geo objects, address
+ * lists) up to four levels deep so field-name variants are still found. */
+function recordLocation(record: unknown, depth = 0): { lat: number; lng: number; place: string } | null {
   if (!record || typeof record !== "object" || Array.isArray(record)) return null;
   const entries = Object.entries(record as Record<string, unknown>);
   let lat: number | null = null;
@@ -242,15 +247,21 @@ function recordLocation(record: unknown): { lat: number; lng: number; place: str
     if (!place && PLACE_KEY.test(key) && typeof value === "string" && value.trim()) {
       const resolved = lookupPlace(value);
       if (resolved) place = value.trim();
-      else if (/^(?:city|location|place|region|state)$/i.test(key) && value.trim().length <= 60) {
-        // City-only strings still label a coordinate pair when one exists.
+      else if (LABEL_KEY.test(key) && value.trim().length <= 60) {
+        // City-style strings still label a coordinate pair when one exists.
         place = value.trim();
       }
     }
-    // Nested geo objects: { geo: { lat, lng, country } }.
-    if (value && typeof value === "object" && !Array.isArray(value) && depthOne(key)) {
-      const nested = recordLocation(value);
-      if (nested && (lat === null || lng === null)) { lat = nested.lat; lng = nested.lng; if (!place) place = nested.place; }
+    if (depth < 4) {
+      const children = Array.isArray(value) ? value : value && typeof value === "object" ? [value] : [];
+      for (const child of children) {
+        if (!child || typeof child !== "object" || Array.isArray(child)) continue;
+        const nested = recordLocation(child, depth + 1);
+        if (!nested) continue;
+        if (lat === null) lat = nested.lat;
+        if (lng === null) lng = nested.lng;
+        if (!place && nested.place) place = nested.place;
+      }
     }
   }
   if (lat !== null && lng !== null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
@@ -261,10 +272,6 @@ function recordLocation(record: unknown): { lat: number; lng: number; place: str
     if (resolved) return { lat: resolved.lat, lng: resolved.lng, place };
   }
   return null;
-}
-
-function depthOne(key: string): boolean {
-  return /^(?:geo|location|coordinates|coords|address|place)$/i.test(key);
 }
 
 /** Collect located records from every corpus and profile the lookup returned. */
