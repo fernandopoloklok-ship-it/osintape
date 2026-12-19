@@ -8,9 +8,11 @@ import Runner from "./Runner";
 function Head({ icon, title, sub, right }: { icon: React.ReactNode; title: string; sub: string; right?: React.ReactNode }) {
   return (
     <ViewHead
+      center
       title={title}
       sub={sub}
-      right={right ?? <span className="text-ink-500">{icon}</span>}
+      glyph={right ? undefined : icon}
+      right={right}
     />
   );
 }

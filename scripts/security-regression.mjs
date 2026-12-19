@@ -1521,6 +1521,23 @@ try {
       'the top bar breadcrumb is a pill chip');
     assert.ok(topbarRegion.includes('License active · Sign out'), 'sign-out stays reachable from the top bar');
     assert.ok(shellSrcAi.includes('v2.41'), 'the changelog ships the chrome rebuild entry');
+    assert.ok(shellSrcAi.includes('v2.42'), 'the changelog ships the glow and dashboard entry');
+    assert.ok(shellSrcAi.includes('w-64'), 'sidebar matches the reference 256px width');
+
+    /* Reference glow layer (supersedes the earlier no-glow preference). */
+    const appSrc = await readFile('src/App.tsx', 'utf8');
+    assert.ok(appSrc.includes('CursorLight'), 'the pointer light mounts app-wide');
+    const cssSrc = await readFile('src/index.css', 'utf8');
+    assert.ok(cssSrc.includes('.zore-cursor-light') && cssSrc.includes('rgba(59, 130, 246'), 'cursor light styles exist');
+    assert.ok(cssSrc.includes('rgba(59,130,246,.55)'), 'search surfaces focus to the reference blue');
+    const runnerSrc = await readFile('src/components/console/Runner.tsx', 'utf8');
+    assert.ok(runnerSrc.includes('zore-card') && runnerSrc.includes('sources'), 'the runner card carries the glow and a sources footer');
+    const platformSrc = await readFile('src/components/console/PlatformViews.tsx', 'utf8');
+    assert.ok(/center[\s\S]{0,80}ViewHead|ViewHead[\s\S]{0,40}center/.test(platformSrc), 'platform pages use the centered tool header');
+    assert.ok(searchSrc.includes('HomeStats') && searchSrc.includes('Usage overview'), 'search home renders the dashboard grid');
+    const landingSrc = await readFile('src/components/Landing.tsx', 'utf8');
+    assert.ok(landingSrc.includes('© 2026 IntelZ') && landingSrc.includes('tracking-[-0.045em]'),
+      'landing gets the full-width wordmark header and footer');
 
     /* Classifier + stat-row unit tests (transpiled: type-only engine import
        erases, so no module rewrite is needed). */

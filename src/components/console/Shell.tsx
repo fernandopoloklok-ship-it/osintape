@@ -97,7 +97,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
   };
 
   return (
-    <aside className="h-full w-[240px] shrink-0 border-r border-ink-800 bg-ink-950 flex flex-col">
+    <aside className="h-full w-64 shrink-0 border-r border-ink-800 bg-ink-950 flex flex-col">
       <button onClick={onExit} className="focusable flex items-center h-14 px-4 shrink-0 cursor-pointer hover:bg-ink-900/60 transition-colors" title="Back to landing">
         <Wordmark />
       </button>
@@ -200,6 +200,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.42", date: "2026-12-11", items: ["Blue focus glow on every search surface plus a cursor-following light across the workspace", "Tool pages center their headline, glyph and input card; the search card gains a sources count footer", "Search home adds a dashboard grid — lookups, sources hit, bar charts and summary tiles from your own history"] },
   { v: "v2.41", date: "2026-12-11", items: ["Left rail rebuilt — plain section labels, badge pills, a quick-search field, and the license account row at the bottom", "Top bar breadcrumb is now a pill chip with help and notifications clustered into one rounded control group", "Search page centers the statement hero over a rounded input card with a leading search icon"] },
   { v: "v2.40", date: "2026-12-11", items: ["Landing hero states the mission — the IntelZ mark, a one-line headline, then the search", "Results header gains a stat row: linked accounts, sources answered, breach records, stealer logs", "Results workspace splits into Overview · Profiles · Activity · Exposure · Analysis tabs with live counts"] },
   { v: "v2.39", date: "2026-12-11", items: ["Analysis tab on every finished lookup — an AI write-up of the run's own records (Summary, Exposure, Candidates, Notable, Next steps), license-gated and never fed credential values", "Twitch, YouTube, Telegram, Linktree and SoundCloud profile pages read again — the page reader was rejecting the very HTML it parses", "FiveM lookups surface breach and credential rows: plain handles also search the general username corpus, discord: IDs search the Discord corpus"] },
@@ -293,17 +294,18 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
       <header className="h-14 shrink-0 bg-black/85 backdrop-blur-md flex items-center gap-2.5 px-3 sm:px-4">
         <button onClick={onMenu} className="focusable lg:hidden p-1.5 text-ink-300 hover:text-ink-100 cursor-pointer"><Menu size={16} /></button>
 
-        {/* pill breadcrumb */}
-        <div className="flex min-w-0 max-w-[52vw] items-center gap-1.5 rounded-full border border-ink-700 bg-ink-900 py-1.5 pl-4 pr-4 text-[12.5px] sm:max-w-[60vw]">
-          <span className="shrink-0 text-ink-400">{crumb.section}</span>
-          <ChevronRight size={12} className="shrink-0 text-ink-600" />
-          <span className="truncate font-semibold text-white">{crumb.label}</span>
-          {crumb.sub && (
-            <>
-              <ChevronRight size={12} className="shrink-0 text-ink-600" />
-              <span className="truncate text-ink-300">{crumb.sub}</span>
-            </>
-          )}
+        {/* segmented pill breadcrumb */}
+        <div className="flex min-w-0 max-w-[54vw] items-center gap-1 rounded-full border border-ink-700 bg-ink-900 p-1 text-[12.5px] sm:max-w-[62vw]">
+          <span className="shrink-0 truncate px-2.5 py-1 text-ink-400">{crumb.section}</span>
+          <span className="flex min-w-0 shrink items-center gap-1.5 rounded-full border border-ink-600 bg-ink-800 px-3 py-1 font-medium text-white">
+            <span className="truncate">{crumb.label}</span>
+            {crumb.sub && (
+              <>
+                <ChevronRight size={11} className="shrink-0 text-ink-500" />
+                <span className="truncate font-normal text-ink-300">{crumb.sub}</span>
+              </>
+            )}
+          </span>
         </div>
 
         <div className="flex-1" />
@@ -379,7 +381,18 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
 
 /* ============================= view scaffold ============================= */
 
-export function ViewHead({ title, sub, right }: { title: string; sub?: string; right?: ReactNode }) {
+export function ViewHead({ title, sub, right, center, glyph }: { title: string; sub?: string; right?: ReactNode; center?: boolean; glyph?: ReactNode }) {
+  if (center) {
+    /* centered tool-page header: glyph, headline, controls, descriptor */
+    return (
+      <div className="intelz-view-head mb-7 flex flex-col items-center gap-2.5 text-center">
+        {glyph && <div className="mb-0.5 text-ink-200">{glyph}</div>}
+        <h2 className="font-disp text-[26px] font-semibold leading-tight tracking-tight text-white">{title}</h2>
+        {right && <div>{right}</div>}
+        {sub && <p className="max-w-[560px] font-mono text-[11px] leading-5 text-ink-500">{sub}</p>}
+      </div>
+    );
+  }
   return (
     <div className="intelz-view-head flex flex-wrap items-end justify-between gap-3 mb-5">
       <div>

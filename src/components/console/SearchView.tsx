@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, ArrowRight, AtSign, FolderClosed, SlidersHorizontal, Crosshair, User, ChevronDown, Globe, Server, MessageCircle, Bitcoin, Link2, Bot, Network, Fingerprint, Phone, Search } from "lucide-react";
+import { ArrowUp, ArrowRight, AtSign, FolderClosed, SlidersHorizontal, Crosshair, User, ChevronDown, Globe, Server, MessageCircle, Bitcoin, Link2, Bot, Network, Fingerprint, Phone, Search, LayoutGrid, Database, CalendarDays, Zap } from "lucide-react";
 import type { ModuleResult, SelType } from "../../lib/engine";
 import { DEFAULT_OPTS, TYPE_LABEL, planModules, runLookup, detectType, normalize } from "../../lib/engine";
 import { useStore } from "../../lib/store";
@@ -39,6 +39,149 @@ function HomeScrollReveal({ children, delay = 0 }: { children: ReactNode; delay?
     return () => observer.disconnect();
   }, []);
   return <div ref={ref} className={`intelz-home-scroll-reveal ${visible ? "is-visible" : ""}`} style={{ transitionDelay: `${delay}ms` }}>{children}</div>;
+}
+
+type HistoryRow = { id: string; q: string; type: string; ts: number; results: ModuleResult[] };
+
+const RANGE_OPTIONS = [
+  { v: "weekly" as const, label: "Weekly" },
+  { v: "monthly" as const, label: "Monthly" },
+  { v: "yearly" as const, label: "Yearly" },
+];
+const SPANS = { weekly: 7 * 864e5, monthly: 30 * 864e5, yearly: 365 * 864e5 };
+const DAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"];
+const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/* Dashboard grid in the reference layout: two chart cards over four stat
+   tiles, every number computed from this device's own lookup history. */
+function HomeStats({ history }: { history: HistoryRow[] }) {
+  const [range, setRange] = useState<"weekly" | "monthly" | "yearly">("weekly");
+  const now = Date.now();
+  const inRange = history.filter((h) => now - h.ts <= SPANS[range]);
+  const recordsInRange = inRange.reduce((n, h) => n + h.results.length, 0);
+
+  const bucket = (value: (h: HistoryRow) => number) =>
+    Array.from({ length: 7 }, (_, i) => {
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      start.setDate(start.getDate() - (6 - i));
+      const t0 = start.getTime();
+      return {
+        label: DAY_LABELS[start.getDay()],
+        n: history.filter((h) => h.ts >= t0 && h.ts < t0 + 864e5).reduce((acc, h) => acc + value(h), 0),
+      };
+    });
+
+  const lookupDays = bucket(() => 1);
+  const recordDays = bucket((h) => h.results.length);
+  const maxLookups = Math.max(1, ...lookupDays.map((d) => d.n));
+  const maxRecords = Math.max(1, ...recordDays.map((d) => d.n));
+
+  const weekdayHits = Array<number>(7).fill(0);
+  for (const h of history) weekdayHits[new Date(h.ts).getDay()] += 1;
+  const busiest = history.length ? WEEKDAY_NAMES[weekdayHits.indexOf(Math.max(...weekdayHits))] : "\u2014";
+
+  const tiles = [
+    { icon: Search, label: "Lookups total", value: String(history.length) },
+    { icon: LayoutGrid, label: "Last 7 days", value: String(history.filter((h) => now - h.ts <= SPANS.weekly).length) },
+    { icon: Database, label: "Sources hit", value: String(history.reduce((n, h) => n + h.results.length, 0)) },
+    { icon: CalendarDays, label: "Busiest day", value: busiest },
+  ];
+
+  const rangePills = (
+    <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-ink-800 bg-ink-950 p-0.5">
+      {RANGE_OPTIONS.map(({ v, label }) => (
+        <button
+          key={v}
+          onClick={() => setRange(v)}
+          className={cn(
+            "focusable rounded-full px-2.5 py-1 text-[10.5px] font-medium transition-colors cursor-pointer",
+            range === v ? "bg-ink-200 text-ink-950" : "text-ink-400 hover:text-ink-200",
+          )}
+        >{label}</button>
+      ))}
+    </div>
+  );
+
+  const chart = (days: Array<{ label: string; n: number }>, max: number, tone: "gray" | "beam") => (
+    <div className="mt-4 flex h-[112px] items-end gap-2">
+      {days.map((d, i) => (
+        <div key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
+          <div className="flex w-full flex-1 items-end">
+            <div
+              className={cn(
+                "w-full rounded-t transition-[height]",
+                d.n
+                  ? tone === "beam" ? "bg-beam/75 hover:bg-beam" : "bg-ink-600 hover:bg-ink-500"
+                  : "bg-white/[0.03]",
+              )}
+              style={{ height: d.n ? `${Math.max(12, (d.n / max) * 100)}%` : "100%" }}
+              title={`${d.n}`}
+            />
+          </div>
+          <span className="text-[9px] leading-none text-ink-600">{d.label}</span>
+        </div>
+      ))}
+    </div>
+  );
+
+  const rangeWord = range === "weekly" ? "this week" : range === "monthly" ? "this month" : "this year";
+
+  return (
+    <section aria-label="Usage overview" className="mt-10 grid gap-3 md:grid-cols-2">
+      <div className="rounded-2xl border border-ink-800 bg-ink-900 p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[12.5px] font-medium text-ink-200">Lookups</div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="font-disp text-[34px] font-semibold leading-none text-white">{inRange.length}</span>
+              <span className="text-[11px] text-ink-500">{rangeWord}</span>
+            </div>
+          </div>
+          {rangePills}
+        </div>
+        {inRange.length === 0 && (
+          <div className="mt-4 flex items-center justify-center gap-2 text-[12px] text-ink-500">
+            <LayoutGrid size={13} className="text-ink-600" /> No lookups in this range
+          </div>
+        )}
+        {chart(lookupDays, maxLookups, "gray")}
+      </div>
+
+      <div className="rounded-2xl border border-ink-800 bg-ink-900 p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-[12.5px] font-medium text-ink-200">Sources hit</div>
+            <div className="mt-2 flex items-baseline gap-2">
+              <span className="font-disp text-[34px] font-semibold leading-none text-white">{recordsInRange}</span>
+              <span className="text-[11px] text-ink-500">{rangeWord}</span>
+            </div>
+          </div>
+          <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-ink-800 bg-ink-950 px-2.5 py-1 font-mono text-[9.5px] text-ink-500">
+            <Zap size={10} className="text-beam" /> modules returned
+          </span>
+        </div>
+        {recordsInRange === 0 && (
+          <div className="mt-4 flex items-center justify-center gap-2 text-[12px] text-ink-500">
+            <LayoutGrid size={13} className="text-ink-600" /> No sources answered in this range
+          </div>
+        )}
+        {chart(recordDays, maxRecords, "beam")}
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 md:col-span-2 lg:grid-cols-4">
+        {tiles.map(({ icon: Icon, label, value }) => (
+          <div key={label} className="rounded-2xl border border-ink-800 bg-ink-900 p-4">
+            <span className="grid size-8 place-items-center rounded-lg border border-ink-700 bg-ink-850 text-ink-300">
+              <Icon size={14} />
+            </span>
+            <div className="mt-3 text-[11px] text-ink-500">{label}</div>
+            <div className="mt-1 font-disp text-[24px] font-semibold leading-none text-white">{value}</div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
 }
 
 export default function SearchView() {
@@ -194,7 +337,7 @@ export default function SearchView() {
         )}
 
         {/* ============ query card ============ */}
-        <div className={cn("relative rounded-3xl border border-ink-700 bg-ink-900", !hasSession && "anim-rise intelz-home-search")} style={!hasSession ? { animationDelay: "0.08s" } : undefined}>
+        <div className={cn("zore-card relative rounded-3xl border border-ink-700 bg-ink-900", !hasSession && "anim-rise intelz-home-search")} style={!hasSession ? { animationDelay: "0.08s" } : undefined}>
           <div className="flex items-center gap-3 pl-4 pr-3 pt-1">
             <Search size={16} className="shrink-0 text-ink-500" />
             <input
@@ -264,7 +407,7 @@ export default function SearchView() {
               disabled={!q.trim() && !running}
               className={cn(
                 "focusable ml-1.5 size-9 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-30 disabled:cursor-not-allowed",
-                running ? "bg-ink-600 text-ink-100 hover:bg-ink-500" : "bg-ink-100 text-ink-950 hover:bg-blood hover:text-ink-100",
+                running ? "bg-ink-600 text-ink-100 hover:bg-ink-500" : "bg-ink-700 text-ink-100 hover:bg-beam hover:text-white",
               )}
               title={running ? "Cancel run" : "Run lookup"}
             >
@@ -344,6 +487,7 @@ export default function SearchView() {
                 >{ex}</button>
               ))}
             </div>
+            <HomeStats history={history} />
             {history.length > 0 && <HomeScrollReveal>
               <section aria-label="Recent lookups" className="mt-10 border-t border-ink-800 pt-5">
                 <div className="mb-2 flex items-center justify-between"><h2 className="text-xs font-medium text-ink-300">Recent lookups</h2><button type="button" onClick={() => go("history")} className="focusable rounded-full px-2.5 py-1 text-[9px] text-ink-500 transition-colors hover:bg-ink-850 hover:text-ink-200">View history</button></div>

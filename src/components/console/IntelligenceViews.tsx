@@ -194,7 +194,7 @@ export function AgentView() {
           <input value={q} onChange={(event) => setQ(event.target.value)}
             placeholder="Try ‘look up username: torvalds’ or paste an @handle…"
             aria-label="Identifier to investigate" spellCheck={false} autoComplete="off"
-            className={cn(inputCls, "h-12 flex-1 rounded-full border-white/[.09] bg-black/25 px-5 placeholder:text-ink-600 focus:border-zinc-300/40 focus:ring-zinc-300/10")} />
+            className={cn(inputCls, "h-12 flex-1 rounded-full border-white/[.09] bg-black/25 px-5 placeholder:text-ink-600 focus:border-[#3b82f6]/60 focus:ring-[#3b82f6]/15 focus:shadow-[0_0_18px_rgba(59,130,246,0.18)]")} />
           <Btn kind="solid" className="h-12 rounded-full px-5" disabled={running || responding || !q.trim()}>
             {running ? <><RefreshCw size={14} className="animate-spin" /> Checking</> : <><Send size={14} /> Send</>}
           </Btn>
@@ -246,7 +246,7 @@ export function MachineView() {
 
   return (
     <div>
-      <ViewHead title="Machine" sub="fingerprint artifacts · parsed fully offline"
+      <ViewHead center title="Machine" sub="fingerprint artifacts · parsed fully offline"
         right={<Seg value={tab} onChange={(v) => go(v === "ua" ? "machine:ua" : "machine:hash")}
           options={[{ v: "ua", label: <span className="flex items-center gap-1.5"><Fingerprint size={11} /> User-Agent</span> }, { v: "hash", label: <span className="flex items-center gap-1.5"><Hash size={11} /> Hash ID</span> }]} />}
       />
@@ -483,7 +483,7 @@ export function DeepSearchView() {
 
   return (
     <div>
-      <ViewHead title="Deep Search" sub="weaponized dork sets · fired through the engine of your choice" />
+      <ViewHead center title="Deep Search" sub="weaponized dork sets · fired through the engine of your choice" />
       <div className="flex flex-col sm:flex-row gap-2 mb-4">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Selector or phrase to hunt…" spellCheck={false} autoFocus className={cn(inputCls, "h-10 flex-1")} />
         <select value={engine} onChange={(e) => setEngine(e.target.value)} className={cn(inputCls, "h-10 w-full sm:w-[150px] cursor-pointer")}>
@@ -535,7 +535,7 @@ export function DeepSearchView() {
 export function EmailView() {
   return (
     <div>
-      <ViewHead title="Email" sub="anatomy · mx · gravatar anchor · exposure hand-offs" />
+      <ViewHead center title="Email" sub="anatomy · mx · gravatar anchor · exposure hand-offs" />
       <Runner type="email" label="addr" placeholder="target@domain.tld" examples={["torvalds@linux-foundation.org", "support@github.com"]} />
     </div>
   );
@@ -544,7 +544,7 @@ export function EmailView() {
 export function DomainView() {
   return (
     <div>
-      <ViewHead title="Domain" sub="rdap registry · dns surface · reputation pivots" />
+      <ViewHead center title="Domain" sub="rdap registry · dns surface · reputation pivots" />
       <Runner type="domain" label="zone" placeholder="example.com or full URL" examples={["github.com", "wikipedia.org"]} />
     </div>
   );

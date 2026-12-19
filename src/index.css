@@ -283,7 +283,7 @@ a[href] { transition: color 150ms ease, filter 150ms ease; }
   .oath-search,.oath-nav { transition:none !important; }
 }
 .intelz-home-search { border-radius:1.5rem; border-color:#a8a8a824; background-image:radial-gradient(ellipse at 50% 0%,#a8a8a80c,transparent 65%),linear-gradient(145deg,rgba(21,21,21,.9),rgba(11,11,11,.88)); box-shadow:inset 0 1px #ffffff0a,0 18px 60px -46px #a8a8a860; transition:border-color 240ms ease,box-shadow 300ms ease; }
-.intelz-home-search:focus-within { border-color:#a8a8a860; box-shadow:inset 0 1px #ffffff12,0 0 0 1px #a8a8a818,0 18px 60px -36px #a8a8a870; }
+.intelz-home-search:focus-within { border-color:rgba(59,130,246,.55); box-shadow:inset 0 1px #ffffff12,0 0 0 1px rgba(59,130,246,.22),0 0 30px rgba(59,130,246,.20),0 18px 60px -36px #a8a8a870; }
 .intelz-home-scroll-reveal { transform:translate3d(0,-25px,0) scale(.988); }
 .intelz-home-feature { position:relative; isolation:isolate; border-radius:1.45rem !important; border-color:#ffffff0d !important; background:radial-gradient(ellipse at 10% 0%,#a8a8a808,transparent 56%),linear-gradient(125deg,rgba(21,21,21,.76),rgba(12,12,12,.68)) !important; box-shadow:inset 0 1px #ffffff08,0 15px 38px -38px #a8a8a835 !important; transition:transform 320ms cubic-bezier(.2,.7,.2,1),border-color 280ms ease,box-shadow 300ms ease,background-color 280ms ease !important; }
 .intelz-home-feature::before { position:absolute; z-index:-1; content:""; left:0; top:18px; bottom:18px; width:2px; border-radius:999px; background:linear-gradient(180deg,transparent,#a8a8a8,#d1d1d1,transparent); opacity:.36; transform:scaleY(.32); transform-origin:center; transition:opacity 280ms ease,transform 380ms cubic-bezier(.2,.7,.2,1); }
@@ -390,3 +390,42 @@ html { scroll-behavior:smooth; scroll-padding-top:5.5rem; }
 .leaflet-popup-content { margin:8px 12px; font-size:11px; line-height:1.45; }
 .leaflet-popup-close-button { color:#8a8a8a; }
 .leaflet-popup-close-button:hover { color:#e8e8e8; }
+
+/* ============ reference-layout glow layer (supersedes no-glow) ============ */
+@theme {
+  --color-beam: #3b82f6;
+  --color-beam-deep: #2563eb;
+}
+
+/* cursor-following blue light, as shown in the reference captures */
+.zore-cursor-light {
+  background: radial-gradient(260px circle at var(--cx, -400px) var(--cy, -400px),
+    rgba(59, 130, 246, 0.14),
+    rgba(59, 130, 246, 0.055) 42%,
+    transparent 66%);
+  mix-blend-mode: screen;
+}
+@media (pointer: coarse) { .zore-cursor-light { display: none; } }
+@media (prefers-reduced-motion: reduce) { .zore-cursor-light { display: none; } }
+
+/* blue focus glow for search surfaces */
+.zore-card { transition: border-color 200ms ease, box-shadow 240ms ease; }
+.zore-card:focus-within {
+  border-color: rgba(59, 130, 246, 0.55) !important;
+  box-shadow:
+    0 0 0 1px rgba(59, 130, 246, 0.22),
+    0 0 28px rgba(59, 130, 246, 0.18),
+    inset 0 1px rgba(255, 255, 255, 0.05);
+}
+.zore-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 42%;
+  border-radius: inherit;
+  background: radial-gradient(90% 100% at 50% 0%, rgba(59, 130, 246, 0.16), transparent 72%);
+  opacity: 0;
+  transition: opacity 240ms ease;
+  pointer-events: none;
+}
+.zore-card:focus-within::before { opacity: 1; }

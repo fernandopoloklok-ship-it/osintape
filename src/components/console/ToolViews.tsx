@@ -159,7 +159,7 @@ export function PersonView() {
 
   return (
     <div>
-      <ViewHead title="Person Search" sub="name → handle permutations · people-index hand-offs" />
+      <ViewHead center title="Person Search" sub="name → handle permutations · people-index hand-offs" />
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
         <Field label="first name"><input value={first} onChange={(ev) => setFirst(ev.target.value)} className={inputCls} placeholder="John" /></Field>
         <Field label="last name"><input value={last} onChange={(ev) => setLast(ev.target.value)} className={inputCls} placeholder="Doe" /></Field>
@@ -341,7 +341,7 @@ export function DoubleCounterView() {
 export function CryptoView() {
   return (
     <div>
-      <ViewHead title="Crypto" sub="chain detection · live balances · explorer hand-offs" />
+      <ViewHead center title="Crypto" sub="chain detection · live balances · explorer hand-offs" />
       <Runner type="crypto" label="addr" placeholder="BTC / ETH / LTC address" examples={["1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045"]} />
       <div className="mt-4 flex items-center gap-2 font-mono text-[10px] text-ink-600"><Bitcoin size={11} /> balances come from public ledgers — addresses are never contacted</div>
     </div>
