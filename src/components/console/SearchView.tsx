@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, ArrowRight, AtSign, FolderClosed, SlidersHorizontal, Crosshair, User, ChevronDown, Globe, Server, MessageCircle, Bitcoin, Link2, Bot, Network, Fingerprint, Phone } from "lucide-react";
+import { ArrowUp, ArrowRight, AtSign, FolderClosed, SlidersHorizontal, Crosshair, User, ChevronDown, Globe, Server, MessageCircle, Bitcoin, Link2, Bot, Network, Fingerprint, Phone, Search } from "lucide-react";
 import type { ModuleResult, SelType } from "../../lib/engine";
 import { DEFAULT_OPTS, TYPE_LABEL, planModules, runLookup, detectType, normalize } from "../../lib/engine";
 import { useStore } from "../../lib/store";
@@ -194,8 +194,9 @@ export default function SearchView() {
         )}
 
         {/* ============ query card ============ */}
-        <div className={cn("relative rounded-2xl border border-ink-700 bg-ink-850/90 backdrop-blur-md", !hasSession && "anim-rise intelz-home-search")} style={!hasSession ? { animationDelay: "0.08s" } : undefined}>
-          <div className="flex items-center gap-2 pl-5 pr-3 pt-1">
+        <div className={cn("relative rounded-3xl border border-ink-700 bg-ink-900", !hasSession && "anim-rise intelz-home-search")} style={!hasSession ? { animationDelay: "0.08s" } : undefined}>
+          <div className="flex items-center gap-3 pl-4 pr-3 pt-1">
+            <Search size={16} className="shrink-0 text-ink-500" />
             <input
               ref={inputRef}
               value={q}
@@ -211,7 +212,7 @@ export default function SearchView() {
             )}
           </div>
 
-          <div ref={popRef} className="relative flex items-center gap-1 px-3 pb-3">
+          <div ref={popRef} className="relative mt-1 flex items-center gap-1 border-t border-white/[0.05] px-3 pb-3 pt-2.5">
             <button
               onClick={() => setPop(pop === "filter" ? null : "filter")}
               className={cn("focusable p-2 rounded-lg transition-colors cursor-pointer", pop === "filter" ? "bg-ink-700 text-ink-100" : "text-ink-400 hover:text-ink-100 hover:bg-ink-750")}
@@ -339,15 +340,15 @@ export default function SearchView() {
               {EXAMPLES.map((ex) => (
                 <button
                   key={ex} onClick={() => { setQ(ex); inputRef.current?.focus(); }}
-                  className="focusable font-mono text-[10.5px] px-3 py-1.5 rounded-full border border-white/[.09] bg-ink-850/40 text-ink-400 hover:text-zinc-100 hover:border-zinc-300/35 transition-all cursor-pointer"
+                  className="focusable font-mono text-[10.5px] px-3 py-1.5 rounded-full border border-ink-700 bg-ink-900 text-ink-400 hover:text-ink-100 hover:border-ink-500 transition-all cursor-pointer"
                 >{ex}</button>
               ))}
             </div>
             {history.length > 0 && <HomeScrollReveal>
-              <section aria-label="Recent lookups" className="mt-10 border-t border-white/[.07] pt-5">
-                <div className="mb-2 flex items-center justify-between"><h2 className="text-xs font-medium text-ink-300">Recent lookups</h2><button type="button" onClick={() => go("history")} className="focusable rounded-full px-2.5 py-1 text-[9px] text-ink-500 transition-colors hover:bg-white/[.04] hover:text-zinc-200">View history</button></div>
-                <div className="divide-y divide-white/[.05]">{history.slice(0, 3).map((record) => <button key={record.id} type="button" onClick={() => setReplay(record)} className="group flex w-full items-center gap-3 rounded-xl px-2.5 py-3 text-left transition-colors hover:bg-white/[.025]">
-                  <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-300 transition-colors group-hover:text-white">{record.q}</span><span className="rounded-full bg-zinc-300/[.06] px-2 py-1 font-mono text-[8px] uppercase tracking-wide text-zinc-200/70">{TYPE_LABEL[record.type]}</span><span className="hidden text-[9px] text-ink-600 sm:inline">{new Date(record.ts).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span><ArrowRight size={12} className="text-ink-700 transition-transform group-hover:translate-x-0.5 group-hover:text-zinc-200"/>
+              <section aria-label="Recent lookups" className="mt-10 border-t border-ink-800 pt-5">
+                <div className="mb-2 flex items-center justify-between"><h2 className="text-xs font-medium text-ink-300">Recent lookups</h2><button type="button" onClick={() => go("history")} className="focusable rounded-full px-2.5 py-1 text-[9px] text-ink-500 transition-colors hover:bg-ink-850 hover:text-ink-200">View history</button></div>
+                <div className="divide-y divide-ink-850">{history.slice(0, 3).map((record) => <button key={record.id} type="button" onClick={() => setReplay(record)} className="group flex w-full items-center gap-3 rounded-xl px-2.5 py-3 text-left transition-colors hover:bg-ink-900">
+                  <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-300 transition-colors group-hover:text-white">{record.q}</span><span className="rounded-full bg-ink-800 px-2 py-1 font-mono text-[8px] uppercase tracking-wide text-ink-300">{TYPE_LABEL[record.type]}</span><span className="hidden text-[9px] text-ink-600 sm:inline">{new Date(record.ts).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span><ArrowRight size={12} className="text-ink-700 transition-transform group-hover:translate-x-0.5 group-hover:text-ink-200"/>
                 </button>)}</div>
               </section>
             </HomeScrollReveal>}
@@ -361,15 +362,15 @@ export default function SearchView() {
               <div className="space-y-2.5">
                 {HOME_FEATURES.map(({ icon: Icon, title, subtitle, detail, view }, index) => (
                   <HomeScrollReveal key={title} delay={index * 75}>
-                    <details className="intelz-home-feature group overflow-hidden rounded-xl border border-white/[.08] bg-gradient-to-br from-white/[.035] to-white/[.012] shadow-[inset_0_1px_#ffffff08] backdrop-blur-xl transition-colors open:border-zinc-300/30">
+                    <details className="intelz-home-feature group overflow-hidden rounded-2xl border border-ink-800 bg-ink-900 transition-colors open:border-ink-600">
                       <summary className="focusable flex cursor-pointer list-none items-center gap-3 px-4 py-3.5 marker:hidden [&::-webkit-details-marker]:hidden">
-                        <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-zinc-300/15 bg-zinc-300/[.06] text-zinc-200"><Icon size={15}/></span>
+                        <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-ink-700 bg-ink-800 text-ink-200"><Icon size={15}/></span>
                         <span className="min-w-0 flex-1"><span className="block text-xs font-medium text-ink-100">{title}</span><span className="mt-1 block text-[10px] text-ink-500">{subtitle}</span></span>
-                        <ChevronDown size={14} className="shrink-0 text-ink-500 transition-transform duration-300 group-open:rotate-180 group-open:text-zinc-200"/>
+                        <ChevronDown size={14} className="shrink-0 text-ink-500 transition-transform duration-300 group-open:rotate-180 group-open:text-ink-200"/>
                       </summary>
                       <div className="intelz-home-feature-content px-4 pb-4 pl-16">
                         <p className="max-w-lg text-[11px] leading-5 text-ink-400">{detail}</p>
-                        <button type="button" onClick={() => go(view)} className="focusable mt-3 inline-flex items-center gap-1.5 text-[10px] font-medium text-zinc-200 transition-colors hover:text-white">Open {title}<ArrowRight size={12}/></button>
+                        <button type="button" onClick={() => go(view)} className="focusable mt-3 inline-flex items-center gap-1.5 text-[10px] font-medium text-ink-200 transition-colors hover:text-white">Open {title}<ArrowRight size={12}/></button>
                       </div>
                     </details>
                   </HomeScrollReveal>

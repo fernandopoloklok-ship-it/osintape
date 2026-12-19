@@ -1510,6 +1510,18 @@ try {
     assert.ok(searchSrc.includes('Authorized research workspace'),
       'the hero keeps its accessible workspace label');
 
+    /* Shell chrome: grouped sidebar, quick search, license row, pill
+       breadcrumb — the reference layout, IntelZ's own palette. */
+    const sidebarRegion = shellSrcAi.slice(shellSrcAi.indexOf('export function Sidebar'), shellSrcAi.indexOf('/* ============================= changelog'));
+    assert.ok(sidebarRegion.includes('ff-focus-search'), 'the sidebar quick-search reuses the focus-search mechanism');
+    assert.ok(sidebarRegion.includes('License session'), 'the sidebar carries the license account row');
+    assert.ok(sidebarRegion.includes('it.badge'), 'nav rows render reference-style badge pills');
+    const topbarRegion = shellSrcAi.slice(shellSrcAi.indexOf('export function Topbar'), shellSrcAi.indexOf('/* ============================= view scaffold'));
+    assert.ok(topbarRegion.includes('crumb.section') && /rounded-full border border-ink-700 bg-ink-900/.test(topbarRegion),
+      'the top bar breadcrumb is a pill chip');
+    assert.ok(topbarRegion.includes('License active · Sign out'), 'sign-out stays reachable from the top bar');
+    assert.ok(shellSrcAi.includes('v2.41'), 'the changelog ships the chrome rebuild entry');
+
     /* Classifier + stat-row unit tests (transpiled: type-only engine import
        erases, so no module rewrite is needed). */
     const resultTabsFile = new URL('../.security-test-result-tabs.mjs', import.meta.url);

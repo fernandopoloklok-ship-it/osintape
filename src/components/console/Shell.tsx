@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import {
   Search, Bot, Cpu, Eye, Radar, Mail, Globe, MapPin, UserSearch, Split, Bitcoin, ShieldAlert,
-  Network, FolderOpen, History, Bell, Megaphone, CircleHelp, Home, ChevronRight,
+  Network, FolderOpen, History, Bell, Megaphone, CircleHelp, ChevronRight,
   ChevronDown, Menu, Link2, FileSearch, ImageDown, Clapperboard, KeyRound,
   Phone, Gamepad2, Bird, MonitorPlay, Play, Send, Cloud, Leaf,
 } from "lucide-react";
@@ -14,7 +14,7 @@ import { Dot, Modal, Tag, Wordmark, DiscordGlyph, RobloxGlyph, TikTokGlyph, Redd
 /* ============================= nav registry ============================= */
 
 type Icon = ComponentType<{ size?: number; className?: string }>;
-export interface NavItem { id: string; label: string; icon: Icon; children?: Array<{ id: string; label: string }> }
+export interface NavItem { id: string; label: string; icon: Icon; badge?: string; children?: Array<{ id: string; label: string }> }
 export interface NavSection { title: string; items: NavItem[] }
 
 export const NAV: NavSection[] = [
@@ -22,7 +22,7 @@ export const NAV: NavSection[] = [
     title: "Intelligence",
     items: [
       { id: "search", label: "Search", icon: Search },
-      { id: "agent", label: "Intel Agent", icon: Bot },
+      { id: "agent", label: "Intel Agent", icon: Bot, badge: "Beta" },
       { id: "machine", label: "Machine", icon: Cpu, children: [{ id: "machine:ua", label: "User-Agent" }, { id: "machine:hash", label: "Hash ID" }] },
       { id: "monitor", label: "Monitor", icon: Eye },
       { id: "deepsearch", label: "Deep Search", icon: Radar },
@@ -83,67 +83,89 @@ export function findNav(view: string): { section: string; label: string; sub?: s
 /* ============================= sidebar ============================= */
 
 export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExit: () => void }) {
-  const { view, go, history } = useStore();
+  const { view, go, history, licenseToken } = useStore();
   const [open, setOpen] = useState<Record<string, boolean>>({ machine: view.startsWith("machine:"), network: view.startsWith("network:") });
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({ Tools: true, Records: true });
 
   const nav = (id: string) => { go(id); onNavigate?.(); };
+  /* quick search: jump to the search page and focus its input (the same
+     mechanism the global ⌘K / slash shortcut uses) */
+  const focusSearch = () => {
+    onNavigate?.();
+    if (view !== "search") { go("search"); setTimeout(() => window.dispatchEvent(new Event("ff-focus-search")), 90); }
+    else window.dispatchEvent(new Event("ff-focus-search"));
+  };
 
   return (
-    <aside className="h-full w-[218px] shrink-0 border-r border-ink-800 bg-ink-900/85 backdrop-blur-md flex flex-col">
-      <button onClick={onExit} className="focusable flex items-center h-14 px-4 border-b border-ink-800 cursor-pointer hover:bg-ink-850 transition-colors" title="Back to landing">
+    <aside className="h-full w-[240px] shrink-0 border-r border-ink-800 bg-ink-950 flex flex-col">
+      <button onClick={onExit} className="focusable flex items-center h-14 px-4 shrink-0 cursor-pointer hover:bg-ink-900/60 transition-colors" title="Back to landing">
         <Wordmark />
       </button>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-3">
+      {/* quick search */}
+      <div className="shrink-0 px-2.5 pt-0.5 pb-1.5">
+        <button
+          onClick={focusSearch}
+          className="focusable w-full flex items-center gap-2 h-9 px-2.5 rounded-lg border border-ink-800 bg-ink-900 text-ink-500 hover:text-ink-300 hover:border-ink-700 transition-colors cursor-pointer"
+        >
+          <Search size={13} className="shrink-0" />
+          <span className="flex-1 text-left text-[12px]">Search…</span>
+          <kbd className="font-mono text-[9px] px-1.5 py-0.5 rounded border border-ink-700 bg-ink-850 text-ink-500">⌘K</kbd>
+        </button>
+      </div>
+
+      <nav className="flex-1 overflow-y-auto px-2.5 pb-2">
         {NAV.map((sec) => (
-          <div key={sec.title} className="mb-4">
+          <div key={sec.title} className="mb-0.5">
             <button
               onClick={() => setCollapsed((c) => ({ ...c, [sec.title]: !c[sec.title] }))}
-              className="focusable w-full flex items-center gap-1.5 px-1.5 mb-1.5 cursor-pointer group"
+              className="focusable w-full flex items-center justify-between px-2.5 mt-3.5 mb-1 cursor-pointer group"
             >
-              <ChevronDown size={10} className={cn("text-ink-500 transition-transform", collapsed[sec.title] && "-rotate-90")} />
-              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-ink-400 group-hover:text-ink-300">{sec.title}</span>
-              <span className="flex-1 border-t border-dashed border-ink-750 ml-1" />
+              <span className="text-[11px] text-ink-500 group-hover:text-ink-300 transition-colors">{sec.title}</span>
+              <ChevronDown size={10} className={cn("text-ink-600 transition-transform", collapsed[sec.title] && "-rotate-90")} />
             </button>
 
             {!collapsed[sec.title] && (
-              <div className="ml-[7px] border-l border-ink-750 pl-2 space-y-px">
+              <div className="space-y-px">
                 {sec.items.map((it) => {
                   const active = view === it.id || view.startsWith(it.id + ":");
                   const Ico = it.icon;
                   return (
-                    <div key={it.id} className="flex items-center gap-0.5">
-                      <button
-                        type="button"
-                        onClick={() => nav(it.children ? it.children[0].id : it.id)}
-                        className={cn(
-                          "intelz-nav-link focusable relative flex min-w-0 flex-1 items-center gap-2.5 rounded-lg pr-1.5 h-[30px] text-left text-[12.5px] transition-colors group",
-                          active ? "bg-ink-750 text-ink-100" : "text-ink-300 hover:text-ink-100 hover:bg-ink-850",
-                        )}
-                      >
-                        {active && <span className="absolute -left-[9px] top-[7px] h-4 w-[2px] rounded-full bg-blood" />}
-                        <span className="pl-2.5"><Ico size={13.5} className={active ? "text-blood" : "text-ink-400 group-hover:text-ink-200"} /></span>
-                        <span className="flex-1 truncate">{it.label}</span>
-                        {it.id === "history" && history.length > 0 && <span className="font-mono text-[9.5px] text-ink-500">{history.length}</span>}
-                      </button>
-                      {it.children && <button
-                        type="button"
-                        aria-label={`${open[it.id] ? "Collapse" : "Expand"} ${it.label} navigation`}
-                        aria-expanded={!!open[it.id]}
-                        onClick={() => setOpen((o) => ({ ...o, [it.id]: !o[it.id] }))}
-                        className="intelz-control focusable grid size-6 shrink-0 place-items-center rounded-md text-ink-500 hover:bg-ink-800 hover:text-ink-200"
-                      >
-                        <ChevronRight size={11} className={cn("transition-transform duration-200", open[it.id] && "rotate-90")} />
-                      </button>}
+                    <div key={it.id}>
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => nav(it.children ? it.children[0].id : it.id)}
+                          className={cn(
+                            "focusable relative flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 h-[31px] text-left text-[12.5px] transition-colors group",
+                            active ? "bg-ink-800 text-white" : "text-ink-300 hover:text-ink-100 hover:bg-ink-900",
+                          )}
+                        >
+                          <Ico size={14} className={cn("shrink-0", active ? "text-white" : "text-ink-400 group-hover:text-ink-200")} />
+                          <span className="flex-1 truncate">{it.label}</span>
+                          {it.badge && (
+                            <span className="shrink-0 font-mono text-[8px] uppercase tracking-wider px-1.5 py-px rounded-full border border-ink-700 text-ink-400">{it.badge}</span>
+                          )}
+                          {it.id === "history" && history.length > 0 && <span className="shrink-0 font-mono text-[9.5px] text-ink-500">{history.length}</span>}
+                        </button>
+                        {it.children && <button
+                          type="button"
+                          aria-label={`${open[it.id] ? "Collapse" : "Expand"} ${it.label} navigation`}
+                          aria-expanded={!!open[it.id]}
+                          onClick={() => setOpen((o) => ({ ...o, [it.id]: !o[it.id] }))}
+                          className="intelz-control focusable grid size-6 shrink-0 place-items-center rounded-md text-ink-500 hover:bg-ink-800 hover:text-ink-200"
+                        >
+                          <ChevronRight size={11} className={cn("transition-transform duration-200", open[it.id] && "rotate-90")} />
+                        </button>}
+                      </div>
                       {it.children && open[it.id] && (
-                        <div className="ml-[22px] border-l border-ink-750 pl-2 mt-px space-y-px">
+                        <div className="mt-px mb-0.5 pl-[26px] space-y-px">
                           {it.children.map((c) => (
                             <button
                               key={c.id} onClick={() => nav(c.id)}
                               className={cn(
-                                "focusable w-full text-left px-2.5 h-[26px] rounded-md text-[11.5px] transition-colors cursor-pointer",
-                                view === c.id ? "text-ink-100 bg-ink-800" : "text-ink-400 hover:text-ink-200",
+                                "focusable w-full text-left px-2.5 h-[27px] rounded-lg text-[11.5px] transition-colors cursor-pointer",
+                                view === c.id ? "text-white bg-ink-800" : "text-ink-400 hover:text-ink-100 hover:bg-ink-900",
                               )}
                             >{c.label}</button>
                           ))}
@@ -158,6 +180,19 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
         ))}
       </nav>
 
+      {/* license account row */}
+      <div className="shrink-0 border-t border-ink-800 p-2.5">
+        <div className="flex items-center gap-2.5 rounded-lg px-2 py-2" title={licenseToken ? "License session active" : "No license session"}>
+          <span className="grid size-7 shrink-0 place-items-center rounded-full border border-ink-700 bg-ink-800">
+            <KeyRound size={13} className="text-ink-300" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[12px] font-medium text-ink-100">License session</span>
+            <span className="block font-mono text-[9.5px] text-ink-500">{licenseToken ? "active" : "no session"}</span>
+          </span>
+          <span className="shrink-0 rounded-full border border-ink-700 px-1.5 py-0.5 font-mono text-[9px] text-ink-400">{licenseToken ? "on" : "—"}</span>
+        </div>
+      </div>
     </aside>
   );
 }
@@ -165,6 +200,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.41", date: "2026-12-11", items: ["Left rail rebuilt — plain section labels, badge pills, a quick-search field, and the license account row at the bottom", "Top bar breadcrumb is now a pill chip with help and notifications clustered into one rounded control group", "Search page centers the statement hero over a rounded input card with a leading search icon"] },
   { v: "v2.40", date: "2026-12-11", items: ["Landing hero states the mission — the IntelZ mark, a one-line headline, then the search", "Results header gains a stat row: linked accounts, sources answered, breach records, stealer logs", "Results workspace splits into Overview · Profiles · Activity · Exposure · Analysis tabs with live counts"] },
   { v: "v2.39", date: "2026-12-11", items: ["Analysis tab on every finished lookup — an AI write-up of the run's own records (Summary, Exposure, Candidates, Notable, Next steps), license-gated and never fed credential values", "Twitch, YouTube, Telegram, Linktree and SoundCloud profile pages read again — the page reader was rejecting the very HTML it parses", "FiveM lookups surface breach and credential rows: plain handles also search the general username corpus, discord: IDs search the Discord corpus"] },
   { v: "v2.38", date: "2026-12-11", items: ["Left sidebar lists the new lookups — Phone, FiveM, Bluesky, Twitch, YouTube channels, Telegram, Linktree and SoundCloud each open a focused page", "Lookup type menu no longer hides Username under the top bar — it flips below the trigger when space runs out", "Focused platform pages run only their own source, never the whole fan-out"] },
@@ -238,7 +274,7 @@ export function ChangelogModal({ open, onClose }: { open: boolean; onClose: () =
 /* ============================= topbar ============================= */
 
 export function Topbar({ onMenu }: { onMenu: () => void }) {
-  const { view, go, notifs, markNotifsRead, signOutLicense } = useStore();
+  const { view, notifs, markNotifsRead, signOutLicense } = useStore();
   const crumb = findNav(view);
   const [pop, setPop] = useState<"bell" | "help" | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -254,42 +290,47 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
 
   return (
     <div ref={wrapRef} className="relative z-40">
-      <header className="h-14 shrink-0 border-b border-ink-800 bg-ink-900/70 backdrop-blur-md flex items-center gap-2 px-3 sm:px-4">
+      <header className="h-14 shrink-0 bg-black/85 backdrop-blur-md flex items-center gap-2.5 px-3 sm:px-4">
         <button onClick={onMenu} className="focusable lg:hidden p-1.5 text-ink-300 hover:text-ink-100 cursor-pointer"><Menu size={16} /></button>
 
-        {/* breadcrumbs */}
-        <div className="flex items-center gap-1.5 min-w-0 text-[12px]">
-          <button onClick={() => go("search")} className="focusable text-ink-400 hover:text-ink-100 cursor-pointer p-1"><Home size={13} /></button>
-          <span className="text-ink-600">/</span>
-          <span className="text-ink-400 hidden sm:inline">{crumb.section}</span>
-          <span className="text-ink-600 hidden sm:inline">/</span>
-          <span className="font-semibold text-ink-100 truncate">{crumb.label}</span>
-          {crumb.sub && (<><span className="text-ink-600">/</span><span className="text-ink-300 truncate">{crumb.sub}</span></>)}
+        {/* pill breadcrumb */}
+        <div className="flex min-w-0 max-w-[52vw] items-center gap-1.5 rounded-full border border-ink-700 bg-ink-900 py-1.5 pl-4 pr-4 text-[12.5px] sm:max-w-[60vw]">
+          <span className="shrink-0 text-ink-400">{crumb.section}</span>
+          <ChevronRight size={12} className="shrink-0 text-ink-600" />
+          <span className="truncate font-semibold text-white">{crumb.label}</span>
+          {crumb.sub && (
+            <>
+              <ChevronRight size={12} className="shrink-0 text-ink-600" />
+              <span className="truncate text-ink-300">{crumb.sub}</span>
+            </>
+          )}
         </div>
 
         <div className="flex-1" />
 
         <button
           onClick={() => { signOutLicense(); window.location.hash = ""; }}
-          className="focusable flex items-center gap-1.5 h-7 px-2 rounded-lg border border-ink-700 hover:border-ink-500 text-[9px] sm:text-[10.5px] font-mono text-ink-400 hover:text-ink-200 cursor-pointer"
+          className="focusable flex items-center gap-1.5 h-9 rounded-full border border-ink-700 bg-ink-900 px-2.5 text-[9px] font-mono text-ink-400 hover:border-ink-500 hover:text-ink-200 cursor-pointer sm:px-3.5 sm:text-[10.5px]"
           title="Sign out of this license session"
         >
           <KeyRound size={12}/><span>License active · Sign out</span>
         </button>
 
         {/* actions */}
-        <button
-          onClick={() => setPop(pop === "help" ? null : "help")}
-          className="focusable p-1.5 text-ink-400 hover:text-ink-100 cursor-pointer" title="Shortcuts"
-        ><CircleHelp size={15} /></button>
+        <div className="flex h-9 items-center gap-0.5 rounded-full border border-ink-700 bg-ink-900 px-1.5">
+          <button
+            onClick={() => setPop(pop === "help" ? null : "help")}
+            className="focusable p-2 rounded-full text-ink-400 hover:bg-ink-800 hover:text-ink-100 cursor-pointer" title="Shortcuts"
+          ><CircleHelp size={15} /></button>
 
-        <button
-          onClick={() => { setPop(pop === "bell" ? null : "bell"); if (pop !== "bell") markNotifsRead(); }}
-          className="focusable relative p-1.5 text-ink-400 hover:text-ink-100 cursor-pointer" title="Notifications"
-        >
-          <Bell size={15} />
-          {unread && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-ink-200" />}
-        </button>
+          <button
+            onClick={() => { setPop(pop === "bell" ? null : "bell"); if (pop !== "bell") markNotifsRead(); }}
+            className="focusable relative p-2 rounded-full text-ink-400 hover:bg-ink-800 hover:text-ink-100 cursor-pointer" title="Notifications"
+          >
+            <Bell size={15} />
+            {unread && <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-ink-200" />}
+          </button>
+        </div>
 
       </header>
 
