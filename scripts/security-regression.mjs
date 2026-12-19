@@ -114,6 +114,8 @@ try {
     ['trace email@example.org', 'footprint', 'footprint'],
     ['trace @northstar', 'username', 'username'],
     ['find this email address: sample@example.org', 'email', 'email'],
+    ['license:0123456789abcdef0123456789abcdef0123', 'fivem', 'auto'],
+    ['https://forum.cfx.re/u/trace_sample', 'fivem', 'auto'],
   ]) {
     const routed = routeTraceQuery(input, mode);
     assert.equal(routed.module, expected, `${input} routes to the selected supported module`);
@@ -433,13 +435,29 @@ try {
     const goodRoblox = await call({ module: 'roblox', q: 'builderman' });
     assert.equal(goodRoblox.code, 502, 'a well-formed Roblox username is forwarded upstream');
     assert.equal(headerlessUpstream, beforeRoblox + 1, 'roblox reaches IntelZ like other metadata modules');
+    const beforeFivem = headerlessUpstream;
     const badFivem = await call({ module: 'fivem', q: '!!' });
     assert.equal(badFivem.code, 400, 'FiveM handles are validated before forwarding');
     assert.ok(/FiveM handle/.test(badFivem.body.error), 'the FiveM rejection states the handle rule');
-    const beforeFivem = headerlessUpstream;
+    assert.equal(headerlessUpstream, beforeFivem, 'an invalid FiveM query never reaches the upstream');
     const goodFivem = await call({ module: 'fivem', q: 'cfx-re-1a2b3c' });
     assert.equal(goodFivem.code, 502, 'a well-formed FiveM handle is forwarded upstream');
     assert.equal(headerlessUpstream, beforeFivem + 1, 'FiveM reaches the upstream like other metadata modules');
+    const idFivem = await call({ module: 'fivem', q: 'license:0123456789abcdef0123456789abcdef0123' });
+    assert.equal(idFivem.code, 502, 'a FiveM license identifier is forwarded instead of rejected by shape');
+    assert.equal(headerlessUpstream, beforeFivem + 2, 'identifiers reach the upstream like handles');
+    // The upstream's own rejection reason must reach the UI: the UI shows
+    // error_description first, so the quote has to live there — otherwise
+    // "unknown module" was buried behind our generic shape advice.
+    const fetchBeforeReject = globalThis.fetch;
+    try {
+      globalThis.fetch = async () => ({ ok: false, status: 400, json: async () => ({ error: 'unknown module: fivem' }) });
+      const upstreamReject = await call({ module: 'fivem', q: 'someone' });
+      assert.equal(upstreamReject.code, 400);
+      assert.ok(/unknown module/.test(upstreamReject.body.error_description ?? ''), 'the upstream reason is quoted in the description the UI shows');
+    } finally {
+      globalThis.fetch = async () => { headerlessUpstream++; throw new Error('stop'); };
+    }
     const badDomain = await call({ module: 'domain', q: 'not a domain' });
     assert.equal(badDomain.code, 400, 'domains are validated before forwarding');
     assert.ok(/domain looks like/.test(badDomain.body.error), 'the domain rejection states the shape');
@@ -774,6 +792,7 @@ try {
   }
   assert.deepEqual(keyFiles, [], 'no IntelZ licence-shaped value may be committed in tracked files');
   const krypClient = await readFile('src/lib/kryptonite.ts', 'utf8');
+  assert.ok(/module === "roblox" \|\| module === "fivem"/.test(krypClient), 'slow FiveM searches use the slow browser cap that matches the proxy budget');
   assert.ok(!/KRYP-[A-Z0-9]{10,}/.test(krypClient), 'no licence key hardcoded in the client module');
   assert.ok(krypClient.includes('api/kryptonite') || krypClient.includes('/api/'), 'client goes through the proxy');
   const kyProx = await readFile('api/kryptonite.ts', 'utf8');

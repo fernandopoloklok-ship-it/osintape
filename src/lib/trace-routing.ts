@@ -58,6 +58,12 @@ export function routeTraceQuery(input: string, selected: TraceMode = "auto"): Tr
   if (looksPhone(query)) return { module: "phone", query, label: labelFor("phone") };
   const telegram = query.match(/^(?:https?:\/\/)?(?:www\.)?t\.me\/([a-z0-9_]{5,32})\/?$/i);
   if (telegram) return { module: "telegram", query: telegram[1], label: labelFor("telegram") };
+  // FiveM server identifiers and Cfx.re profile links are their own shape —
+  // route them to the FiveM module instead of failing the generic matcher.
+  if (/^(?:fivem|license2?|steam|xbl|live|ip|psn):[A-Za-z0-9._:\-]{4,120}$/i.test(query)
+    || /^(?:https?:\/\/)?(?:www\.)?(?:cfx\.re|forum\.cfx\.re|keymaster\.fivem\.net)\/\S+/i.test(query)) {
+    return { module: "fivem", query, label: labelFor("fivem") };
+  }
   if (/^[\p{L}\p{M}][\p{L}\p{M}'’.-]*(?:\s+[\p{L}\p{M}][\p{L}\p{M}'’.-]*){1,5}$/u.test(query)) {
     return { module: "name", query, label: labelFor("name") };
   }

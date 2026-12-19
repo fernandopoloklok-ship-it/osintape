@@ -113,9 +113,13 @@ function queryProblem(module: string, raw: string): string | null {
     return null;
   }
   if (module === "fivem") {
-    // FiveM handles and Cfx.re identifiers both fit the handle shape, so the
-    // permissive rule accepts either without loosening anything else.
-    if (!HANDLE.test(q)) return "a FiveM handle is 2-64 characters: letters, numbers, dot, underscore or hyphen (a Cfx.re ID also fits)";
+    // Handles, FiveM server identifiers (license:, discord:, fivem-license-…)
+    // and Cfx.re profile links all reach the same corpus search.
+    const identifier = /^(?:fivem|license2?|discord|steam|xbl|live|ip|psn)[:\-][A-Za-z0-9._:\-]{4,120}$/i;
+    const cfxLink = /^(?:https?:\/\/)?(?:www\.)?(?:cfx\.re|forum\.cfx\.re|keymaster\.fivem\.net|fivem\.net)\/\S{4,200}$/i;
+    if (!HANDLE.test(q) && !identifier.test(q) && !cfxLink.test(q)) {
+      return "a FiveM handle is 2-64 characters: letters, numbers, dot, underscore or hyphen — or a FiveM identifier like license:… / discord:… or a cfx.re profile link";
+    }
     return null;
   }
   if (module === "domain") {
@@ -338,7 +342,13 @@ export default async function handler(req: any, res: any) {
   // Per the API reference: telegram strips a leading @, ip takes `address`
   // rather than `q`, and everything else takes `q`.
   const upstreamUrl = (m: string): string => {
-    const v = q.replace(/^@/, "");
+    let v = q.replace(/^@/, "");
+    if (m === "fivem") {
+      // A Cfx.re forum profile link is a username in disguise; everything
+      // else (handles, license:/discord: identifiers) is already the shape
+      // the corpus search expects.
+      v = v.replace(/^(?:https?:\/\/)?(?:www\.)?forum\.cfx\.re\/u\//i, "").replace(/[/?#]+$/, "");
+    }
     if (m === "ip") return `${base}/ip?address=${encodeURIComponent(v)}`;
     return `${base}/${m}?q=${encodeURIComponent(v)}`;
   };
@@ -461,7 +471,12 @@ export default async function handler(req: any, res: any) {
         res.status(400).json({
           error: `the upstream rejected that ${module} query${upstreamSaid ? ` ("${upstreamSaid}")` : ""}`
             + (shape ? ` — it accepts ${shape}` : "") + ".",
-          error_description: shape ? `${module} accepts ${shape}. Check the target and try again.` : undefined,
+          // The UI shows error_description first, so the upstream's own
+          // reason must live here — otherwise "unknown module" was buried
+          // behind our generic shape advice and undiagnosable.
+          error_description: upstreamSaid
+            ? `The upstream said "${upstreamSaid.slice(0, 160)}".${shape ? ` It accepts ${shape}.` : ""} Check the target and try again.`
+            : shape ? `${module} accepts ${shape}. Check the target and try again.` : undefined,
           field: module,
         });
         return;
