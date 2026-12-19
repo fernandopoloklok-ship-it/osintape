@@ -4,10 +4,9 @@
  * The `KRYP-` licence key lives only in the deployment environment and is
  * sent upstream as an `X-API-Key` header. It never reaches a browser.
  *
- * Capability boundary: only metadata modules are forwarded — email, username,
- * name, footprint, telegram, social, ip and phone. Discord ID, password, domain,
- * Roblox and Minecraft modules are refused because they are unsupported here
- * or are documented as credential/leaked-data searches.
+ * Capability boundary: metadata and corpus modules are forwarded — email,
+ * username, name, footprint, telegram, social, ip, phone, discord, roblox,
+ * domain and password. Minecraft stays refused because it is unsupported here.
  *
  * GET /api/kryptonite?module=email&q=user@example.com
  *   -> { ok, module, found, count, records, usage }; credential values pass through unmasked
@@ -17,12 +16,13 @@
 import { allowLookup, allowRequest, consumeLookupTicket } from "./_security.js";
 import { hasValidLicense, licenseTokenFromRequest, verifyLicenseToken } from "./_license.js";
 
-// Password and Minecraft stay refused: plaintext password search is out of
-// scope for this deployment. Discord ID, Roblox and domain are enabled so
+// Minecraft stays refused: unsupported here. Password is enabled as a
+// Kryptonite corpus search — the password lookup queries this API only, never
+// a third-party password corpus. Discord ID, Roblox and domain are enabled so
 // every lookup plan can surface source-labeled breach/credential rows.
 const ALLOWED = new Set([
   "email", "username", "name", "footprint", "telegram", "social", "ip", "phone",
-  "discord", "roblox", "domain",
+  "discord", "roblox", "domain", "password",
 ]);
 
 /**
@@ -116,6 +116,10 @@ function queryProblem(module: string, raw: string): string | null {
     if (!/^(?!-)[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+$/i.test(q)) return "a domain looks like example.com — letters, numbers and hyphens separated by a dot";
     return null;
   }
+  if (module === "password") {
+    if (q.length < 2) return "enter a password of at least 2 characters";
+    return null;
+  }
   return `unknown module "${module}"`;
 }
 
@@ -135,6 +139,7 @@ const HANDLE_SHAPE: Record<string, string> = {
   discord: "a Discord user ID of 17-20 digits",
   roblox: "a Roblox username of 2-64 letters, numbers, dot, underscore or hyphen",
   domain: "a domain like example.com",
+  password: "a password of at least 2 characters",
 };
 
 /**

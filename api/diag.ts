@@ -142,7 +142,7 @@ export default async function handler(req: any, res: any) {
   const mirrorPreflight = await probe(`${MIRROR}/api/oauth`, preflight());
   const mirrorExchange = await probe(`${MIRROR}/api/oauth`, jsonPost(`${MIRROR}/api/oauth`, FAKE_EXCHANGE));
 
-  // Probe Kryptonite's route without contacting the provider: `password` is
+  // Probe Kryptonite's route without contacting the provider: `minecraft` is
   // intentionally unsupported and must be rejected by the proxy as JSON 400.
   // Sending the real app Origin exercises the CORS gate and avoids consuming a
   // provider lookup or revealing any provider data.
@@ -154,7 +154,7 @@ export default async function handler(req: any, res: any) {
       "Access-Control-Request-Headers": "authorization",
     },
   });
-  const kryptoniteGate = await probe(`${SELF}/api/kryptonite?module=password&q=diag`, {
+  const kryptoniteGate = await probe(`${SELF}/api/kryptonite?module=minecraft&q=diag`, {
     headers: { Origin: BROWSER_ORIGIN, Accept: "application/json" },
   });
 
@@ -331,7 +331,7 @@ export default async function handler(req: any, res: any) {
     add('FAIL', 'no', 'OPTIONS failed: ' + (e && e.message ? e.message : e));
   }
   try {
-    const r = await fetch('/api/kryptonite?module=password&q=diag', { cache: 'no-store' });
+    const r = await fetch('/api/kryptonite?module=minecraft&q=diag', { cache: 'no-store' });
     const type = r.headers.get('content-type') || '';
     const body = await r.text();
     if (r.status === 400 && type.includes('json') && body.includes('not enabled')) {

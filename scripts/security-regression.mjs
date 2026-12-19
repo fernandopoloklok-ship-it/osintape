@@ -41,9 +41,8 @@ async function load(path, rewrites = []) {
   return import(file.href);
 }
 
-/* breach.ts imports engine.ts (relay helper) and js-sha3. Transpile both to
-   temp files first so the extensionless imports resolve from the test dir. */
-const SHA3_512_PASSWORD = 'a6818b8188b36c44d17784c5551f63accc5deaf8786f9d0ad1ae3cd8d887cbab4f777286dbb315fb14854c8774dc0d10b5567e4a705536cc2a1d61ec0a16a7a6';
+/* breach.ts and engine.ts are transpiled to temp files first so the
+   extensionless imports resolve from the test dir. */
 const engineFile = new URL('../.security-test-engine.mjs', import.meta.url);
 temp.push(engineFile);
 const breachFile = new URL('../.security-test-breach.mjs', import.meta.url);
@@ -64,7 +63,6 @@ await writeFile(engineFile, ts.transpileModule(
 ).outputText);
 await writeFile(breachFile, ts.transpileModule(
   (await readFile('src/lib/breach.ts', 'utf8'))
-    .replace('from "js-sha3"', `from "data:text/javascript,export const keccak512 = () => '${SHA3_512_PASSWORD}'"`)
     .replace('from "./engine"', `from "${engineFile.href}"`)
     .replace('from "./engine.ts"', `from "${engineFile.href}"`),
   { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } },
@@ -78,7 +76,7 @@ try {
   assert.ok(KRYPTONITE_MODULES.some(({ id }) => id === 'email') && KRYPTONITE_MODULES.some(({ id }) => id === 'discord')
     && KRYPTONITE_MODULES.some(({ id }) => id === 'roblox') && KRYPTONITE_MODULES.some(({ id }) => id === 'domain')
     && !KRYPTONITE_MODULES.some(({ id }) => id === 'password'),
-    'Kryptonite covers every lookup plan while plaintext password search stays refused');
+    'the Intel Agent mode list stays metadata-focused; password checks keep their dedicated Kryptonite tab');
   let emailLookupUrl = '';
   globalThis.fetch = async url => {
     emailLookupUrl = String(url);
@@ -362,12 +360,18 @@ try {
       'no CORS grant is emitted for a header-less call');
     assert.equal(headerlessUpstream, 1);
 
-    // Plaintext password search is refused and never forwarded.
-    for (const mod of ['password', 'minecraft']) {
-      const r = await call({ module: mod, q: 'example' });
-      assert.equal(r.code, 400, `${mod} must be refused by the proxy`);
-    }
-    assert.equal(upstreamCalls, 0, 'refused modules must not reach Kryptonite');
+    // Password search is validated locally, then forwarded to Kryptonite — the
+    // password lookup's only corpus. Minecraft stays refused outright.
+    const beforePassword = headerlessUpstream;
+    const badPassword = await call({ module: 'password', q: 'a' });
+    assert.equal(badPassword.code, 400, 'passwords are validated before forwarding');
+    assert.ok(/at least 2 characters/.test(badPassword.body.error), 'the password rejection states the length rule');
+    const refusedMinecraft = await call({ module: 'minecraft', q: 'example' });
+    assert.equal(refusedMinecraft.code, 400, 'minecraft must be refused by the proxy');
+    assert.equal(headerlessUpstream, beforePassword, 'invalid or refused modules must not reach Kryptonite');
+    const goodPassword = await call({ module: 'password', q: 'example' });
+    assert.equal(goodPassword.code, 502, 'a well-formed password is forwarded upstream');
+    assert.equal(headerlessUpstream, beforePassword + 1, 'password reaches Kryptonite like every other enabled module');
 
     // Phone is a metadata module: validated locally, then forwarded upstream.
     const badPhone = await call({ module: 'phone', q: 'abc' });
@@ -1202,28 +1206,38 @@ try {
 
   /* ---------------- breach module ---------------- */
   globalThis.localStorage = { getItem: key => legacyBrowserSettings.get(key) ?? null, removeItem: key => legacyBrowserSettings.delete(key) };
-  const { passwordPrefix, passwordCheck } = await import(breachFile.href);
+  await import(breachFile.href);
   assert.equal(legacyBrowserSettings.has('seeing_eye_hibp_v1'), false, 'legacy browser-stored HIBP keys and proxy URLs are removed');
-  assert.equal(passwordPrefix('password'), 'a6818b8188', 'only the 10-char SHA3-512 prefix is transmitted');
 
-  // Password exposure: only the 10-char hash prefix ever leaves the device.
-  let passwordUrls = [];
+  // Password lookups query the Kryptonite proxy only — no third-party password
+  // corpus, no hash prefixes. Returned records display values plainly.
+  const passwordUrls = [];
   globalThis.fetch = async url => {
     passwordUrls.push(String(url));
-    return { ok: true, status: 200, json: async () => ({ SearchPassAnon: { anon: 'a6818b8188', count: '11999477' } }), text: async () => '' };
+    return { ok: true, status: 200, json: async () => ({
+      ok: true, module: 'password', found: true, count: 2,
+      records: [
+        { source_name: 'CASHCRATE COM 7M SURVEY 2017', email: 'a@b.co', password: 'hunter2' },
+        { source_name: 'CASHCRATE COM 7M SURVEY 2017', email: 'c@d.co', password: 'hunter2' },
+      ],
+      usage: { limit: 5000, used: 5, remaining: 4995 },
+    }), text: async () => '' };
   };
-  const pwned = await passwordCheck('password');
-  assert.equal(pwned.status, 'warn');
-  assert.ok(pwned.rows.some(r => r.k === 'seen in breaches' && r.v.includes('11,999,477')));
-  const plaintextLeak = passwordUrls.find(u => /[?&/=]password$|\/anonymous\/password|q=password\b/.test(u));
-  assert.equal(plaintextLeak, undefined, 'no plaintext password in any request URL');
-  // Hashed-prefix k-anonymity outranks CORS relays: the anon endpoint is
-  // called directly, and the full-length hash never appears in any URL.
-  assert.ok(passwordUrls.every(u => u === 'https://passwords.xposedornot.com/api/v1/pass/anon/a6818b8188'), 'exactly one direct request carrying only the 10-char prefix');
-  assert.ok(passwordUrls.every(u => !u.includes('11999477')), 'no plaintext hashes leak');
-  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ SearchPassAnon: { count: 0 } }), text: async () => '' });
-  assert.equal((await passwordCheck('zz-unique-phrase')).status, 'ok');
-  assert.equal((await passwordCheck('a')).status, 'err');
+  const pwned = await kryptoniteLookup(loadKryptoniteProxy(), 'password', 'hunter2');
+  assert.equal(pwned.result.status, 'warn', 'a password present in the corpus reports exposed');
+  assert.ok(pwned.groups?.some(g => g.records.some(r => r.password === 'hunter2')),
+    'returned password records display the value plainly');
+  assert.ok(passwordUrls.length > 0 && passwordUrls.every(u => u.includes('/api/kryptonite') && u.includes('module=password')),
+    'password checks go through the Kryptonite proxy only');
+  assert.ok(!passwordUrls.some(u => /xposedornot|haveibeenpwned/i.test(u)),
+    'no third-party password corpus is contacted');
+
+  // Short passwords are rejected by the proxy's shape check, not forwarded.
+  globalThis.fetch = async () => ({ ok: false, status: 400, json: async () => ({ error: 'enter a password of at least 2 characters' }), text: async () => '' });
+  const shortPw = await kryptoniteLookup(loadKryptoniteProxy(), 'password', 'a');
+  assert.equal(shortPw.result.status, 'err', 'a one-character password is rejected');
+  assert.ok(/enter a password of at least 2 characters/.test(shortPw.result.rows[0].v),
+    'the rejection states the length rule');
 
   // Email source wiring: Kryptonite remains enabled, legacy email breach checks are absent.
   const emailMods = planModules('a@b.co', 'email', DEFAULT_OPTS).map(m => m.name);
@@ -1285,7 +1299,7 @@ try {
     const licensedProxy = await readFile('api/kryptonite.ts', 'utf8');
     assert.ok(/new Set\(\[/.test(licensedProxy) && /process\.env\.BREACH_ALLOWED_ORIGINS/.test(licensedProxy) && /allowedOrigins\.has\(origin\)/.test(licensedProxy), 'deployment origins extend rather than override the known app origins');
     const apiDiagnostics = await readFile('api/diag.ts', 'utf8');
-    assert.ok(/kryptonitePreflight/.test(apiDiagnostics) && /module=password&q=diag/.test(apiDiagnostics) && /expectedOrigin: BROWSER_ORIGIN/.test(apiDiagnostics), 'API diagnostic checks Kryptonite route presence and the published origin CORS path without making a provider lookup');
+    assert.ok(/kryptonitePreflight/.test(apiDiagnostics) && /module=minecraft&q=diag/.test(apiDiagnostics) && /expectedOrigin: BROWSER_ORIGIN/.test(apiDiagnostics), 'API diagnostic checks Kryptonite route presence and the published origin CORS path without making a provider lookup');
     assert.ok(/const MIRROR = "https:\/\/osintape-api-fernandopoloklok-5962s-projects\.vercel\.app"/.test(apiDiagnostics) && /mirrorPreflight/.test(apiDiagnostics) && !/authspy\.vercel\.app/.test(apiDiagnostics), 'sign-in diagnostics probe the owned stable fallback instead of a third-party service');
     const deploymentSmoke = await readFile('scripts/check-api-deployment.mjs', 'utf8');
     assert.ok(!/removed legacy email breach endpoint/.test(deploymentSmoke), 'production smoke only checks supported API routes, not an intentionally removed endpoint');
