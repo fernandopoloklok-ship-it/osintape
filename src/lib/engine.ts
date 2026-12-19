@@ -2053,7 +2053,85 @@ function extendedDiscordProfile(id: string): Promise<any> {
   return task;
 }
 
-function discordProfileMod(rawId: string): Mod {
+/* ---------------------- possible identity (same-handle recon) ---------------------- */
+
+/** Same-handle checks behind the Possible identity card. Each entry is a
+ *  platform label and a builder that resolves the shared handle to a result. */
+const IDENTITY_CHECKS: Array<[string, (q: string) => Promise<ModuleResult>]> = [
+  ["GitHub", (q) => githubMod(q)()],
+  ["GitLab", (q) => gitlabMod(q)()],
+  ["Reddit", (q) => redditMod(q)()],
+  ["Bluesky", (q) => blueskyMod(q)()],
+  ["TikTok", (q) => tiktokLiveMod(q)()],
+  ["Roblox", (q) => robloxLookup(q)],
+  ["Keybase", (q) => keybaseMod(q)()],
+  ["Twitch", (q) => twitchMod(q)()],
+  ["YouTube", (q) => youtubeChannelMod(q)()],
+];
+
+/** Display name plus condensed stats (followers, likes, created …) for one hit. */
+function identitySummary(result: ModuleResult, handle: string): { name: string; stats: string } {
+  const nameRow = result.rows.find((row) => /^name$/i.test(row.k))
+    ?? result.rows.find((row) => /^(?:nickname|display|channel|login)$/i.test(row.k));
+  const stats = result.rows
+    .filter((row) => /^(?:followers.*|hearts|likes|subscribers|karma|posts|videos|created|linked proofs|repos.*)$/i.test(row.k))
+    .slice(0, 3)
+    .map((row) => `${row.k} ${row.v}`)
+    .join(" · ");
+  return { name: nameRow ? String(nameRow.v) : `@${handle}`, stats };
+}
+
+/** Possible identity: the profile's handle checked across public platforms and
+ *  aggregated into one candidate card, mixed into the Discord plan next to the
+ *  breach module. Candidate evidence only — a matching handle is not a proof. */
+async function possibleIdentity(handleRaw: string): Promise<ModuleResult> {
+  const handle = handleRaw.trim().replace(/#.*$/, "").slice(0, 64);
+  const base = { id: uid(), title: "Possible identity", source: "public sources" };
+  if (!handle) {
+    return {
+      ...base, status: "warn",
+      rows: [{ k: "status", v: "skipped — Discord profile handle unavailable" }],
+      note: "The Discord profile lookup returned no username, so no same-handle platforms were checked.",
+    };
+  }
+  const settled = await Promise.allSettled(
+    IDENTITY_CHECKS.map(async ([platform, build]) => ({ platform, result: await build(handle) })),
+  );
+  const hits = settled
+    .filter((entry): entry is PromiseFulfilledResult<{ platform: string; result: ModuleResult }> => entry.status === "fulfilled")
+    .map((entry) => entry.value)
+    .filter((entry) => entry.result.status === "ok");
+  if (!hits.length) {
+    return {
+      ...base, status: "warn",
+      rows: [
+        { k: "handle", v: `@${handle}`, mono: true },
+        { k: "candidates", v: `none found on ${IDENTITY_CHECKS.length} checked platforms` },
+      ],
+      note: "No public profile matched this handle on the checked platforms. Candidate evidence only — absence here is not proof of absence elsewhere.",
+    };
+  }
+  const rows: Row[] = [{ k: "handle", v: `@${handle}`, mono: true }];
+  for (const { platform, result } of hits) {
+    const { name, stats } = identitySummary(result, handle);
+    rows.push({ k: platform, v: stats ? `${name} — ${stats}` : name });
+  }
+  return {
+    ...base, status: "ok", conf: 84, rows,
+    accounts: hits.map(({ platform, result }) => {
+      const { name } = identitySummary(result, handle);
+      const url = result.links?.find((link) => /profile|channel|open/i.test(link.label))?.url ?? result.links?.[0]?.url;
+      return { platform, name, url };
+    }),
+    images: hits.flatMap(({ platform, result }) =>
+      (result.images ?? []).filter((img) => /avatar|headshot/i.test(img.label)).map((img) => ({ label: `${platform} avatar`, url: img.url }))).slice(0, 9),
+    links: hits.flatMap(({ result }) => result.links ?? []).slice(0, 14),
+    tags: [`${hits.length} candidates`, `${IDENTITY_CHECKS.length} platforms checked`],
+    note: `Same handle as @${handle} across public platforms. Candidate evidence only — a matching handle alone does not prove these accounts belong to one person; verify each profile independently.`,
+  };
+}
+
+function discordProfileMod(rawId: string, trace?: { handle: string | null }): Mod {
   return async () => {
     const id = extractDiscordId(rawId);
     if (!id) {
@@ -2071,6 +2149,8 @@ function discordProfileMod(rawId: string): Mod {
       const original = base.status === "fulfilled" ? base.value?.data : null;
       const d = { ...(original ?? {}), ...(ext?.user ?? {}) };
       if (!d?.username) throw new Error(d?.message ?? "unknown user");
+      /* the resolved handle feeds same-handle recon (Possible identity, dorks) */
+      if (trace) trace.handle = String(d.username).replace(/#.*$/, "").slice(0, 64);
       const sf = snowflakeRows(id);
       const disc = d.discriminator && d.discriminator !== "0" ? `#${d.discriminator}` : "";
       const badges = discordBadgeLabels(ext, original);
@@ -2576,13 +2656,25 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       pivot("reputation", () => repPivotMod(q, "domain"));
       pivot("dorks", () => dorkModule(q, "domain"));
       break;
-    case "discord":
+    case "discord": {
+      /* The profile handle drives same-handle recon: the Possible identity
+         candidate card and username site dorks both pivot off the username
+         the profile returns, mixed into the same plan as the breach module. */
+      const trace: { handle: string | null } = { handle: null };
       mods.push({ name: "snowflake", run: snowflakeMod(q) });
-      live("discord profile", discordProfileMod(q));
+      live("discord profile", discordProfileMod(q, trace));
+      live("Possible identity", async () => possibleIdentity(trace.handle ?? ""));
+      pivot("dorks", async () => (trace.handle
+        ? dorkModule(trace.handle, "username")
+        : {
+          id: uid(), title: "dorks", source: "engine", status: "warn",
+          rows: [{ k: "status", v: "skipped — Discord profile handle unavailable" }],
+        }));
       live("connected accounts", connectionsMod(q));
       if (opts.breach !== false) live("IntelZ · Discord", kryptoniteModuleMod(q, "discord"));
       pivot("guild dorks", () => dorkModule(q, "discord"));
       break;
+    }
     case "invite":
       live("invite intel", inviteMod(q));
       break;

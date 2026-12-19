@@ -169,6 +169,56 @@ function ConnectedAccountsCard({ r }: { r: ModuleResult }) {
   </Panel>;
 }
 
+/* ---------- possible identity: same-handle candidate profiles ---------- */
+function PossibleIdentityCard({ r }: { r: ModuleResult }) {
+  const accounts = r.accounts ?? [];
+  const handle = r.rows.find((row) => row.k === "handle")?.v ?? "";
+  const summary = new Map(r.rows.filter((row) => row.k !== "handle").map((row) => [row.k, String(row.v)]));
+  const avatar = new Map((r.images ?? []).map((img) => [img.label.replace(/\s+avatar$/i, ""), img.url]));
+  return <Panel pad={false} className="self-start overflow-hidden">
+    <header className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-ink-800">
+      <h3 className="font-disp font-semibold text-[12px] flex-1">Possible identity</h3>
+      <span className={cn("font-mono text-[9px] uppercase", accounts.length ? "text-signal" : "text-amberish")}>
+        {accounts.length ? `${accounts.length} candidates` : "no candidates"}
+      </span>
+      {handle && <span className="font-mono text-[9px] text-ink-500">same handle as {handle}</span>}
+    </header>
+    {accounts.length ? (
+      <div className="grid grid-cols-1 gap-2.5 p-3 sm:grid-cols-2 xl:grid-cols-3">
+        {accounts.map((account, index) => {
+          const line = summary.get(account.platform) ?? "";
+          const pic = avatar.get(account.platform);
+          return <article key={`${account.platform}:${index}`} className="min-w-0 rounded-xl border border-ink-700 bg-gradient-to-br from-ink-850 to-ink-950 p-3">
+            <div className="flex items-start gap-2.5">
+              {pic && safeExternalUrl(pic)
+                ? <img src={safeExternalUrl(pic)} alt="" loading="lazy" referrerPolicy="no-referrer"
+                  className="size-9 shrink-0 rounded-lg border border-ink-700 object-cover"
+                  onError={(e) => { e.currentTarget.style.display = "none"; }} />
+                : <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-ink-700 bg-ink-900 font-mono text-[11px] text-ink-200">{account.platform.slice(0, 2).toUpperCase()}</span>}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="truncate text-[12.5px] font-semibold text-ink-100">{account.name}</span>
+                  <span className="shrink-0 font-mono text-[9px] uppercase tracking-wider text-ink-500">{account.platform}</span>
+                </div>
+                {line && <p className="mt-1 break-words text-[10.5px] leading-snug text-ink-400">{line}</p>}
+              </div>
+            </div>
+            {safeExternalUrl(account.url) && (
+              <a href={safeExternalUrl(account.url)} target="_blank" rel="noreferrer"
+                className="focusable mt-2.5 inline-flex items-center gap-1 rounded border border-ink-700 px-2 py-1 text-[10px] text-ink-300 hover:border-ink-500 hover:text-ink-100">
+                Open profile <ExternalLink size={9} />
+              </a>
+            )}
+          </article>;
+        })}
+      </div>
+    ) : (
+      <div className="px-3 py-2">{r.rows.map((row, i) => <ResultKV key={i} k={row.k} v={row.v} mono={row.mono} />)}</div>
+    )}
+    {r.note && <p className="border-t border-ink-800 px-3 py-2 text-[10px] leading-relaxed text-ink-500">{r.note}</p>}
+  </Panel>;
+}
+
 /* ---------- readable IntelZ evidence, sectioned like breach lookup ---------- */
 const KRYPTONITE_SECTIONS = [
   { id: "stealer", title: "Stealer logs", dot: "bg-danger" },
@@ -313,6 +363,7 @@ export function ModuleCard({ r }: { r: ModuleResult; index?: number }) {
   if (r.title.startsWith("Breach — ")) return <BreachCard r={r} />;
   if (r.title === "Discord profile") return <DiscordProfileCard r={r} />;
   if (r.title === "Connected accounts") return <ConnectedAccountsCard r={r} />;
+  if (r.title === "Possible identity") return <PossibleIdentityCard r={r} />;
   const portrait = r.images?.find(img => /avatar|headshot|portrait/i.test(img.label));
   const extras = (r.images ?? []).filter(img => img !== portrait);
   const renderRows = (rows: ModuleResult["rows"]) => rows.map((row, i) => <ResultKV key={i} k={row.k} v={row.v} mono={row.mono} />);

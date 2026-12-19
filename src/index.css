@@ -374,9 +374,15 @@ html { scroll-behavior:smooth; scroll-padding-top:5.5rem; }
 }
 
 /* Leaflet — dark chrome for the location breach map */
-.leaflet-container { background:#0a0a0a; font-family:inherit; }
-/* Darken the light OpenStreetMap tiles to match the UI (tiles only — markers keep their colors). */
-.leaflet-tile-pane { filter:invert(1) hue-rotate(180deg) saturate(.55) brightness(.82) contrast(1.08); }
+/* Double class beats leaflet.css's default light `background:#ddd` regardless
+   of stylesheet order — unloaded tile gaps during fast pans stay dark instead
+   of flashing white. */
+.leaflet-container.leaflet-container { background:#0a0a0a; font-family:inherit; }
+/* Darken the light OpenStreetMap tiles to match the UI (tiles only — markers
+   keep their colors). Applied per tile image: a filter on the whole tile pane
+   forces one giant composited layer that can paint white while it re-rasters
+   during fast panning; per-tile filters rasterize once at load and never flash. */
+.leaflet-tile { background:#0a0a0a; filter:invert(1) hue-rotate(180deg) saturate(.55) brightness(.82) contrast(1.08); }
 .leaflet-control-attribution { background:rgba(8,8,8,.72); color:#7a7a7a; font-size:9px; padding:1px 6px; border-radius:6px 0 0 0; }
 .leaflet-control-attribution a { color:#9a9a9a; }
 .leaflet-popup-content-wrapper { background:#101010; color:#e8e8e8; border:1px solid #2a2a2a; border-radius:10px; box-shadow:0 12px 30px rgba(0,0,0,.5); }
