@@ -16,6 +16,7 @@ const LABELS: Record<KryptoniteModule, string> = {
   discord: "Discord",
   roblox: "Roblox",
   domain: "Domain",
+  password: "Password",
 };
 
 export function cleanTraceRequest(input: string): string {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { BarChart3, Bot, ChevronDown, ChevronUp, Database, ExternalLink, KeyRound, Radar, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, Skull, UserRound } from "lucide-react";
 import type { BreachResult } from "../../lib/breach";
 import type { KryptoniteLookupResult } from "../../lib/kryptonite";
@@ -7,9 +7,8 @@ import { routeTraceQuery, type TraceMode } from "../../lib/trace-routing";
 import {
   KRYPTONITE_MODULES, kryptoniteLookup, loadKryptoniteProxy,
 } from "../../lib/kryptonite";
-import { passwordCheck, passwordPrefix } from "../../lib/breach";
 import { useStore } from "../../lib/store";
-import { Btn, CopyBtn, Empty, KV, Panel, Tag, inputCls } from "../ui";
+import { Btn, Empty, KV, Panel, Tag, inputCls } from "../ui";
 import { ViewHead } from "./Shell";
 import { cn } from "../../utils/cn";
 import EmailExposureDashboard from "./EmailExposureDashboard";
@@ -102,7 +101,7 @@ function EmailScanStatus({ seconds }: { seconds: number }) {
 }
 
 function PasswordCountGraph({ result }: { result: BreachResult }) {
-  const text = result.rows.find((row) => row.k === "seen in breaches")?.v ?? "";
+  const text = result.rows.find((row) => row.k === "records")?.v ?? "";
   const match = /([\d,]+)/.exec(text);
   const parsed = match ? Number(match[1].replace(/,/g, "")) : null;
   const count = parsed !== null && Number.isFinite(parsed) ? parsed : null;
@@ -113,7 +112,7 @@ function PasswordCountGraph({ result }: { result: BreachResult }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h4 className="text-xs font-semibold text-ink-100">Password corpus frequency</h4>
-          <p className="mt-1 text-[10px] text-ink-500">Logarithmic view · k-anonymity hash-prefix check</p>
+          <p className="mt-1 text-[10px] text-ink-500">Logarithmic view · Kryptonite breach corpus</p>
         </div>
         <span className={cn("font-mono text-sm font-semibold tabular-nums", count === null ? "text-ink-400" : count > 0 ? "text-danger" : "text-signal")}>
           {count === null ? "no count returned" : `${count.toLocaleString()} ${count === 1 ? "match" : "matches"}`}
@@ -123,7 +122,7 @@ function PasswordCountGraph({ result }: { result: BreachResult }) {
         <div className={`h-full rounded-full transition-[width] duration-500 ${tone}`} style={{ width: `${width}%` }} />
       </div>
       <p className="mt-2 text-[10px] leading-relaxed text-ink-500">
-        Only the first 10 characters of the locally computed password hash are sent; the plaintext password is not queried against Kryptonite.
+        Counts come from the Kryptonite corpus searched through this app's licensed proxy — no third-party password service is queried.
       </p>
     </section>
   );
@@ -834,6 +833,7 @@ export function BreachView() {
   const [results, setResults] = useState<BreachResult[]>([]);
   const [emailKrypData, setEmailKrypData] = useState<KryptoniteLookupResult | null>(null);
   const [emailKrypResult, setEmailKrypResult] = useState<BreachResult | null>(null);
+  const [pwKryp, setPwKryp] = useState<KryptoniteLookupResult | null>(null);
   const [emailKrypBusy, setEmailKrypBusy] = useState(false);
   const [emailElapsed, setEmailElapsed] = useState(0);
   const [krypQ, setKrypQ] = useState("");
@@ -870,7 +870,6 @@ export function BreachView() {
   }, [krypBusy]);
 
   const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
-  const prefix = useMemo(() => (password.length >= 2 ? passwordPrefix(password) : ""), [password]);
 
   const runEmail = async (target?: string) => {
     const q = (target ?? email).trim().toLowerCase();
@@ -992,11 +991,33 @@ export function BreachView() {
     setBusy(true);
     bumpSession();
     setResults([]);
-    pushEvent("cmd", `password exposure check · prefix ${prefix}`);
-    const r = await passwordCheck(password);
-    setResults([r]);
-    pushEvent(r.status === "warn" ? "warn" : r.status === "ok" ? "ok" : "err", `pwned passwords → ${r.status.toUpperCase()}`);
-    setBusy(false);
+    setPwKryp(null);
+    pushEvent("cmd", "password exposure check · Kryptonite");
+    try {
+      const data = await kryptoniteLookup(krypProxy, "password", password);
+      const card = { ...data.result, source: "Kryptonite · Password" };
+      setPwKryp(data);
+      setResults([card]);
+      pushEvent(card.status === "warn" ? "warn" : card.status === "ok" ? "ok" : "err", `password exposure → ${card.status.toUpperCase()}`);
+      const hasHits = (data.groups ?? []).some((group) => (group.count ?? group.records.length) > 0)
+        || !!data.extras?.length;
+      if (hasHits) {
+        pushNotif("Password exposure found", "This password appears in Kryptonite-indexed records.");
+        toast("Exposure found — review the Kryptonite source card", "warn");
+      } else if (card.status === "err") {
+        toast("Password exposure check failed", "info");
+      } else {
+        toast("No matches returned by Kryptonite", "ok");
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Password exposure lookup failed.";
+      const failed: BreachResult = { source: "Kryptonite · Password", status: "err", rows: [{ k: "status", v: msg }], note: "The source did not return a usable result. This is not evidence that the password is absent from indexed records." };
+      setResults([failed]);
+      pushEvent("err", `password exposure → ${msg}`);
+      toast(msg, "err");
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -1129,21 +1150,17 @@ export function BreachView() {
               <div className="flex flex-col sm:flex-row gap-2">
                 <input value={password} onChange={(e) => setPassword(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && runPassword()}
-                  placeholder="type a password — never sent, only its hash prefix" spellCheck={false}
+                  placeholder="type a password — searched against the Kryptonite breach corpus" spellCheck={false}
                   autoComplete="off" type="password" autoFocus
                   className={cn(inputCls, "h-10 flex-1 font-mono")} />
                 <Btn kind="solid" className="h-10 px-5" disabled={password.length < 2 || busy || !enabled} onClick={runPassword}>
                   {busy ? <><RefreshCw size={13} className="animate-spin" /> Checking</> : <><Skull size={13} /> Check password</>}
                 </Btn>
               </div>
-              {prefix && (
-                <div className="mt-3 flex items-center gap-2 font-mono text-[10.5px] text-ink-500">
-                  <span className="uppercase tracking-widest text-[9.5px]">hash prefix</span>
-                  <code className="text-ink-300">{prefix}</code>
-                  <CopyBtn text={prefix} />
-                  <span className="ml-auto hidden sm:inline">SHA3 Keccak-512 truncated · only these 10 chars leave the device</span>
-                </div>
-              )}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[10px] text-ink-500">
+                <span>Daily lookup limits apply</span>
+                <span>Password lookups use Kryptonite only</span>
+              </div>
             </>
           )}
 
@@ -1154,7 +1171,7 @@ export function BreachView() {
                 : <Empty
                     icon={tab === "email" ? <ShieldCheck size={26} /> : <KeyRound size={26} />}
                     title={tab === "email" ? "No check run yet" : "No password checked yet"}
-                    sub={tab === "email" ? "Run a Kryptonite email lookup to see its source result and records" : "k-anonymity: your password never leaves this device"}
+                    sub={tab === "email" ? "Run a Kryptonite email lookup to see its source result and records" : "Run a Kryptonite password lookup to see its source result and records"}
                   />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1163,10 +1180,14 @@ export function BreachView() {
                     <EmailExposureDashboard data={emailKrypData} summary={emailKrypResult} target={email} />
                   </div>
                 )}
-                {tab === "password" && results.map((r, i) => <BreachCard key={i} r={r} />)}
                 {tab === "password" && results[0] && (
+                  pwKryp && ((pwKryp.groups?.length ?? 0) > 0 || (pwKryp.extras?.length ?? 0) > 0)
+                    ? <div className="md:col-span-2"><CorporaCards data={pwKryp} onPivot={(address) => { setTab("email"); void runEmail(address); }} /></div>
+                    : <BreachCard r={results[0]} />
+                )}
+                {tab === "password" && pwKryp && results[0] && (
                   <div className="md:col-span-2">
-                    <GraphDisclosure defaultOpen title="Password exposure lookup graph" summary="Open to view the corpus frequency returned for the locally hashed password.">
+                    <GraphDisclosure defaultOpen title="Password exposure lookup graph" summary="Open to view the corpus frequency returned by the Kryptonite password search.">
                       <PasswordCountGraph result={results[0]} />
                     </GraphDisclosure>
                   </div>

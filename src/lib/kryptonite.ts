@@ -6,12 +6,13 @@
  * `api/kryptonite.ts` deployment, which this module calls.
  *
  * Capability boundary: reachable modules are email, username, name, footprint,
- * telegram, ip, social, phone, discord, roblox and domain. The proxy refuses
- * the password and Minecraft modules because Kryptonite documents those as
- * plaintext password search. Discord ID, domain and Roblox lookups are enabled
- * so every lookup plan surfaces source-labeled breach/credential rows; email
- * breach previews are limited by transport caps, and credential values are
- * returned in full to the licensed operator.
+ * telegram, ip, social, phone, discord, roblox, domain and password. Minecraft
+ * stays refused by the proxy. Password lookups are a Kryptonite corpus search
+ * routed through this licensed proxy only — never a third-party password
+ * corpus. Discord ID, domain and Roblox lookups are enabled so every lookup
+ * plan surfaces source-labeled breach/credential rows; email breach previews
+ * are limited by transport caps, and credential values are returned in full
+ * to the licensed operator.
  *
  * Nothing runs automatically: the operator types a target, presses a button,
  * and sees exactly which proxy answered plus remaining daily quota.
@@ -26,7 +27,7 @@ const KRYPTONITE_PROXY_MIRROR = "https://osintape-api-fernandopoloklok-5962s-pro
 
 export type KryptoniteModule =
   | "email" | "username" | "name" | "footprint" | "telegram" | "ip" | "social" | "phone"
-  | "discord" | "roblox" | "domain";
+  | "discord" | "roblox" | "domain" | "password";
 
 export const KRYPTONITE_MODULES: Array<{ id: KryptoniteModule; label: string; placeholder: string }> = [
   { id: "email", label: "Email", placeholder: "name@example.com" },
@@ -532,7 +533,7 @@ function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLook
       rows,
       note:
         "Records returned through public-source searches. " +
-        "Password/domain search modules are not reachable from this app. Each corpus below is shown separately — a record is a " +
+        "Each corpus below is shown separately — a record is a " +
         "candidate match, not a confirmed identity." + limitedNote + partialNote,
       tags,
     },
