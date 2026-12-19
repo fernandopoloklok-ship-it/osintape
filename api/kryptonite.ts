@@ -40,6 +40,32 @@ const FANOUT: Record<string, string[]> = {
  * the app license session and never returns the upstream key.
  */
 const UPSTREAM_STATUS_PROBE = "me";
+/** Readiness probe for the provider's own module catalogue (`/modules`). */
+const UPSTREAM_MODULES_PROBE = "modules";
+
+/**
+ * Pull module names out of the provider's catalogue response — it may be a
+ * bare array or wrap one under modules/data/endpoints/results, and entries
+ * may be strings or objects carrying id/name/module/slug/path. Names are
+ * capability metadata (the same class of data this proxy already publishes
+ * in its own ALLOWED error), never credentials.
+ */
+function moduleNamesFrom(body: unknown): string[] {
+  const arr: unknown = Array.isArray(body) ? body
+    : body && typeof body === "object"
+      ? [(body as any).modules, (body as any).data, (body as any).endpoints, (body as any).results]
+          .find((v) => Array.isArray(v))
+      : undefined;
+  if (!Array.isArray(arr)) return [];
+  return arr
+    .map((item) => typeof item === "string" ? item
+      : item && typeof item === "object"
+        ? [(item as any).id, (item as any).name, (item as any).module, (item as any).slug, (item as any).path]
+            .find((f) => typeof f === "string" && f.length > 0)
+        : undefined)
+    .filter((n): n is string => typeof n === "string" && n.length <= 80)
+    .slice(0, 60);
+}
 
 const MAX_Q = 254;
 
@@ -336,6 +362,37 @@ export default async function handler(req: any, res: any) {
     }
   }
 
+  if (module === UPSTREAM_MODULES_PROBE) {
+    // Server-held key only; returns module NAMES and nothing else. This is
+    // the diagnostic that pins which ids the provider actually accepts (the
+    // FiveM "unknown module" class of failure) without any key reaching a
+    // client or a browser.
+    try {
+      const r = await fetch(`${base}/modules`, {
+        headers: { "X-API-Key": key.trim(), Accept: "application/json", "user-agent": "SeeingEye-KryptoniteProxy/1.7" },
+        signal: AbortSignal.timeout(10000),
+      });
+      const body: any = await r.json().catch(() => null);
+      if (r.status === 401) { res.status(401).json({ error: "the upstream rejected the server key on /modules" }); return; }
+      if (!r.ok) { res.status(502).json({ error: `upstream /modules responded ${r.status}` }); return; }
+      const names = moduleNamesFrom(body);
+      if (!names.length) {
+        res.status(200).json({
+          ok: true, module: UPSTREAM_MODULES_PROBE, count: 0, modules: [],
+          note: "catalogue shape not recognised",
+          keys: body && typeof body === "object" && !Array.isArray(body) ? Object.keys(body).slice(0, 20)
+            : Array.isArray(body) ? ["<array>"] : [],
+        });
+        return;
+      }
+      res.status(200).json({ ok: true, module: UPSTREAM_MODULES_PROBE, count: names.length, modules: names });
+      return;
+    } catch {
+      res.status(502).json({ error: "Could not reach upstream /modules" });
+      return;
+    }
+  }
+
   if (!ALLOWED.has(module)) {
     res.status(400).json({
       error: `module "${module || "(none)"}" is not enabled on this deployment — enabled: ${[...ALLOWED].join(", ")}`,
@@ -444,7 +501,39 @@ export default async function handler(req: any, res: any) {
   };
 
   try {
-    const answers = await Promise.all(paths.map((u) => fetchWithRetry(u)));
+    let answers = await Promise.all(paths.map((u) => fetchWithRetry(u)));
+
+    /* FiveM self-heal: when the provider answers a fivem query with its
+       "unknown module" class of 400, the module id this deployment forwards
+       is not the id their catalogue uses. Ask their /modules (server-held
+       key), take the five/cfx/gta-shaped name, and retry ONCE with that path
+       and the same query. Any other rejection keeps its original error —
+       this never guesses a name the provider did not publish. */
+    if (module === "fivem") {
+      const rejected = answers.every((a) => !(a.status >= 200 && a.status < 300 && a.raw && a.raw.ok !== false));
+      const first0 = answers.find((a) => a.status >= 400) ?? answers[0];
+      const said = first0 && first0.raw ? JSON.stringify(first0.raw).slice(0, 400) : "";
+      if (rejected && first0 && first0.status === 400 && /unknown module|invalid module|not a valid module/i.test(said)) {
+        try {
+          const cat = await fetch(`${base}/modules`, {
+            headers: { "X-API-Key": key.trim(), Accept: "application/json", "user-agent": "SeeingEye-KryptoniteProxy/1.7" },
+            signal: AbortSignal.timeout(8000),
+          });
+          if (cat.ok) {
+            const names = moduleNamesFrom(await cat.json().catch(() => null));
+            const match = names.find((n) => /five|cfx|gta/i.test(n));
+            if (match) {
+              const alt = new URL(upstreamUrl(module));
+              alt.pathname = alt.pathname.replace(/\/[^/]+$/, `/${encodeURIComponent(match.replace(/^\//, ""))}`);
+              const rescued = await fetchWithRetry(alt.toString());
+              if (rescued.status >= 200 && rescued.status < 300 && rescued.raw && rescued.raw.ok !== false) {
+                answers = [rescued];
+              }
+            }
+          }
+        } catch { /* fall through to the original, legible rejection */ }
+      }
+    }
 
     // Keep whatever answered successfully; a single dead branch in a fan-out
     // must not blank out the whole answer.
