@@ -1421,6 +1421,32 @@ try {
     assert.ok(!breachModuleCode.includes(forbidden), `breach module must not reference ${forbidden}`);
 
 
+  /* Focused platform rows: on-demand adapters scheduled only by their `only`
+     filter, sidebar rows present, and routes wired for every new view. */
+  assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['Twitch']).map((m) => m.name), ['Twitch'],
+    'the Twitch row schedules only its adapter');
+  assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['YouTube']).map((m) => m.name), ['YouTube channel'],
+    'the YouTube channel row schedules only its adapter');
+  assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['Telegram']).map((m) => m.name), ['Telegram']);
+  assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['Linktree']).map((m) => m.name), ['Linktree']);
+  assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['SoundCloud']).map((m) => m.name), ['SoundCloud']);
+  assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['FiveM']).map((m) => m.name), ['IntelZ · FiveM'],
+    'the FiveM row runs the FiveM module only');
+  assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['Bluesky']).map((m) => m.name), ['Bluesky'],
+    'the Bluesky row runs the existing account check only');
+  const defaultUsername = planModules('sample', 'username', DEFAULT_OPTS).map((m) => m.name);
+  for (const adapter of ['Twitch', 'Telegram', 'Linktree', 'SoundCloud'])
+    assert.ok(!defaultUsername.includes(adapter), `${adapter} stays out of default username lookups`);
+  const shellSrc = await readFile('src/components/console/Shell.tsx', 'utf8');
+  for (const id of ['phone', 'fivem', 'bluesky', 'twitch', 'ytchannel', 'telegram', 'linktree', 'soundcloud'])
+    assert.ok(shellSrc.includes(`id: "${id}"`), `sidebar row for ${id}`);
+  const consoleSrc = await readFile('src/components/console/Console.tsx', 'utf8');
+  for (const id of ['phone', 'fivem', 'bluesky', 'twitch', 'ytchannel', 'telegram', 'linktree', 'soundcloud'])
+    assert.ok(consoleSrc.includes(`view === "${id}"`), `route for ${id}`);
+  const searchSrc = await readFile('src/components/console/SearchView.tsx', 'utf8');
+  assert.ok(searchSrc.includes('createPortal'), 'type menu portals out of the clipping scroll container');
+  assert.ok(searchSrc.includes('window.innerHeight - h - 8'), 'type menu clamps inside the viewport');
+
   /* Location extraction for the breach map — offline place resolution across
      country names, ISO-2/ISO-3 codes, coordinate pairs and nested profiles. */
   const { extractBreachLocations } = await load('src/lib/breach-locations.ts');

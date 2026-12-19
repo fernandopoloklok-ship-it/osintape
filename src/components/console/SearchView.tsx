@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { ArrowUp, ArrowRight, AtSign, FolderClosed, SlidersHorizontal, Crosshair, User, ChevronDown, Globe, Server, MessageCircle, Bitcoin, Link2, Bot, Network, Fingerprint, Phone } from "lucide-react";
 import type { ModuleResult, SelType } from "../../lib/engine";
 import { DEFAULT_OPTS, TYPE_LABEL, planModules, runLookup, detectType, normalize } from "../../lib/engine";
@@ -54,6 +55,9 @@ export default function SearchView() {
   const inputRef = useRef<HTMLInputElement>(null);
   const cancelRef = useRef(false);
   const popRef = useRef<HTMLDivElement>(null);
+  const typeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const typePopRef = useRef<HTMLDivElement | null>(null);
+  const [typePos, setTypePos] = useState<{ x: number; y: number } | null>(null);
   const mounted = useRef(true);
 
   useEffect(() => {
@@ -136,14 +140,34 @@ export default function SearchView() {
     return () => { window.removeEventListener("keydown", fn); window.removeEventListener("ff-focus-search", focus); };
   }, [running, pushEvent]);
 
-  /* outside click for popovers */
+  /* outside click for popovers — the type menu portals to the body, so its
+     own element is exempted here and closed by its own handlers instead */
   useEffect(() => {
     const fn = (e: MouseEvent) => {
-      if (popRef.current && !popRef.current.contains(e.target as Node)) setPop(null);
+      if (popRef.current && !popRef.current.contains(e.target as Node) && !typePopRef.current?.contains(e.target as Node)) setPop(null);
     };
     window.addEventListener("mousedown", fn);
     return () => window.removeEventListener("mousedown", fn);
   }, []);
+
+  /* The type menu portals out of the results scroll container (which clips
+     its top rows under the topbar) and flips below the trigger whenever the
+     space above is too short for the full list. */
+  const toggleTypePop = () => {
+    if (pop === "type") { setPop(null); return; }
+    const el = typeBtnRef.current;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      const h = ALL_TYPES.length * 32 + 12; /* h-8 rows + p-1.5 padding */
+      const above = r.top - 8 - h >= 72; /* stay clear of the topbar */
+      const y = above ? r.top - 8 - h : Math.min(r.bottom + 8, window.innerHeight - h - 8);
+      const x = Math.min(Math.max(8, r.right - 190), window.innerWidth - 198);
+      setTypePos({ x, y: Math.max(8, y) });
+    } else {
+      setTypePos(null);
+    }
+    setPop("type");
+  };
 
   const hasSession = meta !== null;
   const detected = q.trim() ? (forced === "auto" ? detectType(q) : forced) : null;
@@ -218,7 +242,8 @@ export default function SearchView() {
                 </button>
               ))}
               <button
-                onClick={() => setPop(pop === "type" ? null : "type")}
+                ref={typeBtnRef}
+                onClick={toggleTypePop}
                 className={cn(
                   "focusable flex items-center h-8 px-1.5 rounded-lg transition-colors cursor-pointer",
                   !(["auto", "email", "username", "accounts", "phone"] as SelType[]).includes(forced) ? "bg-ink-700 text-ink-100 border border-ink-500" : "text-ink-400 hover:text-ink-200",
@@ -276,8 +301,12 @@ export default function SearchView() {
             )}
 
             {/* type popover */}
-            {pop === "type" && (
-              <div className="absolute right-12 bottom-[46px] z-30 w-[190px] anim-card rounded-xl border border-ink-600 bg-ink-850 shadow-2xl shadow-black/70 p-1.5">
+            {pop === "type" && typePos && createPortal(
+              <div
+                ref={typePopRef}
+                style={{ position: "fixed", left: typePos.x, top: typePos.y, width: 190 }}
+                className="z-[1000] anim-card rounded-xl border border-ink-600 bg-ink-850 shadow-2xl shadow-black/70 p-1.5"
+              >
                 {ALL_TYPES.map((t) => (
                   <button
                     key={t} onClick={() => { setForced(t); setPop(null); }}
@@ -290,7 +319,8 @@ export default function SearchView() {
                     {forced === t && <Dot status="ok" className="ml-auto" />}
                   </button>
                 ))}
-              </div>
+              </div>,
+              document.body,
             )}
           </div>
 

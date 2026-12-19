@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Gamepad2, Bird, MonitorPlay, Play, Send, Cloud, Leaf, Phone } from "lucide-react";
 import { Seg } from "../ui";
 import { DiscordGlyph, RobloxGlyph, TikTokGlyph, GithubGlyph, RedditGlyph } from "../ui";
 import { ViewHead } from "./Shell";
@@ -65,6 +66,82 @@ export function TikTokView() {
     <div>
       <Head icon={<TikTokGlyph size={18} />} title="TikTok" sub="Source-backed public profile check · no heuristic account claims" />
       <Runner type="accounts" only={["TikTok"]} label="@" placeholder="TikTok handle or profile URL" examples={["khaby.lame", "charlidamelio"]} />
+    </div>
+  );
+}
+
+/* ---------------- focused rows for the shipped lookups ---------------- */
+
+export function PhoneView() {
+  return (
+    <div>
+      <Head icon={<Phone size={18} />} title="Phone" sub="Number intel · carrier and region parsing · source-labeled exposure rows" />
+      <Runner type="phone" label="+63" placeholder="Phone number in international format" examples={["+639171234567", "+14155552671"]} />
+    </div>
+  );
+}
+
+export function FiveMView() {
+  return (
+    <div>
+      <Head icon={<Gamepad2 size={18} />} title="FiveM" sub="Handle, license / discord / steam identifiers, cfx.re profile links · source-labeled corpus rows" />
+      <Runner type="username" only={["FiveM"]} label="handle"
+        placeholder="FiveM handle, identifier, or cfx.re profile link"
+        examples={["license:0123456789abcdef0123456789abcdef0123", "discord:175928847299117063", "https://forum.cfx.re/u/username"]} />
+    </div>
+  );
+}
+
+export function BlueskyView() {
+  return (
+    <div>
+      <Head icon={<Bird size={18} />} title="Bluesky" sub="Public API profile — DID, followers, posts, bio when published" />
+      <Runner type="username" only={["Bluesky"]} label="@" placeholder="Bluesky handle" examples={["alice.bsky.social"]} />
+    </div>
+  );
+}
+
+export function TwitchView() {
+  return (
+    <div>
+      <Head icon={<MonitorPlay size={18} />} title="Twitch" sub="Channel page metadata — name, bio, location line when published" />
+      <Runner type="username" only={["Twitch"]} label="twitch.tv/" placeholder="Twitch username" examples={["ninja", "shroud"]} />
+    </div>
+  );
+}
+
+export function YoutubeChannelView() {
+  return (
+    <div>
+      <Head icon={<Play size={18} />} title="YouTube channel" sub="Channel page — subscribers, videos, views when published" />
+      <Runner type="username" only={["YouTube"]} label="@" placeholder="YouTube channel handle" examples={["MrBeast", "pewdiepie"]} />
+    </div>
+  );
+}
+
+export function TelegramView() {
+  return (
+    <div>
+      <Head icon={<Send size={18} />} title="Telegram" sub="Public t.me page metadata — title and bio when published" />
+      <Runner type="username" only={["Telegram"]} label="t/" placeholder="Telegram username or t.me link" examples={["durov", "https://t.me/telegram"]} />
+    </div>
+  );
+}
+
+export function LinktreeView() {
+  return (
+    <div>
+      <Head icon={<Leaf size={18} />} title="Linktree" sub="Public page metadata — display name and bio when published" />
+      <Runner type="username" only={["Linktree"]} label="@" placeholder="Linktree username" examples={["linktree"]} />
+    </div>
+  );
+}
+
+export function SoundcloudView() {
+  return (
+    <div>
+      <Head icon={<Cloud size={18} />} title="SoundCloud" sub="Public profile metadata — name, bio, location line when published" />
+      <Runner type="username" only={["SoundCloud"]} label="soundcloud.com/" placeholder="SoundCloud username" examples={["soundcloud"]} />
     </div>
   );
 }

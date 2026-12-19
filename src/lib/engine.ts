@@ -2542,6 +2542,17 @@ function withCandidateNote(result: ModuleResult, query: string, origin: string):
   return { ...result, note: [result.note, note].filter(Boolean).join(" ") };
 }
 
+/** Adapters a focused platform view schedules through its `only` filter
+ *  without joining the default username/accounts fan-out — requested rows
+ *  only, never general lookups. */
+const ON_DEMAND_PLATFORMS: Record<string, { name: string; build: (q: string) => Mod }> = {
+  twitch: { name: "Twitch", build: (q) => twitchMod(q) },
+  youtube: { name: "YouTube channel", build: (q) => youtubeChannelMod(q) },
+  telegram: { name: "Telegram", build: (q) => telegramMod(q) },
+  linktree: { name: "Linktree", build: (q) => linktreeMod(q) },
+  soundcloud: { name: "SoundCloud", build: (q) => soundcloudMod(q) },
+};
+
 export function planModules(q: string, type: Exclude<SelType, "auto">, opts: EngineOpts, only?: string[]): Array<{ name: string; run: Mod }> {
   const mods: Array<{ name: string; run: Mod }> = [];
   const live = (name: string, fn: Mod) => { if (opts.live) mods.push({ name, run: fn }); };
@@ -2681,6 +2692,14 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
     case "crypto":
       live("chain footprint", cryptoMod(q));
       break;
+  }
+  /* Focused platform rows can request adapters that are not part of the
+     default fan-out; they are scheduled only for that view's `only` filter. */
+  if (only) {
+    for (const requested of only) {
+      const entry = ON_DEMAND_PLATFORMS[requested.trim().toLowerCase()];
+      if (entry && !mods.some((m) => m.name === entry.name)) live(entry.name, entry.build(q));
+    }
   }
   // Filters match by substring so a platform view (`only: ["roblox"]`) also
   // receives its dedicated IntelZ module (`IntelZ · Roblox`).
