@@ -6,7 +6,7 @@ import { createHash, randomBytes } from "node:crypto";
  * share it, so this fallback is not a durable production burst limiter.
  */
 
-type Bucket = { count: number; resetAt: number };
+type Bucket = { count: number; resetAt: number; kind: "ip" | "global" };
 type DailyQuota = { day: string; total: number; agent: number };
 type LookupTicket = { remaining: number; expiresAt: number };
 type SecurityGlobal = typeof globalThis & { __osintapeBuckets?: Map<string, Bucket>; __osintapeDailyQuota?: Map<string, DailyQuota>; __osintapeLookupTickets?: Map<string, LookupTicket> };
@@ -24,15 +24,40 @@ export function clientAddress(req: any): string {
   return typeof socketIp === "string" ? socketIp.slice(0, 64) : "unknown";
 }
 
-export function checkWindow(key: string, limit: number, windowMs: number, now = Date.now()): { allowed: boolean; remaining: number; retryAfter: number } {
+/* Expiry GC runs at most once a second: sweeping the whole map on every
+   insert let a flood of caller-chosen keys burn CPU proportional to the
+   map size. Per-bucket expiry on read still handles normal turnover. */
+let lastExpirySweep = 0;
+
+export function checkWindow(key: string, limit: number, windowMs: number, now = Date.now(), kind: "ip" | "global" = "ip"): { allowed: boolean; remaining: number; retryAfter: number } {
   let bucket = buckets.get(key);
   if (bucket && bucket.resetAt <= now) { buckets.delete(key); bucket = undefined; }
   if (!bucket) {
     if (buckets.size >= 10000) {
-      for (const [k, v] of buckets) if (v.resetAt <= now) buckets.delete(k);
-      if (buckets.size >= 10000) return { allowed: false, remaining: 0, retryAfter: 60 };
+      if (now - lastExpirySweep > 1000) {
+        for (const [k, v] of buckets) if (v.resetAt <= now) buckets.delete(k);
+        lastExpirySweep = now;
+      }
+      // Evict within the caller's own class first, so an ip-keyed flood can
+      // never reset a global cap; then any non-global entry. NEVER deny:
+      // a full map must degrade throttling, not lock every caller out.
+      if (buckets.size >= 10000) {
+        for (const [k, v] of buckets) {
+          if (v.kind === kind) { buckets.delete(k); if (buckets.size < 10000) break; }
+        }
+      }
+      if (buckets.size >= 10000) {
+        for (const [k, v] of buckets) {
+          if (v.kind !== "global") { buckets.delete(k); if (buckets.size < 10000) break; }
+        }
+      }
+      while (buckets.size >= 10000) {
+        const oldest = buckets.keys().next().value;
+        if (oldest === undefined) break;
+        buckets.delete(oldest);
+      }
     }
-    bucket = { count: 0, resetAt: now + windowMs };
+    bucket = { count: 0, resetAt: now + windowMs, kind };
     buckets.set(key, bucket);
   }
   if (bucket.count >= limit) return { allowed: false, remaining: 0, retryAfter: Math.max(1, Math.ceil((bucket.resetAt - now) / 1000)) };
@@ -48,10 +73,10 @@ export function rateLimitResponse(res: any, retryAfter: number, message = "Too m
 
 const REDIS_LIMIT_SCRIPT = "local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('PEXPIRE',KEYS[1],ARGV[1]); end; local ttl=redis.call('PTTL',KEYS[1]); local lim=tonumber(ARGV[2]); return {n<=lim and 1 or 0, math.max(0,lim-n), math.max(1,math.ceil(ttl/1000))}";
 
-async function consume(key: string, limit: number, windowMs: number): Promise<{ allowed: boolean; remaining: number; retryAfter: number }> {
+async function consume(key: string, limit: number, windowMs: number, kind: "ip" | "global" = "ip"): Promise<{ allowed: boolean; remaining: number; retryAfter: number }> {
   const endpoint = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!endpoint && !token) return checkWindow(key, limit, windowMs);
+  if (!endpoint && !token) return checkWindow(key, limit, windowMs, Date.now(), kind);
   if (!endpoint || !token) throw new Error("rate limit store is only partially configured");
   let url: URL;
   try { url = new URL(endpoint); } catch { throw new Error("invalid rate limit store URL"); }
@@ -78,14 +103,15 @@ function storageUnavailable(res: any): void {
 }
 
 export async function allowRequest(req: any, res: any, scope: string, limit: number, windowMs: number, requireShared = false, global = false): Promise<boolean> {
-  const ip = global ? "global" : clientAddress(req);
+  const kind = global ? "global" : "ip";
+  const id = global ? "1" : clientAddress(req);
   if (requireShared && (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN)
     && (process.env.NODE_ENV === "production" || process.env.VERCEL === "1")) {
     storageUnavailable(res);
     return false;
   }
   try {
-    const result = await consume(`${scope}:ip:${ip}`, limit, windowMs);
+    const result = await consume(`${scope}:${kind}:${id}`, limit, windowMs, kind);
     res.setHeader("X-RateLimit-Limit", String(limit));
     res.setHeader("X-RateLimit-Remaining", String(result.remaining));
     res.setHeader("X-RateLimit-Storage", process.env.UPSTASH_REDIS_REST_URL ? "shared" : "local-fallback");
@@ -98,7 +124,10 @@ export async function allowRequest(req: any, res: any, scope: string, limit: num
 }
 
 export async function allowLookup(req: any, res: any): Promise<boolean> {
-  return allowRequest(req, res, "kryptonite:lookup", 20, 60_000);
+  // Shared storage in production: the lookup burst guard must be the
+  // coordinated, durable counter, not a per-instance memory fallback —
+  // and production already requires shared storage for daily tickets.
+  return allowRequest(req, res, "kryptonite:lookup", 20, 60_000, true);
 }
 
 

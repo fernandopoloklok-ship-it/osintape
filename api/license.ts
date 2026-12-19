@@ -53,6 +53,10 @@ export default async function handler(req: any, res: any) {
   }
   const isLogin = body.action === "login" || body.action === "login-owner";
   if (body.action === "login-owner" && !await allowRequest(req, res, "owner-login-global", 5, 15 * 60_000, true, true)) return;
+  // Sign-in is globally capped (not only per source address): the source
+  // address is caller-choosable from the browser, so a per-address limit
+  // alone multiplies guesses against the license key without bound.
+  if (isLogin && !await allowRequest(req, res, "login-global", 20, 15 * 60_000, true, true)) return;
   if (!await allowRequest(req, res, "license", 10, 15 * 60_000, isLogin)) return;
   if (isLogin) {
     const ownerLogin = body.action === "login-owner";

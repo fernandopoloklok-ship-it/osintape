@@ -139,6 +139,10 @@ export default async function handler(req: any, res: any) {
 
   if (req.method === "OPTIONS") { res.status(204).end(); return; }
   if (req.method !== "POST") { res.status(405).json({ error: "method not allowed" }); return; }
+  // The convert endpoint is a shared, keyless resource: a global cap stops
+  // one caller rotating source addresses from consuming every converter
+  // slot. requireShared keeps that cap the coordinated counter in prod.
+  if (!await allowRequest(req, res, "media:global", 40, 60_000, true, true)) return;
   if (!await allowRequest(req, res, "media", 5, 60_000)) return;
 
   let tmpDir: string | null = null;

@@ -283,6 +283,19 @@ try {
   if (previousVercel === undefined) delete process.env.VERCEL; else process.env.VERCEL = previousVercel;
   assert.equal((await licenseRequest({ action: 'verify' }, 'Bearer invalid-session')).code, 401, 'invalid session token is refused');
   assert.equal((await licenseRequest({ action: 'login', key: 'security-regression-key' }, undefined, 'https://evil.example')).code, 403, 'license endpoint enforces allowed browser origins');
+  // Sign-in is globally capped: rotating the source-address header must not
+  // multiply guesses against the license key.
+  let globalLoginTripped = false;
+  for (let i = 0; i < 30; i++) {
+    const flooded = await licenseRequest({ action: 'login', key: 'wrong-key-flood' });
+    if (flooded.code === 429) {
+      globalLoginTripped = true;
+      assert.ok(flooded.headers['Retry-After'], 'the global sign-in cap returns a retry hint');
+      break;
+    }
+    assert.equal(flooded.code, 401, 'wrong keys keep answering 401 until the global cap trips');
+  }
+  assert.ok(globalLoginTripped, 'rotating source addresses cannot bypass the global license sign-in cap');
 
   /* ---------------- kryptonite proxy ---------------- */
   {
@@ -825,8 +838,22 @@ try {
   }
   const guardSource = await readFile('api/_security.ts', 'utf8');
   assert.ok(/x-real-ip/.test(guardSource) && /allowLookup/.test(guardSource) && !/kryptonite:day|api\.github\.com\/user/.test(guardSource), 'server-side lookup guard uses edge-address burst limits and no identity-based daily tiers');
+  assert.ok(!/return \{ allowed: false, remaining: 0, retryAfter: 60 \}/.test(guardSource), 'a full rate-limit map never denies every caller');
+  assert.ok(/"kryptonite:lookup", 20, 60_000, true/.test(guardSource), 'the lookup burst guard uses shared storage in production');
+  // A flood of caller-chosen rate-limit keys must degrade throttling, never
+  // deny service — and it must never evict a global cap.
+  const floodNow = Date.now();
+  for (let i = 0; i < 5; i++) assert.equal(guard.checkWindow('regression:anchor:global', 5, 60_000, floodNow, 'global').allowed, true);
+  assert.equal(guard.checkWindow('regression:anchor:global', 5, 60_000, floodNow, 'global').allowed, false, 'the global anchor sits at its limit');
+  for (let i = 0; i < 10500; i++) guard.checkWindow(`flood:ip:${i}`, 5, 60_000, floodNow, 'ip');
+  assert.equal(guard.checkWindow('regression:anchor:global', 5, 60_000, floodNow, 'global').allowed, false, 'an ip-keyed flood can never evict a global cap');
+  assert.equal(guard.checkWindow('post-flood:ip-key', 5, 60_000, floodNow, 'ip').allowed, true, 'a full rate-limit map still admits new callers instead of denying everyone');
+  // Reservation tickets are bound to the license identity that reserved them.
+  const ticketOwner = await guard.reserveDailyLookup('cross-license-identity-0001', false, Date.now());
+  assert.equal(await guard.consumeLookupTicket('cross-license-identity-0002', ticketOwner.ticket), false, 'another license cannot consume a stolen reservation ticket');
+  assert.equal(await guard.consumeLookupTicket('cross-license-identity-0001', ticketOwner.ticket), true, 'the reserving license still consumes its own ticket');
   const mediaApi = await readFile('api/media.ts', 'utf8');
-  assert.ok(/isAllowedYouTubeUrl/.test(mediaApi) && /isAllowedStreamUrl/.test(mediaApi) && /redirect: "error"/.test(mediaApi) && /allowRequest\(req, res, "media"/.test(mediaApi), 'media proxy validates YouTube and stream hosts, blocks redirects, and rate-limits');
+  assert.ok(/isAllowedYouTubeUrl/.test(mediaApi) && /isAllowedStreamUrl/.test(mediaApi) && /redirect: "error"/.test(mediaApi) && /allowRequest\(req, res, "media"/.test(mediaApi) && /media:global/.test(mediaApi), 'media proxy validates YouTube and stream hosts, blocks redirects, and rate-limits per address and globally');
   assert.ok(agentConversationReply('Nothing') && extractAgentTarget('Nothing') === null,
     'casual “Nothing” is answered as conversation and never interpreted as a username');
   assert.equal(isAmbiguousBareUsername('Nothing'), false);
@@ -1330,6 +1357,9 @@ try {
     const licenseApiSource = await readFile('api/license.ts', 'utf8');
     assert.ok(/LICENSE_KEY/.test(licenseSource) && /LICENSE_SESSION_SECRET/.test(licenseSource) && /timingSafeEqual/.test(licenseSource), 'license key verification and signed sessions stay server-side');
     assert.ok(/authenticateLicenseKey/.test(licenseApiSource) && /authenticateOwnershipKey/.test(licenseApiSource) && /action === \"verify\"/.test(licenseApiSource), 'license endpoint supports regular and ownership-key sign-in plus session verification');
+    assert.ok(/"login-global", 20, 15 \* 60_000, true, true/.test(licenseApiSource), 'license sign-in has a source-address-independent global cap backed by shared storage');
+    const kryptoniteSharedSource = await readFile('api/kryptonite.ts', 'utf8');
+    assert.ok(/allowRequest\(req, res, "kryptonite", 30, 60_000, true\)/.test(kryptoniteSharedSource), 'kryptonite burst limits use shared storage in production');
     const appStore = await readFile('src/lib/store.tsx', 'utf8');
     assert.ok(/reserveLicenseLookup\(licenseToken, kind\)/.test(appStore) && !/osintape_lookup_quota_v1/.test(appStore), 'client storage is not the source of truth for lookup quotas');
     assert.ok(/reserveDailyLookup/.test(await readFile('api/license.ts', 'utf8')) && /DAILY_QUOTA_LUA/.test(await readFile('api/_security.ts', 'utf8')) && /consumeLookupTicket/.test(licensedProxy), 'server applies daily quota and one-use proxy tickets when shared storage is configured');
