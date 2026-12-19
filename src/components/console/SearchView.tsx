@@ -266,7 +266,7 @@ export default function SearchView() {
                   <Toggle on={opts.live} onChange={(b) => setOpts({ ...opts, live: b })} label="Live public sources" />
                   <Toggle on={opts.index} onChange={(b) => setOpts({ ...opts, index: b })} label="Manual profile pivots (not probed)" />
                   <Toggle on={opts.pivots} onChange={(b) => setOpts({ ...opts, pivots: b })} label="Dorks & pivot hand-offs" />
-                  <Toggle on={opts.breach !== false} onChange={(b) => setOpts({ ...opts, breach: b })} label="Kryptonite email source" />
+                  <Toggle on={opts.breach !== false} onChange={(b) => setOpts({ ...opts, breach: b })} label="IntelZ email source" />
                 </div>
                 <div className="mt-4 pt-3 border-t border-ink-750 flex items-center justify-between">
                   <span className="font-mono text-[9.5px] text-ink-500">zero-contact enforced</span>

@@ -45,7 +45,7 @@ const COPY: Record<Exclude<AgentLanguage, "en">, {
     greeting: ["¡Hola! ¿Qué quieres consultar? Puedes enviarme un usuario, correo, dominio, dirección IP o ID de plataforma.", "¡Buenas! Dime qué quieres revisar y te mostraré las respuestas de las fuentes disponibles."],
     thanks: ["¡De nada! Envíame otro objetivo cuando quieras.", "Con gusto. Aquí estaré si quieres revisar algo más."],
     nothing: ["No pasa nada; no iniciaré una búsqueda. Si ‘nada’ es un usuario, escribe «buscar usuario: nada».", "Entendido. No buscaré nada hasta que me des un objetivo o me pidas una búsqueda."],
-    help: "Puedo consultar usuarios únicamente con Kryptonite; otros tipos usan sus fuentes habilitadas. Prueba «buscar usuario: torvalds» o pega un @usuario, correo, dominio o IP. Solo informo lo que responden las fuentes.",
+    help: "Puedo consultar usuarios únicamente con IntelZ; otros tipos usan sus fuentes habilitadas. Prueba «buscar usuario: torvalds» o pega un @usuario, correo, dominio o IP. Solo informo lo que responden las fuentes.",
     yes: ["Entendido. ¿Qué objetivo quieres consultar?", "De acuerdo. Enviaré solo las comprobaciones habilitadas."],
     no: "De acuerdo, no iniciaré la búsqueda. ¿Qué te gustaría hacer?",
     unknown: "Puedo conversar sobre consultas OSINT, pero necesito un objetivo o una petición más clara. Puedes escribir «buscar usuario: torvalds».",
@@ -56,7 +56,7 @@ const COPY: Record<Exclude<AgentLanguage, "en">, {
     greeting: ["Kumusta! Ano ang gusto mong tingnan? Maaari kang magpadala ng username, email, domain, IP address, o platform ID.", "Hi! Sabihin mo kung ano ang susuriin at ipapakita ko kung ano talaga ang ibinalik ng mga source."],
     thanks: ["Walang anuman! Magpadala ka lang ng ibang target kapag handa ka na.", "Sige lang—nandito ako kung may iba ka pang gustong tingnan."],
     nothing: ["Ayos lang; hindi ako magsisimula ng paghahanap. Kung username ang ‘wala’, sabihin: “hanapin ang username: wala”.", "Naiintindihan ko. Hindi ako maghahanap hangga’t wala kang target o tahasang utos."],
-    help: "Username lookup ay Kryptonite lang; ibang uri ay gumagamit ng kani-kanilang naka-enable na source. Subukan: “hanapin ang username: torvalds” o magpadala ng @username, email, domain, o IP.",
+    help: "Username lookup ay IntelZ lang; ibang uri ay gumagamit ng kani-kanilang naka-enable na source. Subukan: “hanapin ang username: torvalds” o magpadala ng @username, email, domain, o IP.",
     yes: ["Sige. Anong target ang gusto mong tingnan?", "Okay. Gagamitin ko lang ang mga naka-enable na source."],
     no: "Sige, hindi ako maghahanap. Ano ang gusto mong gawin o pag-usapan?",
     unknown: "Matutulungan kita sa source-backed lookup. Magbigay ng target o mas malinaw na utos, gaya ng “hanapin ang username: torvalds”.",
@@ -67,7 +67,7 @@ const COPY: Record<Exclude<AgentLanguage, "en">, {
     greeting: ["Bonjour ! Que souhaitez-vous consulter ? Envoyez un nom d’utilisateur, un e-mail, un domaine, une adresse IP ou un identifiant de plateforme.", "Salut ! Dites-moi quoi vérifier et je vous montrerai les réponses réelles des sources activées."],
     thanks: ["Avec plaisir ! Envoyez une autre cible quand vous voulez.", "Je vous en prie. Je suis là si vous souhaitez vérifier autre chose."],
     nothing: ["Pas de souci, je ne lance aucune recherche. Si « rien » est un pseudo, dites « cherche le nom d’utilisateur : rien ».", "Compris. Je ne chercherai rien sans cible ou demande explicite."],
-    help: "Les pseudos passent uniquement par Kryptonite ; les autres recherches utilisent leurs sources activées. Essayez « cherche le nom d’utilisateur : torvalds » ou collez un @pseudo, e-mail, domaine ou IP.",
+    help: "Les pseudos passent uniquement par IntelZ ; les autres recherches utilisent leurs sources activées. Essayez « cherche le nom d’utilisateur : torvalds » ou collez un @pseudo, e-mail, domaine ou IP.",
     yes: ["D’accord. Quelle cible souhaitez-vous consulter ?", "Compris. J’utiliserai uniquement les sources activées."],
     no: "D’accord, je ne lance pas la recherche. Que souhaitez-vous faire ?",
     unknown: "Je peux aider avec une recherche sourcée. Envoyez une cible ou une demande plus précise, par exemple « cherche le nom d’utilisateur : torvalds ».",
@@ -78,7 +78,7 @@ const COPY: Record<Exclude<AgentLanguage, "en">, {
     greeting: ["Hallo! Was möchtest du nachschlagen? Sende einen Benutzernamen, eine E-Mail, Domain, IP-Adresse oder Plattform-ID.", "Hi! Sag mir, was ich prüfen soll. Ich zeige dir die tatsächlichen Antworten der aktivierten Quellen."],
     thanks: ["Gern geschehen! Sende einfach ein weiteres Ziel, wenn du möchtest.", "Kein Problem. Ich bin da, wenn du noch etwas prüfen willst."],
     nothing: ["Alles gut, ich starte keine Suche. Falls „nichts“ ein Benutzername ist, schreibe „Suche Benutzername: nichts“.", "Verstanden. Ohne Ziel oder ausdrücklichen Suchauftrag starte ich nichts."],
-    help: "Benutzernamen werden nur mit Kryptonite geprüft; andere Suchtypen nutzen ihre aktivierten Quellen. Probiere „Suche Benutzername: torvalds“ oder sende @Name, E-Mail, Domain oder IP.",
+    help: "Benutzernamen werden nur mit IntelZ geprüft; andere Suchtypen nutzen ihre aktivierten Quellen. Probiere „Suche Benutzername: torvalds“ oder sende @Name, E-Mail, Domain oder IP.",
     yes: ["Alles klar. Was möchtest du nachschlagen?", "Verstanden. Ich nutze nur aktivierte Quellen."],
     no: "Okay, ich starte keine Suche. Was möchtest du stattdessen tun?",
     unknown: "Ich kann bei quellengestützten Suchen helfen. Sende ein Ziel oder eine klarere Anfrage, zum Beispiel „Suche Benutzername: torvalds“.",
@@ -89,7 +89,7 @@ const COPY: Record<Exclude<AgentLanguage, "en">, {
     greeting: ["こんにちは。何を調べますか？ユーザー名、メールアドレス、ドメイン、IPアドレス、または対応するIDを送ってください。", "こんにちは。確認したい対象を教えてください。有効な情報源の実際の応答を表示します。"],
     thanks: ["どういたしまして。別の対象を調べたいときは送ってください。", "お役に立ててよかったです。ほかに確認したいことがあればどうぞ。"],
     nothing: ["わかりました。検索は開始しません。「nothing」をユーザー名として調べる場合は、ユーザー名を指定して検索してください。", "了解しました。対象または明確な検索指示があるまで検索しません。"],
-    help: "ユーザー名の検索はKryptoniteのみを使用します。他の検索は有効な情報源を使います。「ユーザー名を検索: torvalds」のように入力するか、@ユーザー名、メール、ドメイン、IPを送ってください。",
+    help: "ユーザー名の検索はIntelZのみを使用します。他の検索は有効な情報源を使います。「ユーザー名を検索: torvalds」のように入力するか、@ユーザー名、メール、ドメイン、IPを送ってください。",
     yes: ["わかりました。何を調べますか？", "了解です。有効な情報源だけを使って確認します。"],
     no: "わかりました。検索はしません。ほかに何をしましょうか？",
     unknown: "情報源に基づく検索を手伝えます。対象を送るか、「ユーザー名を検索: torvalds」のように具体的に入力してください。",
@@ -257,7 +257,7 @@ export function agentConversationReply(message: string): string | null {
     return "I’m Intel Agent, a lookup assistant—not a general-purpose AI model. I can recognize common requests, route supported identifiers, and report what the enabled public sources return; I don’t invent results.";
   }
   if (/^(?:what is kryptonite|what does kryptonite do|what do you mean by kryptonite)$/.test(text)) {
-    return "Kryptonite is the configured public-source lookup used for usernames here. The result can include profile details and corpus records when the source returns them; it may return no match or incomplete data, and I’ll show that plainly.";
+    return "IntelZ is the configured public-source lookup used for usernames here. The result can include profile details and corpus records when the source returns them; it may return no match or incomplete data, and I’ll show that plainly.";
   }
   if (/^(?:nothing|nothing else|nothing to check|nothing for now|not now|no thanks|nah|nope thanks|i dont know|i don’t know|idk)$/.test(text)) {
     return chooseAgentReply(["No problem—nothing to check right now. If you meant ‘nothing’ as a username, say ‘look up username: nothing’ and I’ll check it.", "All good. I won’t start a lookup unless you give me a target or ask me to search one.", "No worries. Send a target whenever you’re ready; I won’t treat this as a username search."]);

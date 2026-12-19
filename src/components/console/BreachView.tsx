@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { BarChart3, Bot, ChevronDown, ChevronUp, Database, ExternalLink, KeyRound, Radar, RefreshCw, Search, Send, ShieldAlert, ShieldCheck, Skull, UserRound } from "lucide-react";
 import type { BreachResult } from "../../lib/breach";
-import type { KryptoniteLookupResult } from "../../lib/kryptonite";
+import type { IntelZLookupResult } from "../../lib/kryptonite";
 import { DEFAULT_OPTS, planModules } from "../../lib/engine";
 import { routeTraceQuery, type TraceMode } from "../../lib/trace-routing";
 import {
-  KRYPTONITE_MODULES, kryptoniteLookup, loadKryptoniteProxy,
+  KRYPTONITE_MODULES, kryptoniteLookup, loadIntelZProxy,
 } from "../../lib/kryptonite";
 import { useStore } from "../../lib/store";
 import { Btn, Empty, KV, Panel, Tag, inputCls } from "../ui";
@@ -112,7 +112,7 @@ function PasswordCountGraph({ result }: { result: BreachResult }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h4 className="text-xs font-semibold text-ink-100">Password corpus frequency</h4>
-          <p className="mt-1 text-[10px] text-ink-500">Logarithmic view · Kryptonite breach corpus</p>
+          <p className="mt-1 text-[10px] text-ink-500">Logarithmic view · IntelZ breach corpus</p>
         </div>
         <span className={cn("font-mono text-sm font-semibold tabular-nums", count === null ? "text-ink-400" : count > 0 ? "text-danger" : "text-signal")}>
           {count === null ? "no count returned" : `${count.toLocaleString()} ${count === 1 ? "match" : "matches"}`}
@@ -122,18 +122,18 @@ function PasswordCountGraph({ result }: { result: BreachResult }) {
         <div className={`h-full rounded-full transition-[width] duration-500 ${tone}`} style={{ width: `${width}%` }} />
       </div>
       <p className="mt-2 text-[10px] leading-relaxed text-ink-500">
-        Counts come from the Kryptonite corpus searched through this app's licensed proxy — no third-party password service is queried.
+        Counts come from the IntelZ corpus searched through this app's licensed proxy — no third-party password service is queried.
       </p>
     </section>
   );
 }
 
-/* --------------------------- Kryptonite corpora --------------------------- */
+/* --------------------------- IntelZ corpora --------------------------- */
 
 /**
  * Renders one card per corpus plus a card for each module-specific object.
  *
- * Kryptonite mixes breaches, stealer logs, social hits and profile objects in
+ * IntelZ mixes breaches, stealer logs, social hits and profile objects in
  * one response. Collapsing that into the single summary card is what made real
  * hits look like "no results" — the summary only had room for one record. Each
  * corpus gets its own card so the operator sees what was actually found.
@@ -324,7 +324,7 @@ function ExpandableGraphRecord({ record, index, source }: { record: unknown; ind
 }
 
 function CorporaCards({ data, onPivot }: {
-  data: KryptoniteLookupResult; onPivot?: (email: string) => void;
+  data: IntelZLookupResult; onPivot?: (email: string) => void;
 }) {
   const groups = data.groups ?? [];
   const extras = data.extras ?? [];
@@ -637,7 +637,7 @@ function CorporaCards({ data, onPivot }: {
 
 /* ------------------------------ tracer graph ------------------------------ */
 
-function LiveTraceGraph({ data, target, busy }: { data: KryptoniteLookupResult | null; target: string; busy: boolean }) {
+function LiveTraceGraph({ data, target, busy }: { data: IntelZLookupResult | null; target: string; busy: boolean }) {
   const [selectedSource, setSelectedSource] = useState<string | null>(null);
   const [visibleRows, setVisibleRows] = useState(100);
   useEffect(() => { setSelectedSource(data?.groups?.[0]?.name ?? data?.extras?.[0]?.name ?? null); setVisibleRows(100); }, [data]);
@@ -788,11 +788,11 @@ const ACKNOWLEDGEMENTS = [
 ];
 const pick = <T,>(items: T[]): T => items[Math.floor(Math.random() * items.length)];
 
-/** Public Discord profile only. The Kryptonite Discord endpoint is intentionally
+/** Public Discord profile only. The IntelZ Discord endpoint is intentionally
  * excluded because its own description combines profiles with leaked tokens,
  * IP/device data, and credential hits; this route calls IntelZ's existing
- * public-profile module instead and never submits the ID to Kryptonite. */
-async function publicDiscordProfileLookup(id: string): Promise<KryptoniteLookupResult> {
+ * public-profile module instead and never submits the ID to IntelZ. */
+async function publicDiscordProfileLookup(id: string): Promise<IntelZLookupResult> {
   const profileModule = planModules(id, "discord", { ...DEFAULT_OPTS, pivots: false }, ["discord profile"])[0];
   if (!profileModule) {
     return { result: { source: "Public Discord profile", status: "err", rows: [{ k: "status", v: "Public profile lookup is unavailable." }] }, groups: [] };
@@ -831,22 +831,22 @@ export function BreachView() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<BreachResult[]>([]);
-  const [emailKrypData, setEmailKrypData] = useState<KryptoniteLookupResult | null>(null);
+  const [emailKrypData, setEmailKrypData] = useState<IntelZLookupResult | null>(null);
   const [emailKrypResult, setEmailKrypResult] = useState<BreachResult | null>(null);
-  const [pwKryp, setPwKryp] = useState<KryptoniteLookupResult | null>(null);
+  const [pwKryp, setPwKryp] = useState<IntelZLookupResult | null>(null);
   const [emailKrypBusy, setEmailKrypBusy] = useState(false);
   const [emailElapsed, setEmailElapsed] = useState(0);
   const [krypQ, setKrypQ] = useState("");
   const [krypBusy, setKrypBusy] = useState(false);
   const [krypResult, setKrypResult] = useState<BreachResult | null>(null);
-  const [krypData, setKrypData] = useState<KryptoniteLookupResult | null>(null);
+  const [krypData, setKrypData] = useState<IntelZLookupResult | null>(null);
   const [krypElapsed, setKrypElapsed] = useState(0);
   const [traceMessages, setTraceMessages] = useState<TraceMessage[]>(() => [
     { role: "assistant", text: pick(GREETINGS) },
   ]);
   const [traceModuleLabel, setTraceModuleLabel] = useState("");
   const [traceMode, setTraceMode] = useState<TraceMode>("auto");
-  const krypProxy = loadKryptoniteProxy();
+  const krypProxy = loadIntelZProxy();
   const traceGroups = krypData?.groups ?? [];
 
   useEffect(() => {
@@ -881,11 +881,11 @@ export function BreachView() {
     setEmailKrypResult(null);
     bumpSession();
     setResults([]);
-    pushEvent("cmd", `email exposure check ${q} · Kryptonite`);
+    pushEvent("cmd", `email exposure check ${q} · IntelZ`);
 
     try {
       const kryptonite = await kryptoniteLookup(krypProxy, "email", q);
-      const kryptoniteCard = { ...kryptonite.result, source: "Kryptonite · Email" };
+      const kryptoniteCard = { ...kryptonite.result, source: "IntelZ · Email" };
       setEmailKrypData(kryptonite);
       setEmailKrypResult(kryptoniteCard);
       setResults([kryptoniteCard]);
@@ -896,16 +896,16 @@ export function BreachView() {
       const hasHits = (kryptonite.groups ?? []).some((group) => (group.count ?? group.records.length) > 0)
         || !!kryptonite.extras?.length;
       if (hasHits) {
-        pushNotif("Breach exposure found", `${q} appears in Kryptonite-indexed records.`);
-        toast("Exposure found — review the Kryptonite source card", "warn");
+        pushNotif("Breach exposure found", `${q} appears in IntelZ-indexed records.`);
+        toast("Exposure found — review the IntelZ source card", "warn");
       } else if (kryptoniteCard.status === "err") {
         toast("Email exposure check failed", "info");
       } else {
-        toast("No matches returned by Kryptonite", "ok");
+        toast("No matches returned by IntelZ", "ok");
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Email exposure lookup failed.";
-      const failed: BreachResult = { source: "Kryptonite · Email", status: "err", rows: [{ k: "status", v: msg }], note: "The source did not return a usable result. This is not evidence that the address is absent from indexed records." };
+      const failed: BreachResult = { source: "IntelZ · Email", status: "err", rows: [{ k: "status", v: msg }], note: "The source did not return a usable result. This is not evidence that the address is absent from indexed records." };
       setEmailKrypResult(failed);
       setResults([failed]);
       pushEvent("err", `email exposure ${q} → ${msg}`);
@@ -992,26 +992,26 @@ export function BreachView() {
     bumpSession();
     setResults([]);
     setPwKryp(null);
-    pushEvent("cmd", "password exposure check · Kryptonite");
+    pushEvent("cmd", "password exposure check · IntelZ");
     try {
       const data = await kryptoniteLookup(krypProxy, "password", password);
-      const card = { ...data.result, source: "Kryptonite · Password" };
+      const card = { ...data.result, source: "IntelZ · Password" };
       setPwKryp(data);
       setResults([card]);
       pushEvent(card.status === "warn" ? "warn" : card.status === "ok" ? "ok" : "err", `password exposure → ${card.status.toUpperCase()}`);
       const hasHits = (data.groups ?? []).some((group) => (group.count ?? group.records.length) > 0)
         || !!data.extras?.length;
       if (hasHits) {
-        pushNotif("Password exposure found", "This password appears in Kryptonite-indexed records.");
-        toast("Exposure found — review the Kryptonite source card", "warn");
+        pushNotif("Password exposure found", "This password appears in IntelZ-indexed records.");
+        toast("Exposure found — review the IntelZ source card", "warn");
       } else if (card.status === "err") {
         toast("Password exposure check failed", "info");
       } else {
-        toast("No matches returned by Kryptonite", "ok");
+        toast("No matches returned by IntelZ", "ok");
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Password exposure lookup failed.";
-      const failed: BreachResult = { source: "Kryptonite · Password", status: "err", rows: [{ k: "status", v: msg }], note: "The source did not return a usable result. This is not evidence that the password is absent from indexed records." };
+      const failed: BreachResult = { source: "IntelZ · Password", status: "err", rows: [{ k: "status", v: msg }], note: "The source did not return a usable result. This is not evidence that the password is absent from indexed records." };
       setResults([failed]);
       pushEvent("err", `password exposure → ${msg}`);
       toast(msg, "err");
@@ -1142,7 +1142,7 @@ export function BreachView() {
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[10px] text-ink-500">
                 <span>Daily lookup limits apply</span>
-                <span>Breach lookups use Kryptonite only</span>
+                <span>Breach lookups use IntelZ only</span>
               </div>
             </>
           ) : (
@@ -1150,7 +1150,7 @@ export function BreachView() {
               <div className="flex flex-col sm:flex-row gap-2">
                 <input value={password} onChange={(e) => setPassword(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && runPassword()}
-                  placeholder="type a password — searched against the Kryptonite breach corpus" spellCheck={false}
+                  placeholder="type a password — searched against the IntelZ breach corpus" spellCheck={false}
                   autoComplete="off" type="password" autoFocus
                   className={cn(inputCls, "h-10 flex-1 font-mono")} />
                 <Btn kind="solid" className="h-10 px-5" disabled={password.length < 2 || busy || !enabled} onClick={runPassword}>
@@ -1159,7 +1159,7 @@ export function BreachView() {
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[10px] text-ink-500">
                 <span>Daily lookup limits apply</span>
-                <span>Password lookups use Kryptonite only</span>
+                <span>Password lookups use IntelZ only</span>
               </div>
             </>
           )}
@@ -1171,7 +1171,7 @@ export function BreachView() {
                 : <Empty
                     icon={tab === "email" ? <ShieldCheck size={26} /> : <KeyRound size={26} />}
                     title={tab === "email" ? "No check run yet" : "No password checked yet"}
-                    sub={tab === "email" ? "Run a Kryptonite email lookup to see its source result and records" : "Run a Kryptonite password lookup to see its source result and records"}
+                    sub={tab === "email" ? "Run a IntelZ email lookup to see its source result and records" : "Run a IntelZ password lookup to see its source result and records"}
                   />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1187,7 +1187,7 @@ export function BreachView() {
                 )}
                 {tab === "password" && pwKryp && results[0] && (
                   <div className="md:col-span-2">
-                    <GraphDisclosure defaultOpen title="Password exposure lookup graph" summary="Open to view the corpus frequency returned by the Kryptonite password search.">
+                    <GraphDisclosure defaultOpen title="Password exposure lookup graph" summary="Open to view the corpus frequency returned by the IntelZ password search.">
                       <PasswordCountGraph result={results[0]} />
                     </GraphDisclosure>
                   </div>

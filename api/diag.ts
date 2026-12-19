@@ -188,8 +188,8 @@ export default async function handler(req: any, res: any) {
   );
   verdict.push(`Sign-in endpoint health: primary ${selfState.text}; project-host fallback ${mirrorState.text}.`);
   verdict.push(krypGateOk
-    ? "Kryptonite route exists, returns JSON, and allows the published app origin; the probe was rejected before any provider lookup."
-    : `Kryptonite proxy check failed: preflight ${kryptonitePreflight.status ?? "unreachable"} (CORS ${kryptonitePreflight.acao || "missing"}); route probe ${kryptoniteGate.status ?? "unreachable"} (${kryptoniteGate.contentType || kryptoniteGate.threw || "no response"}).`);
+    ? "Lookup route exists, returns JSON, and allows the published app origin; the probe was rejected before any provider lookup."
+    : `Lookup proxy check failed: preflight ${kryptonitePreflight.status ?? "unreachable"} (CORS ${kryptonitePreflight.acao || "missing"}); route probe ${kryptoniteGate.status ?? "unreachable"} (${kryptoniteGate.contentType || kryptoniteGate.threw || "no response"}).`);
 
   const oauthEndpoint = publishedEndpoints.filter((e) => e.indexOf("/api/oauth") !== -1);
 
@@ -220,7 +220,7 @@ export default async function handler(req: any, res: any) {
   const rows = [
     row("This service", selfState.text, selfState.tone,
       `preflight ${selfPreflight.status ?? "—"} · exchange ${selfExchange.status ?? "—"}`),
-    row("Kryptonite API", krypGateOk ? "answering with CORS" : "check failed", krypGateOk ? "good" : "bad",
+    row("Lookup API", krypGateOk ? "answering with CORS" : "check failed", krypGateOk ? "good" : "bad",
       `preflight ${kryptonitePreflight.status ?? "—"} · route ${kryptoniteGate.status ?? "—"} · CORS ${kryptoniteGate.acao || "missing"} · ${kryptoniteGate.body || kryptoniteGate.threw || "no response"}`),
     row("Sign-in service", "primary", "info", SELF),
     row("Fallback service", mirrorState.text, mirrorState.tone, MIRROR),
@@ -340,7 +340,7 @@ export default async function handler(req: any, res: any) {
       add('WARN', 'meh', 'GET /api/kryptonite → HTTP ' + r.status + ' · ' + type + ' · ' + body.slice(0, 180));
     }
   } catch (e) {
-    add('FAIL', 'no', 'Kryptonite route fetch failed from this browser: ' + (e && e.message ? e.message : e));
+    add('FAIL', 'no', 'Lookup route fetch failed from this browser: ' + (e && e.message ? e.message : e));
   }
 })();
 </script>
