@@ -64,6 +64,7 @@ const INFO_PROBES = [
   { name: "vendor api root", url: "https://www.kryptonite.wtf/api/v1/" },
   { name: "vendor openapi", url: "https://www.kryptonite.wtf/api/v1/openapi.json" },
   { name: "vendor docs", url: "https://www.kryptonite.wtf/api/v1/docs" },
+  { name: "vendor docs site", url: "https://www.kryptonite.wtf/docs", accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8" },
   { name: "vendor swagger", url: "https://www.kryptonite.wtf/api/v1/swagger.json" },
   { name: "vendor me", url: "https://www.kryptonite.wtf/api/v1/me" },
 ];
@@ -140,7 +141,7 @@ const vendorLines = [];
 let vendorRootPreview = null;
 for (const probe of INFO_PROBES) {
   try {
-    const res = await fetch(probe.url, { signal: AbortSignal.timeout(12000), headers: { Accept: "application/json" } });
+    const res = await fetch(probe.url, { signal: AbortSignal.timeout(12000), headers: { Accept: probe.accept || "application/json" } });
     const body = await res.text().catch(() => "");
     const line = `${probe.name}: ${res.status} ${body.replace(/\s+/g, " ").slice(0, 300)}`;
     vendorLines.push(line);
@@ -167,12 +168,25 @@ for (const probe of INFO_PROBES) {
         vendorRootPreview = JSON.stringify(j).replace(/\s+/g, " ").slice(0, 140);
       } catch { /* root is not JSON */ }
     }
+    // The docs page the root advertises — endpoint ids live in its markup.
+    if (probe.name === "vendor docs site" && res.ok) {
+      const ids = [...new Set([
+        ...(body.match(/\/api\/v1\/([a-z][a-z0-9-]{1,30})/g) || []),
+        ...(body.match(/["'`]\/([a-z][a-z0-9-]{1,30})["'`]/g) || []),
+      ]
+        .map((s) => (s.match(/([a-z][a-z0-9-]{1,30})["'`]?$/) || [])[1] || "")
+        .filter((s) => s && !["api", "v1", "docs", "index", "static", "assets", "src", "href"].includes(s)))];
+      if (ids.length >= 3) {
+        meModules = ids;
+        console.log(`      docs endpoint ids: ${ids.join(", ")}`);
+      }
+    }
   } catch (e) {
     vendorLines.push(`${probe.name}: unreachable: ${e instanceof Error ? e.message : String(e)}`);
     console.log(`info  ${probe.name.padEnd(20)} unreachable: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
-vendorPreview = (meModules ? `root catalogue: ${meModules.slice(0, 12).join(", ")}`
+vendorPreview = (meModules ? `module ids: ${meModules.slice(0, 14).join(", ")}`
   : vendorRootPreview ? `root body: ${vendorRootPreview}`
   : vendorLines.join(" | ")).slice(0, 140);
 
