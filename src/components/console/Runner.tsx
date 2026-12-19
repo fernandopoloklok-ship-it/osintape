@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, Zap } from "lucide-react";
 import type { ModuleResult, SelType } from "../../lib/engine";
 import { detectType, extractDiscordId, inviteCode, normalize, planModules, runLookup } from "../../lib/engine";
 import { useStore } from "../../lib/store";
@@ -64,47 +64,61 @@ export default function Runner({ type, placeholder, examples, only, label }: {
     if (rec.results.length) addHistory(rec);
   }, [running, type, opts, only, pushEvent, bumpSession, reserveLookup, addHistory]);
 
+  const planType = type === "auto" ? detectType(q.trim() || "0") : type;
+  const sourceCount = planModules(q.trim() || "0", planType, opts, only).length;
+
   return (
     <div>
-      <div className="flex items-center gap-2 rounded-xl border border-ink-700 bg-ink-850/90 backdrop-blur-md pl-4 pr-2 py-2">
-        {label && <span className="font-mono text-[10px] uppercase tracking-widest text-ink-500 shrink-0 hidden sm:inline">{label}</span>}
-        <input
-          ref={inputRef}
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") run(q); if (e.key === "Escape" && running) cancelRef.current = true; }}
-          placeholder={placeholder}
-          spellCheck={false}
-          autoFocus
-          className="flex-1 bg-transparent h-9 text-[13.5px] text-ink-100 placeholder:text-ink-500 min-w-0"
-        />
-        <button
-          onClick={() => (running ? (cancelRef.current = true) : run(q))}
-          disabled={(!q.trim() && !running) || !!invalidHint}
-          className={cn(
-            "focusable size-8 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-30",
-            running ? "bg-ink-600 text-ink-100" : "bg-ink-100 text-ink-950 hover:bg-blood hover:text-ink-100",
-          )}
-        >
-          {running ? <span className="block size-2 bg-ink-100 rounded-[4px]" /> : <ArrowUp size={14} strokeWidth={2.5} />}
-        </button>
-      </div>
-
-      {invalidHint && (
-        <div className="mt-2 font-mono text-[10.5px] text-blood tracking-wide">⚠ {invalidHint}</div>
-      )}
-
-      {examples && !meta && (
-        <div className="flex flex-wrap items-center gap-1.5 mt-3">
-          <span className="font-mono text-[9.5px] text-ink-600 uppercase tracking-widest mr-1">try</span>
-          {examples.map((ex) => (
-            <button key={ex} onClick={() => { setQ(ex); inputRef.current?.focus(); }}
-              className="focusable font-mono text-[10.5px] px-2 py-1 rounded-md border border-ink-750 text-ink-400 hover:text-ink-100 hover:border-ink-400 transition-colors cursor-pointer">
-              {ex}
+      <div className="mx-auto max-w-[720px]">
+        <div className="zore-card relative overflow-hidden rounded-2xl border border-ink-700 bg-ink-900">
+          <div className="flex items-center gap-2.5 pl-4 pr-4 pt-3 pb-2">
+            {label && <span className="font-mono text-[10px] uppercase tracking-widest text-ink-500 shrink-0 hidden sm:inline">{label}</span>}
+            <input
+              ref={inputRef}
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") run(q); if (e.key === "Escape" && running) cancelRef.current = true; }}
+              placeholder={placeholder}
+              spellCheck={false}
+              autoFocus
+              className="flex-1 bg-transparent h-10 text-[14px] text-ink-100 placeholder:text-ink-500 min-w-0"
+            />
+          </div>
+          <div className="flex items-center gap-2 border-t border-white/[0.05] px-3 py-2.5">
+            <span className="flex items-center gap-1.5 font-mono text-[10.5px] text-ink-500" title="Enabled sources for this selector type">
+              <Zap size={11} className="text-beam" /> {sourceCount} {sourceCount === 1 ? "source" : "sources"}
+            </span>
+            <div className="flex-1" />
+            <button
+              onClick={() => (running ? (cancelRef.current = true) : run(q))}
+              disabled={(!q.trim() && !running) || !!invalidHint}
+              className={cn(
+                "focusable size-8 rounded-full flex items-center justify-center transition-colors cursor-pointer shrink-0 disabled:opacity-30",
+                running ? "bg-ink-600 text-ink-100" : "bg-ink-700 text-ink-100 hover:bg-beam hover:text-white",
+              )}
+              title={running ? "Cancel run" : "Run lookup"}
+            >
+              {running ? <span className="block size-2 bg-ink-100 rounded-[4px]" /> : <ArrowUp size={14} strokeWidth={2.5} />}
             </button>
-          ))}
+          </div>
         </div>
-      )}
+
+        {invalidHint && (
+          <div className="mt-2.5 text-center font-mono text-[10.5px] text-blood tracking-wide">⚠ {invalidHint}</div>
+        )}
+
+        {examples && !meta && (
+          <div className="flex flex-wrap items-center justify-center gap-1.5 mt-3.5">
+            <span className="font-mono text-[9.5px] text-ink-600 uppercase tracking-widest mr-1">try</span>
+            {examples.map((ex) => (
+              <button key={ex} onClick={() => { setQ(ex); inputRef.current?.focus(); }}
+                className="focusable font-mono text-[10.5px] px-2.5 py-1 rounded-full border border-ink-750 text-ink-400 hover:text-ink-100 hover:border-ink-400 transition-colors cursor-pointer">
+                {ex}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
 
       {meta && (
         <div className="mt-6">

@@ -6,6 +6,7 @@ import { CaptureScreen } from "./components/console/Grabify";
 import { decodeGrab } from "./lib/engine";
 import type { GrabPayload } from "./lib/engine";
 import LicenseGate from "./components/LicenseGate";
+import CursorLight from "./components/CursorLight";
 
 function readGrab(): GrabPayload | null {
   const m = window.location.hash.match(/^#(?:grab|v)=(.+)$/);
@@ -36,7 +37,8 @@ function Shell() {
   };
 
   return (
-    <div className="h-full bg-ink-950 text-ink-100">
+    <div className="relative h-full bg-ink-950 text-ink-100">
+      <CursorLight />
       {screen === "landing" ? <Landing onEnter={enter} /> : <Console onExit={exit} />}
     </div>
   );

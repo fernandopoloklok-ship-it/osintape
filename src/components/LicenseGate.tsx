@@ -72,7 +72,7 @@ export default function LicenseGate({ children }: { children: ReactNode }) {
       <div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 z-0 aspect-square w-[min(94vw,760px)] -translate-x-1/2 -translate-y-1/2 opacity-45">
         <LiveSignalGlobe className="size-full" scanning={busy || state === "checking"} />
       </div>
-      <section className="relative z-10 w-full max-w-[420px] animate-[intelz-enter_520ms_cubic-bezier(.2,.8,.2,1)_both] rounded-2xl border border-white/[.12] bg-[#101010]/90 p-7 shadow-[0_28px_100px_rgba(0,0,0,.65)] backdrop-blur-xl">
+      <section className="relative z-10 w-full max-w-[420px] animate-[intelz-enter_520ms_cubic-bezier(.2,.8,.2,1)_both] rounded-3xl border border-white/[.12] bg-[#101010]/90 p-8 shadow-[0_28px_100px_rgba(0,0,0,.65)] backdrop-blur-xl">
         <div className="mb-6 flex items-center gap-3">
           <AllSeeingEye size={44} className="shrink-0 rounded-xl border border-white/[.10] bg-white/[.03] object-cover" />
           <div className="text-lg font-semibold tracking-tight text-white">Authorize</div>
@@ -82,7 +82,7 @@ export default function LicenseGate({ children }: { children: ReactNode }) {
         ) : (
           <form onSubmit={submit}>
             <label htmlFor="ownership-key" className="mb-2 block text-[11px] font-medium text-ink-300">Ownership key</label>
-            <div className="mb-4 flex h-11 items-center gap-2 rounded-lg border border-white/[.12] bg-black/40 px-3 transition-colors focus-within:border-white/40">
+            <div className="mb-4 flex h-11 items-center gap-2 rounded-xl border border-white/[.12] bg-black/40 px-3 transition-all focus-within:border-[#3b82f6]/60 focus-within:shadow-[0_0_0_1px_rgba(59,130,246,0.2),0_0_18px_rgba(59,130,246,0.15)]">
               <KeyRound size={15} className="shrink-0 text-white/45"/>
               <input
                 id="ownership-key"
@@ -98,7 +98,7 @@ export default function LicenseGate({ children }: { children: ReactNode }) {
               />
             </div>
             <label htmlFor="license-key" className="mb-2 block text-[11px] font-medium text-ink-300">License key</label>
-            <div className="flex h-11 items-center gap-2 rounded-lg border border-white/[.12] bg-black/40 px-3 transition-colors focus-within:border-white/40">
+            <div className="flex h-11 items-center gap-2 rounded-xl border border-white/[.12] bg-black/40 px-3 transition-all focus-within:border-[#3b82f6]/60 focus-within:shadow-[0_0_0_1px_rgba(59,130,246,0.2),0_0_18px_rgba(59,130,246,0.15)]">
               <KeyRound size={15} className="shrink-0 text-white/45"/>
               <input
                 id="license-key"

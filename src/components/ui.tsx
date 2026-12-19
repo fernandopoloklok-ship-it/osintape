@@ -179,10 +179,10 @@ export function Modal({ open, onClose, title, children, wide }: {
   return (
     <div className="fixed inset-0 z-[80] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/75 anim-fade" onClick={onClose} />
-      <div className={cn("relative anim-card rounded-2xl border border-ink-600 bg-ink-850 shadow-2xl shadow-black/70 w-full", wide ? "max-w-2xl" : "max-w-md")}>
-        <div className="flex items-center justify-between px-5 h-12 border-b border-ink-700">
-          <div className="text-[13px] font-semibold">{title}</div>
-          <button onClick={onClose} className="focusable text-ink-400 hover:text-ink-100 cursor-pointer"><X size={15} /></button>
+      <div className={cn("relative anim-card rounded-3xl border border-ink-700 bg-ink-900 shadow-2xl shadow-black/70 w-full", wide ? "max-w-2xl" : "max-w-md")}>
+        <div className="flex items-center justify-between px-6 h-14 border-b border-ink-800">
+          <div className="text-[14px] font-semibold text-white">{title}</div>
+          <button onClick={onClose} className="focusable grid size-8 place-items-center rounded-full text-ink-400 transition-colors hover:bg-ink-800 hover:text-ink-100 cursor-pointer"><X size={15} /></button>
         </div>
         <div className="p-5 max-h-[70vh] overflow-y-auto">{children}</div>
       </div>
@@ -194,9 +194,9 @@ export function Modal({ open, onClose, title, children, wide }: {
 export function Empty({ icon, title, sub }: { icon: ReactNode; title: string; sub?: string }) {
   return (
     <div className="flex flex-col items-center justify-center py-14 text-center">
-      <div className="text-ink-500 mb-3">{icon}</div>
-      <div className="text-[13px] text-ink-300 font-medium">{title}</div>
-      {sub && <div className="text-[11.5px] text-ink-500 mt-1 font-mono">{sub}</div>}
+      <div className="mb-3.5 grid size-12 place-items-center rounded-full border border-ink-700 bg-ink-850 text-ink-400">{icon}</div>
+      <div className="text-[14px] text-white font-semibold">{title}</div>
+      {sub && <div className="text-[12px] text-ink-400 mt-1.5">{sub}</div>}
     </div>
   );
 }
