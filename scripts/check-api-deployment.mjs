@@ -66,6 +66,11 @@ const INFO_PROBES = [
 
 let failed = 0;
 const compactFailures = [];
+/** Captured diagnostics published back as commit statuses (logs are not
+ *  readable from every network; statuses ride the api.github.com surface). */
+let meModules = null;
+let meBodyPreview = null;
+let vendorPreview = null;
 
 for (const probe of PROBES) {
   const url = `${BASE}${probe.path}`;
@@ -106,9 +111,14 @@ for (const probe of PROBES) {
       if (probe.path.includes("module=me") && body) {
         try {
           const parsed = JSON.parse(body);
-          if (Array.isArray(parsed.modules)) console.log(`      upstream modules: ${parsed.modules.join(", ")}`);
-          else console.log(`      /me body: ${body.replace(/\s+/g, " ").slice(0, 400)}`);
-        } catch { console.log(`      /me body: ${body.replace(/\s+/g, " ").slice(0, 400)}`); }
+          if (Array.isArray(parsed.modules) && parsed.modules.length) {
+            meModules = parsed.modules.map(String);
+            console.log(`      upstream modules: ${meModules.join(", ")}`);
+          } else {
+            meBodyPreview = body.replace(/\s+/g, " ").slice(0, 400);
+            console.log(`      /me body: ${meBodyPreview}`);
+          }
+        } catch { meBodyPreview = body.replace(/\s+/g, " ").slice(0, 400); console.log(`      /me body: ${meBodyPreview}`); }
       }
     }
   } catch (e) {
@@ -124,15 +134,42 @@ for (const probe of INFO_PROBES) {
   try {
     const res = await fetch(probe.url, { signal: AbortSignal.timeout(12000), headers: { Accept: "application/json" } });
     const body = await res.text().catch(() => "");
+    const line = `${probe.name}: ${res.status} ${body.replace(/\s+/g, " ").slice(0, 300)}`;
+    if (!vendorPreview) vendorPreview = line;
     console.log(`info  ${probe.name.padEnd(20)} ${res.status} ${body.replace(/\s+/g, " ").slice(0, 400)}`);
   } catch (e) {
+    const line = `${probe.name}: unreachable: ${e instanceof Error ? e.message : String(e)}`;
+    if (!vendorPreview) vendorPreview = line;
     console.log(`info  ${probe.name.padEnd(20)} unreachable: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 
 if (process.env.API_SMOKE_SUMMARY_FILE) {
-  const summary = compactFailures[0] || `All ${PROBES.length} endpoint checks passed on ${BASE}.`;
+  const fivemish = meModules ? meModules.find((m) => /five|cfx|gta|roleplay/i.test(m)) : undefined;
+  const summary = compactFailures[0]
+    || (meModules
+      ? `upstream modules: ${meModules.join(", ")} — FiveM id: ${fivemish || "ABSENT"}`
+      : null)
+    || (meBodyPreview ? `me body: ${meBodyPreview}` : null)
+    || `All ${PROBES.length} endpoint checks passed on ${BASE}.`;
   writeFileSync(process.env.API_SMOKE_SUMMARY_FILE, summary.slice(0, 500), { mode: 0o600 });
+
+  // Side-channel files the workflow publishes as commit statuses.
+  const write = (path, text) => {
+    if (path && text) writeFileSync(path, text.slice(0, 140), { mode: 0o600 });
+  };
+  if (process.env.API_SMOKE_MODULES_FILE) {
+    write(process.env.API_SMOKE_MODULES_FILE,
+      meModules ? meModules.join(", ") : meBodyPreview ? `no modules list in /me — body: ${meBodyPreview}` : "/me gave no module data");
+  }
+  if (process.env.API_SMOKE_FIVEM_FILE) {
+    const fivemish = meModules ? meModules.find((m) => /five|cfx|gta|roleplay/i.test(m)) : undefined;
+    write(process.env.API_SMOKE_FIVEM_FILE,
+      meModules ? (fivemish ? `upstream FiveM module: ${fivemish}` : "no five/cfx/gta name in upstream list") : "no module list published by /me");
+  }
+  if (process.env.API_SMOKE_VENDOR_FILE) {
+    write(process.env.API_SMOKE_VENDOR_FILE, vendorPreview || "vendor discovery gave nothing");
+  }
 }
 
 if (failed) {
