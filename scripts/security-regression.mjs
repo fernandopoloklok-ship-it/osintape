@@ -1492,6 +1492,50 @@ try {
     assert.ok(/ResultTabs/.test(runnerTabSrc), 'focused views wire the tabs too');
     const shellSrcAi = await readFile('src/components/console/Shell.tsx', 'utf8');
     assert.ok(shellSrcAi.includes('v2.39') && shellSrcAi.includes('Analysis tab'), 'the changelog ships the Analysis entry');
+    assert.ok(shellSrcAi.includes('v2.40'), 'the changelog ships the tabbed-workspace entry');
+
+    /* Workspace look: statement hero, stat row, five-tab split. */
+    const resultsSrc = await readFile('src/components/console/Results.tsx', 'utf8');
+    for (const label of ['Linked accounts', 'Sources answered', 'Breach records', 'Stealer logs']) {
+      assert.ok(resultsSrc.includes(label), `stat row label ${label}`);
+    }
+    assert.ok(/resultStats\(/.test(resultsSrc), 'the header computes its stats through the shared helper');
+    assert.ok(/groupSection\(/.test(resultsSrc), 'evidence cards share the stat row section rules');
+    for (const label of ['Profiles', 'Activity', 'Exposure']) {
+      assert.ok(tabsSrc.includes(label), `workspace tab ${label}`);
+    }
+    assert.ok(/tabOf/.test(tabsSrc), 'tabs classify modules through the shared helper');
+    assert.ok(searchSrc.includes('Find anyone behind any account') && searchSrc.includes('Autonomous identity resolution'),
+      'landing hero states the headline and mission line');
+    assert.ok(searchSrc.includes('Authorized research workspace'),
+      'the hero keeps its accessible workspace label');
+
+    /* Classifier + stat-row unit tests (transpiled: type-only engine import
+       erases, so no module rewrite is needed). */
+    const resultTabsFile = new URL('../.security-test-result-tabs.mjs', import.meta.url);
+    temp.push(resultTabsFile);
+    await writeFile(resultTabsFile, ts.transpileModule(await readFile('src/lib/result-tabs.ts', 'utf8'), {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    }).outputText);
+    const { tabOf, resultStats } = await import(resultTabsFile.href);
+    const tabFixture = (title, extra = {}) => ({ id: 'm1', title, source: 'test', status: 'ok', rows: [], ...extra });
+    assert.equal(tabOf(tabFixture('IntelZ · Username')), 'exposure', 'corpus lookups are exposure data');
+    assert.equal(tabOf(tabFixture('exposure pivots')), 'exposure', 'exposure wins over the pivot rule');
+    assert.equal(tabOf(tabFixture('guild dorks')), 'activity', 'dork modules are activity');
+    assert.equal(tabOf(tabFixture('GitHub', { accounts: [{ platform: 'GitHub', name: 'x' }] })), 'profiles', 'account cards are profiles');
+    assert.equal(tabOf(tabFixture('Possible identity')), 'profiles', 'identity candidates are profiles');
+    assert.equal(tabOf(tabFixture('wayback captures')), null, 'unclassified modules stay Overview-only');
+    const workspaceStats = resultStats([
+      tabFixture('GitHub', { accounts: [{ platform: 'GitHub', name: 'a' }, { platform: 'GitLab', name: 'b' }] }),
+      tabFixture('IntelZ · Username', { kryptoniteEvidence: { profiles: [], accounts: [], groups: [
+        { name: '2019 collection breach', count: 5, returned: 2, records: [{ fields: [{ label: 'Email', value: 'x@y.co' }] }] },
+        { name: 'RedLine stealer logs', count: 3, returned: 1, records: [{ fields: [{ label: 'Password', value: 'nope' }] }] },
+        { name: 'telegram hits', count: 9, returned: 4, records: [{ fields: [{ label: 'Phone', value: '+1' }] }] },
+      ] } }),
+      tabFixture('broken', { status: 'err' }),
+    ]);
+    assert.deepEqual(workspaceStats, { linked: 2, answered: 2, total: 3, breach: 5, stealer: 3 },
+      'stat row: account cards link, errors do not answer, breach/stealer groups count, social groups do not');
 
     const { default: aiApi } = await load('api/ai.ts', [
       ['from "./_security.js"', apiGuardImport],
@@ -1739,7 +1783,7 @@ try {
     assert.ok(!/More details/.test(results), 'credential records do not require opening a details disclosure');
     assert.ok(/Discord evidence/.test(results), 'Discord results use a dedicated evidence-first card');
     assert.ok(/IntelZEvidenceCard/.test(results) && /Found accounts/.test(results) && /Name, bio and profile/.test(results) && /Profile details/.test(results) && /Leak & corpus records/.test(results), 'IntelZ results use found-account cards, readable profile sections and sectioned record cards instead of raw JSON dumps');
-    assert.ok(/kryptoniteGroupSection/.test(results) && /Stealer logs/.test(results) && /Breach records/.test(results), 'email and username search results are organized into the same sections as breach lookup');
+    assert.ok(/groupSection\(/.test(results) && /Stealer logs/.test(results) && /Breach records/.test(results), 'email and username search results are organized into the same sections as breach lookup');
     assert.ok(/group\.records\.map/.test(results) && /group\.count > group\.returned/.test(results), 'all returned source rows are rendered and unreturned counts are disclosed');
     assert.ok(/organizeResults/.test(results), 'shared result ordering keeps primary evidence ahead of search pivots');
     for (const file of ['Runner.tsx', 'SearchView.tsx', 'IntelligenceViews.tsx']) {
