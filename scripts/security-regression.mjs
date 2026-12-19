@@ -917,6 +917,61 @@ try {
   const nameDorks = await planModules('Ada Lovelace', 'name', DEFAULT_OPTS, ['dorks'])[0].run();
   assert.ok(nameDorks.rows.some((row) => /site:facebook\.com/.test(String(row.v))), 'name dorks target Facebook directly');
   assert.ok(nameDorks.rows.some((row) => /site:instagram\.com/.test(String(row.v))), 'name dorks target Instagram directly');
+
+  // The dorks run themselves: site pivots resolve into live profile URLs.
+  const priorDorkFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({
+    ok: true, status: 200,
+    text: async () => `<a class="result__a" href="//duckduckgo.com/l/?uddg=${encodeURIComponent('https://www.facebook.com/ada.lovelace')}">Ada</a> <a href="https://www.instagram.com/ada.lovelace/">Instagram</a>`,
+    json: async () => ({}),
+  });
+  const resolvedDorks = await planModules('Ada Lovelace', 'name', DEFAULT_OPTS, ['dorks'])[0].run();
+  globalThis.fetch = priorDorkFetch;
+  assert.ok(resolvedDorks.links.some((link) => link.url.includes('facebook.com/ada.lovelace')),
+    'site dorks resolve into live profile links');
+  assert.ok(resolvedDorks.links.some((link) => link.url.includes('instagram.com/ada.lovelace')),
+    'each site dork resolves against its own platform');
+  assert.ok(/Live dork resolution found/.test(String(resolvedDorks.note)),
+    'the card reports how many live profile URLs the dorks found');
+  assert.ok(resolvedDorks.rows.some((row) => /site:facebook\.com/.test(String(row.v))),
+    'raw dork rows stay visible alongside the resolved hits');
+
+  // GitHub error payloads (rate limit / Not Found, often relayed as HTTP 200)
+  // never render rows full of `undefined`.
+  globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ message: 'Not Found' }) });
+  const ghMiss = await planModules('ghost-handle', 'username', DEFAULT_OPTS, ['GitHub'])[0].run();
+  assert.equal(ghMiss.status, 'warn', 'a GitHub miss reports a warning, not undefined fields');
+  assert.ok(!JSON.stringify(ghMiss.rows).includes('undefined'), 'GitHub error payloads never render undefined rows');
+  assert.ok(/not found/i.test(String(ghMiss.rows[0].v)), 'the GitHub miss says the account was not found');
+
+  // The original HTTP status survives relay failure, so a 404 stays a miss.
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('public.api.bsky.app')) return { ok: false, status: 404, json: async () => ({}) };
+    throw new Error('blocked');
+  };
+  const bsMiss = await planModules('ghost-handle', 'username', DEFAULT_OPTS, ['Bluesky'])[0].run();
+  assert.equal(bsMiss.status, 'warn', 'HTTP 404 survives relay failure so Bluesky reports no match, not unavailable');
+  assert.ok(/no matching profile/i.test(String(bsMiss.rows[0].v)), 'the Bluesky miss uses the no-match copy');
+
+  // TikTok falls back to the public profile page when tikwm and oEmbed refuse.
+  globalThis.fetch = async (url) => {
+    const target = String(url);
+    if (target.includes('tiktok.com/@')) {
+      const page = { __DEFAULT_SCOPE__: { 'webapp.user-detail': { userInfo: {
+        user: { uniqueId: 'sample', nickname: 'Sample Person', signature: 'hello there', avatarThumb: 'https://x/y.jpg', verified: true },
+        stats: { followerCount: 42, heartCount: 100, videoCount: 7 },
+      } } } };
+      return { ok: true, status: 200, text: async () => `<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify(page)}</script>`, json: async () => ({}) };
+    }
+    throw new Error('refused');
+  };
+  const ttPage = await planModules('sample', 'username', DEFAULT_OPTS, ['TikTok'])[0].run();
+  globalThis.fetch = priorDorkFetch;
+  assert.equal(ttPage.status, 'ok', 'TikTok falls back to the public profile page when tikwm and oEmbed refuse');
+  assert.ok(ttPage.rows.some((row) => row.k === 'name' && row.v === 'Sample Person'), 'the profile page yields the display name');
+  assert.ok(ttPage.rows.some((row) => row.k === 'bio' && row.v === 'hello there'), 'the profile page yields the bio');
+  assert.ok(ttPage.rows.some((row) => row.k === 'followers / likes'), 'the profile page yields the stats');
+
   const usernameOnly = planModules('sample', 'username', DEFAULT_OPTS, ['github', 'dorks']);
   assert.deepEqual(usernameOnly.map((module) => module.name), ['GitHub'], 'source filters can select a single real platform adapter');
   assert.deepEqual(planModules('sample', 'accounts', DEFAULT_OPTS, ['tiktok']).map((module) => module.name), ['TikTok'],

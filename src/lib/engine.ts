@@ -198,9 +198,11 @@ async function jfetch(url: string, init?: RequestInit, ms = 9000): Promise<any> 
     return await res.json();
   } catch (e) {
     /* read routes retry through the relay chain — blocked or CORS-restricted
-       networks still resolve, so every module keeps returning real data */
+       networks still resolve, so every module keeps returning real data.
+       When the relays also fail the ORIGINAL error wins: an HTTP 404 has to
+       stay a 404, because modules read it as "no match", not "unavailable". */
     if (String(init?.method ?? "GET").toUpperCase() !== "GET") throw e;
-    return await relayedJson(url, ms);
+    try { return await relayedJson(url, ms); } catch { throw e; }
   } finally {
     clearTimeout(timer);
   }
@@ -365,7 +367,37 @@ function sweepModule(q: string): ModuleResult {
   };
 }
 
-function dorkModule(q: string, kind: string): ModuleResult {
+/** Resolve a `site:` dork into live profile hits via DuckDuckGo's HTML
+ * endpoint, raced through the read relays. Best effort: a refused search
+ * relay yields no hits and the raw dork rows still render. */
+async function resolveDorkProfiles(dork: string): Promise<Array<{ label: string; url: string }>> {
+  const site = /site:([a-z0-9-]+(?:\.[a-z0-9-]+)+)/i.exec(dork)?.[1]?.toLowerCase().replace(/^www\./, "");
+  if (!site) return [];
+  try {
+    const body = await relayedText(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(dork)}`, 7000,
+      (text) => /uddg=|result__a/.test(text));
+    const candidates = new Set<string>();
+    // DDG wraps results in //duckduckgo.com/l/?uddg=… redirects; the generic
+    // pass also picks up bare links from raw HTML and the reader's markdown.
+    for (const match of body.matchAll(/uddg=([^&"'<>\s]+)/g)) {
+      try { candidates.add(decodeURIComponent(match[1])); } catch { /* skip malformed */ }
+    }
+    for (const match of body.matchAll(/https?:\/\/[^\s"'<>)\]]+/g)) candidates.add(match[0].replace(/[.,;]+$/, ""));
+    const hits: Array<{ label: string; url: string }> = [];
+    for (const raw of candidates) {
+      let target: URL;
+      try { target = new URL(raw); } catch { continue; }
+      const host = target.hostname.toLowerCase().replace(/^www\./, "");
+      if (host !== site && !host.endsWith(`.${site}`)) continue;
+      if (!target.pathname || target.pathname === "/") continue; // site root is not a profile
+      hits.push({ label: `${host}${target.pathname}`.replace(/\/$/, "").slice(0, 58), url: target.toString() });
+      if (hits.length >= 4) break;
+    }
+    return hits;
+  } catch { return []; }
+}
+
+async function dorkModule(q: string, kind: string): Promise<ModuleResult> {
   const e = encodeURIComponent;
   const sets: Record<string, Array<[string, string]>> = {
     username: [
@@ -414,10 +446,25 @@ function dorkModule(q: string, kind: string): ModuleResult {
     ],
   };
   const list = sets[kind] ?? sets.username;
+  // The dorks run themselves: up to three site-scoped pivots resolve into
+  // live profile URLs, shown ahead of the raw search links.
+  const siteDorks = list.filter(([, query]) => /site:[a-z0-9.-]+\.[a-z]{2,}/i.test(query)).slice(0, 3);
+  const resolved = (await Promise.all(siteDorks.map(([, query]) => resolveDorkProfiles(query)))).flat();
+  const seen = new Set<string>();
+  const hits = resolved.filter((hit) => {
+    if (seen.has(hit.url)) return false;
+    seen.add(hit.url);
+    return true;
+  }).slice(0, 8);
+  const sites = Array.from(new Set(hits.map((hit) => new URL(hit.url).hostname.replace(/^www\./, ""))));
+  const googleLinks = list.slice(0, 4).map(([k, v]) => ({ label: k, url: `https://www.google.com/search?q=${e(v)}` }));
   return {
     id: uid(), title: "Search pivots", source: "dork set", status: "ok",
     rows: list.map(([k, v]) => ({ k, v, mono: true })),
-    links: list.slice(0, 4).map(([k, v]) => ({ label: k, url: `https://www.google.com/search?q=${e(v)}` })),
+    links: [...hits.map((hit) => ({ label: hit.label, url: hit.url })), ...googleLinks],
+    note: hits.length
+      ? `Live dork resolution found ${hits.length} profile URL${hits.length === 1 ? "" : "s"} on ${sites.join(", ")} — candidate links, not confirmed matches.`
+      : "Live dork resolution returned nothing this run; the raw search pivots below still work.",
   };
 }
 
@@ -435,6 +482,22 @@ function githubMod(q: string): Mod {
     try {
       const uname = encodeURIComponent(q);
       const j = await jfetch(`https://api.github.com/users/${uname}`);
+      // GitHub answers errors (rate limit, Not Found) as JSON bodies — often
+      // relayed with HTTP 200 — that carry no profile. Render an honest state
+      // instead of rows full of `undefined`.
+      if (!j || typeof j !== "object" || !j.login || j.id == null) {
+        const message = typeof (j as any)?.message === "string" ? (j as any).message : "";
+        const state = /rate limit/i.test(message)
+          ? "rate-limited by the GitHub API; no profile data returned — retry shortly"
+          : "not found on GitHub for this query";
+        return {
+          id: uid(), title: "GitHub", source: "live", status: "warn",
+          rows: [{ k: "account", v: state }],
+          links: [{ label: "Open profile", url: `https://github.com/${uname}` }],
+          note: /rate limit/i.test(message) ? "The API refused this request; account existence was not determined." : undefined,
+          tags: ["unavailable"],
+        };
+      }
       const rows: Row[] = [
         { k: "login", v: j.login, mono: true },
         { k: "id", v: String(j.id), mono: true },
@@ -588,7 +651,7 @@ function redditMod(q: string): Mod {
       }
     } catch { /* fall through */ }
     /* 2 — official about.json pulled through read relays (CORS solved server-side) */
-    for (const host of ["www.reddit.com", "old.reddit.com"]) {
+    for (const host of ["www.reddit.com", "old.reddit.com", "api.reddit.com"]) {
       try {
         const j = await relayedJson(`https://${host}/user/${encodeURIComponent(q)}/about.json?raw_json=1`, 6000);
         const d = j?.data;
@@ -1669,10 +1732,38 @@ function tiktokLiveMod(q: string): Mod {
           tags: ["oembed relay"],
         };
       }
-    } catch { /* both sources down — honest state below */ }
+    } catch { /* fall through to the public profile page */ }
+    /* third source: the public profile page through the read relays — its
+       rehydration payload carries the same identity and stats fields */
+    try {
+      const html = await relayedText(`https://www.tiktok.com/@${encodeURIComponent(q)}`, 7500,
+        (text) => text.includes("__UNIVERSAL_DATA_FOR_REHYDRATION__") || text.includes('"uniqueId"'));
+      const payload = /<script[^>]+id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/.exec(html)?.[1];
+      if (payload) {
+        const scope = JSON.parse(payload)?.__DEFAULT_SCOPE__?.["webapp.user-detail"];
+        const user = scope?.userInfo?.user;
+        const stats = scope?.userInfo?.stats;
+        if (user?.uniqueId) {
+          return {
+            id: uid(), title: "TikTok", source: "profile page", status: "ok", conf: 80,
+            rows: [
+              { k: "name", v: String(user.nickname ?? "—").slice(0, 80) },
+              { k: "handle", v: "@" + user.uniqueId, mono: true },
+              ...(user.signature ? [{ k: "bio", v: String(user.signature).slice(0, 160) }] : []),
+              ...(stats ? [{ k: "followers / likes", v: `${stats.followerCount ?? 0} / ${stats.heartCount ?? 0}`, mono: true }] : []),
+              ...(stats ? [{ k: "videos", v: String(stats.videoCount ?? 0), mono: true }] : []),
+              ...(user.verified ? [{ k: "verified", v: "yes" }] : []),
+            ],
+            images: user.avatarThumb ? [{ label: "avatar", url: String(user.avatarThumb) }] : [],
+            links: [{ label: "Profile", url: `https://www.tiktok.com/@${encodeURIComponent(q)}` }],
+            tags: ["profile page relay"],
+          };
+        }
+      }
+    } catch { /* every source down — honest state below */ }
     return {
       id: uid(), title: "TikTok", source: "relay", status: "warn",
-      rows: [{ k: "relay", v: "tikwm + oEmbed both refused — retry shortly" }],
+      rows: [{ k: "relay", v: "tikwm, oEmbed and profile page all refused — retry shortly" }],
       links: [{ label: "Profile", url: `https://www.tiktok.com/@${encodeURIComponent(q)}` }],
     };
   };
@@ -2367,7 +2458,7 @@ function withCandidateNote(result: ModuleResult, query: string, origin: string):
 export function planModules(q: string, type: Exclude<SelType, "auto">, opts: EngineOpts, only?: string[]): Array<{ name: string; run: Mod }> {
   const mods: Array<{ name: string; run: Mod }> = [];
   const live = (name: string, fn: Mod) => { if (opts.live) mods.push({ name, run: fn }); };
-  const pivot = (name: string, make: () => ModuleResult) => { if (opts.pivots) mods.push({ name, run: async () => make() }); };
+  const pivot = (name: string, make: () => ModuleResult | Promise<ModuleResult>) => { if (opts.pivots) mods.push({ name, run: async () => make() }); };
 
   const accountChecks = () => {
     const addAccountCheck = (name: string, run: Mod) => live(name, async () => {
