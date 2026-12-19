@@ -65,6 +65,9 @@ const INFO_PROBES = [
   { name: "vendor modules list", url: "https://www.kryptonite.wtf/api/v1/modules" },
   { name: "vendor api root", url: "https://www.kryptonite.wtf/api/v1/" },
   { name: "vendor openapi", url: "https://www.kryptonite.wtf/api/v1/openapi.json" },
+  { name: "vendor docs", url: "https://www.kryptonite.wtf/api/v1/docs" },
+  { name: "vendor swagger", url: "https://www.kryptonite.wtf/api/v1/swagger.json" },
+  { name: "vendor me", url: "https://www.kryptonite.wtf/api/v1/me" },
 ];
 
 let failed = 0;
@@ -74,6 +77,7 @@ const compactFailures = [];
 let meModules = null;
 let meBodyPreview = null;
 let vendorPreview = null;
+let catalogueError = null;
 
 for (const probe of PROBES) {
   const url = `${BASE}${probe.path}`;
@@ -103,6 +107,7 @@ for (const probe of PROBES) {
         `${probe.name}: HTTP ${res.status}; type=${ctype || "none"}; CORS=${acao || "none"}; ` +
         `Vercel=${errorCode || "none"}; id=${requestId || "none"}; body=${preview.slice(0, 120)}`,
       );
+      if (probe.path.includes("module=modules")) catalogueError = `HTTP ${res.status}; body=${preview.slice(0, 90)}`;
       console.error(`FAIL  ${probe.name.padEnd(20)} ${problems.join("; ")}`);
       if (errorCode || requestId) console.error(`      Vercel error=${errorCode || "none"} request=${requestId || "none"}`);
       if (preview) console.error(`      body: ${preview}`);
@@ -133,19 +138,20 @@ for (const probe of PROBES) {
 }
 
 /* Keyless vendor discovery — informational only, never affects exit code. */
+const vendorLines = [];
 for (const probe of INFO_PROBES) {
   try {
     const res = await fetch(probe.url, { signal: AbortSignal.timeout(12000), headers: { Accept: "application/json" } });
     const body = await res.text().catch(() => "");
     const line = `${probe.name}: ${res.status} ${body.replace(/\s+/g, " ").slice(0, 300)}`;
-    if (!vendorPreview) vendorPreview = line;
+    vendorLines.push(line);
     console.log(`info  ${probe.name.padEnd(20)} ${res.status} ${body.replace(/\s+/g, " ").slice(0, 400)}`);
   } catch (e) {
-    const line = `${probe.name}: unreachable: ${e instanceof Error ? e.message : String(e)}`;
-    if (!vendorPreview) vendorPreview = line;
+    vendorLines.push(`${probe.name}: unreachable: ${e instanceof Error ? e.message : String(e)}`);
     console.log(`info  ${probe.name.padEnd(20)} unreachable: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
+vendorPreview = vendorLines.join(" | ").slice(0, 140);
 
 if (process.env.API_SMOKE_SUMMARY_FILE) {
   const fivemish = meModules ? meModules.find((m) => /five|cfx|gta|roleplay/i.test(m)) : undefined;
@@ -163,7 +169,9 @@ if (process.env.API_SMOKE_SUMMARY_FILE) {
   };
   if (process.env.API_SMOKE_MODULES_FILE) {
     write(process.env.API_SMOKE_MODULES_FILE,
-      meModules ? meModules.join(", ") : meBodyPreview ? `no modules list in /me — body: ${meBodyPreview}` : "/me gave no module data");
+      meModules ? meModules.join(", ")
+        : catalogueError ? `catalogue probe failed: ${catalogueError}`
+        : meBodyPreview ? `no modules list in /me — body: ${meBodyPreview}` : "/me gave no module data");
   }
   if (process.env.API_SMOKE_FIVEM_FILE) {
     const fivemish = meModules ? meModules.find((m) => /five|cfx|gta|roleplay/i.test(m)) : undefined;
