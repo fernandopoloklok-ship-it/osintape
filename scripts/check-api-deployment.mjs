@@ -139,6 +139,7 @@ for (const probe of PROBES) {
 /* Keyless vendor discovery — informational only, never affects exit code. */
 const vendorLines = [];
 let vendorRootPreview = null;
+let docsBody = "";
 for (const probe of INFO_PROBES) {
   try {
     const res = await fetch(probe.url, { signal: AbortSignal.timeout(12000), headers: { Accept: probe.accept || "application/json" } });
@@ -170,6 +171,7 @@ for (const probe of INFO_PROBES) {
     }
     // The docs page the root advertises — endpoint ids live in its markup.
     if (probe.name === "vendor docs site" && res.ok) {
+      docsBody = body;
       const ids = [...new Set([
         ...(body.match(/\/api\/v1\/([a-z][a-z0-9-]{1,30})/g) || []),
         ...(body.match(/["'`]\/([a-z][a-z0-9-]{1,30})["'`]/g) || []),
@@ -191,7 +193,7 @@ vendorPreview = (meModules ? `module ids: ${meModules.slice(0, 14).join(", ")}`
   : vendorLines.join(" | ")).slice(0, 140);
 
 if (process.env.API_SMOKE_SUMMARY_FILE) {
-  const fivemish = meModules ? meModules.find((m) => /five|cfx|gta|roleplay/i.test(m)) : undefined;
+  const fivemish = meModules ? meModules.find((m) => /five|cfx|gta|roleplay|altv|ragemp|redm|citizen|rockstar/i.test(m)) : undefined;
   const summary = compactFailures[0]
     || (meModules
       ? `upstream modules: ${meModules.join(", ")} — FiveM id: ${fivemish || "ABSENT"}`
@@ -206,14 +208,23 @@ if (process.env.API_SMOKE_SUMMARY_FILE) {
   };
   if (process.env.API_SMOKE_MODULES_FILE) {
     write(process.env.API_SMOKE_MODULES_FILE,
-      meModules ? meModules.join(", ")
+      meModules ? `ids(${meModules.length}): ${meModules.slice(0, 11).join(", ")}`
         : catalogueError ? `catalogue probe failed: ${catalogueError}`
         : meBodyPreview ? `no modules list in /me — body: ${meBodyPreview}` : "/me gave no module data");
   }
+  if (process.env.API_SMOKE_MODULES_EXTRA_FILE && meModules && meModules.length > 11) {
+    write(process.env.API_SMOKE_MODULES_EXTRA_FILE, meModules.slice(11, 27).join(", "));
+  }
   if (process.env.API_SMOKE_FIVEM_FILE) {
-    const fivemish = meModules ? meModules.find((m) => /five|cfx|gta|roleplay/i.test(m)) : undefined;
-    write(process.env.API_SMOKE_FIVEM_FILE,
-      meModules ? (fivemish ? `upstream FiveM module: ${fivemish}` : "no five/cfx/gta name in upstream list") : "no module list published by /me");
+    const fivemish = meModules ? meModules.find((m) => /five|cfx|gta|roleplay|altv|ragemp|redm|citizen|rockstar/i.test(m)) : undefined;
+    let fivemText;
+    if (fivemish) fivemText = `upstream FiveM module: ${fivemish}`;
+    else if (docsBody) {
+      const flat = docsBody.replace(/\s+/g, " ");
+      const snips = (flat.match(/.{0,55}(?:fivem|cfx|gta|roleplay|altv|ragemp|redm).{0,55}/gi) || []).slice(0, 2).join(" … ");
+      fivemText = snips ? `docs FiveM context: ${snips}` : `no five/cfx/gta name in ${meModules ? meModules.length : 0} ids`;
+    } else fivemText = meModules ? "no five/cfx/gta name in upstream list" : "no module list published by /me";
+    write(process.env.API_SMOKE_FIVEM_FILE, fivemText);
   }
   if (process.env.API_SMOKE_VENDOR_FILE) {
     write(process.env.API_SMOKE_VENDOR_FILE, vendorPreview || "vendor discovery gave nothing");
