@@ -51,20 +51,32 @@ const UPSTREAM_MODULES_PROBE = "modules";
  * in its own ALLOWED error), never credentials.
  */
 function moduleNamesFrom(body: unknown): string[] {
-  const arr: unknown = Array.isArray(body) ? body
-    : body && typeof body === "object"
-      ? [(body as any).modules, (body as any).data, (body as any).endpoints, (body as any).results]
-          .find((v) => Array.isArray(v))
-      : undefined;
-  if (!Array.isArray(arr)) return [];
-  return arr
-    .map((item) => typeof item === "string" ? item
-      : item && typeof item === "object"
-        ? [(item as any).id, (item as any).name, (item as any).module, (item as any).slug, (item as any).path]
-            .find((f) => typeof f === "string" && f.length > 0)
-        : undefined)
-    .filter((n): n is string => typeof n === "string" && n.length <= 80)
-    .slice(0, 60);
+  const pick = (arr: unknown[]): string[] =>
+    arr
+      .map((item) => typeof item === "string" ? item
+        : item && typeof item === "object"
+          ? [(item as any).id, (item as any).name, (item as any).module, (item as any).slug, (item as any).path]
+              .find((f) => typeof f === "string" && f.length > 0)
+          : undefined)
+      .filter((n): n is string => typeof n === "string" && n.length <= 80)
+      .slice(0, 60);
+
+  if (Array.isArray(body)) return pick(body);
+  if (!body || typeof body !== "object") return [];
+
+  const known = [(body as any).modules, (body as any).data, (body as any).endpoints, (body as any).results]
+    .find((v) => Array.isArray(v));
+  if (Array.isArray(known)) return pick(known);
+
+  // The provider's API root may keep the catalogue under any key — accept the
+  // first array that reads like a module list (mostly short name-ish strings,
+  // or objects carrying id/name/path).
+  for (const v of Object.values(body)) {
+    if (!Array.isArray(v) || v.length < 3 || v.length > 100) continue;
+    const names = pick(v);
+    if (names.length >= 3 && names.length >= Math.ceil(v.length * 0.6)) return names;
+  }
+  return [];
 }
 
 const MAX_Q = 254;
@@ -515,20 +527,24 @@ export default async function handler(req: any, res: any) {
       const said = first0 && first0.raw ? JSON.stringify(first0.raw).slice(0, 400) : "";
       if (rejected && first0 && first0.status === 400 && /unknown module|invalid module|not a valid module/i.test(said)) {
         try {
-          const cat = await fetch(`${base}/modules`, {
-            headers: { "X-API-Key": key.trim(), Accept: "application/json", "user-agent": "SeeingEye-KryptoniteProxy/1.7" },
-            signal: AbortSignal.timeout(8000),
-          });
-          if (cat.ok) {
+          /* Their catalogue lives where they publish it: /modules if it ever
+             exists (404 today), else the API root — both read with the same
+             tolerant parser. */
+          let match = "";
+          for (const u of [`${base}/modules`, `${base}/`]) {
+            const cat = await fetch(u, {
+              headers: { "X-API-Key": key.trim(), Accept: "application/json", "user-agent": "SeeingEye-KryptoniteProxy/1.7" },
+              signal: AbortSignal.timeout(8000),
+            });
+            if (!cat.ok) continue;
             const names = moduleNamesFrom(await cat.json().catch(() => null));
-            const match = names.find((n) => /five|cfx|gta/i.test(n));
-            if (match) {
-              const alt = new URL(upstreamUrl(module));
-              alt.pathname = alt.pathname.replace(/\/[^/]+$/, `/${encodeURIComponent(match.replace(/^\//, ""))}`);
-              const rescued = await fetchWithRetry(alt.toString());
-              if (rescued.status >= 200 && rescued.status < 300 && rescued.raw && rescued.raw.ok !== false) {
-                answers = [rescued];
-              }
+            match = names.find((n) => /five|cfx|gta/i.test(n)) || "";
+            if (match) break;
+          }
+          if (match) {
+            const rescued = await fetchWithRetry(`${base}/${encodeURIComponent(match.replace(/^\//, ""))}`);
+            if (rescued.status >= 200 && rescued.status < 300 && rescued.raw && rescued.raw.ok !== false) {
+              answers = [rescued];
             }
           }
         } catch { /* fall through to the original, legible rejection */ }
