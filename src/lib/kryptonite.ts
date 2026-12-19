@@ -228,7 +228,7 @@ async function fetchOne(base: URL, module: IntelZModule, q: string): Promise<One
   // proxy budget, so the server can deliver its final success/error response.
   const slow = module === "username" || module === "name"
     || module === "footprint" || module === "social"
-    || module === "email" || module === "roblox";
+    || module === "email" || module === "roblox" || module === "fivem";
   const capSeconds = slow ? 290 : 45;
 
   /**
@@ -303,7 +303,9 @@ async function fetchOne(base: URL, module: IntelZModule, q: string): Promise<One
       : res.status === 401 ? "License session expired. Sign out and enter your key again."
       : res.status === 403 ? (serviceMessage ? `Search not available: ${serviceMessage.replace(/\s+/g, " ").slice(0, 240)}` : "This search is not available right now.")
       : res.status === 400 && serviceMessage ? `Rejected: ${serviceMessage.replace(/\s+/g, " ").slice(0, 240)}`
-      : `Search source returned an error (HTTP ${res.status}).`;
+      : serviceMessage
+        ? `Search source returned an error (HTTP ${res.status}): ${serviceMessage.replace(/\s+/g, " ").slice(0, 200)}`
+        : `Search source returned an error (HTTP ${res.status}).`;
     return fail(msg);
   }
   return { module, body: body as IntelZPayload, usage: body?.usage };
