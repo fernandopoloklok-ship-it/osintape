@@ -301,7 +301,34 @@ export default async function handler(req: any, res: any) {
               (typeof value === "string" || typeof value === "number" || typeof value === "boolean"))
             .map(([name, value]) => [name, typeof value === "string" ? value.slice(0, 100) : value]))
         : null;
-      res.status(200).json({ ok: true, module: UPSTREAM_STATUS_PROBE, key_valid: true, key_prefix: masked, plan: safePlan });
+      // The upstream's own module catalogue, when it publishes one. Module
+      // names are capability metadata (not credentials), and this deployment
+      // already publishes its own ALLOWED list — surfacing theirs lets the
+      // smoke suite catch a module id the provider no longer recognises (the
+      // "unknown module" class of failure) without any key reaching a client.
+      const moduleCatalogue = (() => {
+        if (!body || typeof body !== "object" || Array.isArray(body)) return undefined;
+        const pick = (v: unknown): string[] | undefined => {
+          if (!Array.isArray(v)) return undefined;
+          const names = v.map((item) =>
+            typeof item === "string" ? item
+              : item && typeof item === "object"
+                ? [ (item as any).id, (item as any).name, (item as any).module, (item as any).slug ]
+                    .find((f) => typeof f === "string" && f.length > 0)
+                : undefined,
+          ).filter((n): n is string => typeof n === "string" && n.length <= 80);
+          return names.length ? names.slice(0, 60) : undefined;
+        };
+        for (const key of ["modules", "available_modules", "endpoints", "routes"]) {
+          const found = pick((body as any)[key]) ?? pick(((body as any).plan || {})[key]);
+          if (found) return found;
+        }
+        return undefined;
+      })();
+      res.status(200).json({
+        ok: true, module: UPSTREAM_STATUS_PROBE, key_valid: true, key_prefix: masked, plan: safePlan,
+        ...(moduleCatalogue ? { modules: moduleCatalogue } : {}),
+      });
       return;
     } catch {
       res.status(502).json({ error: "Could not reach upstream /me" });
@@ -344,10 +371,11 @@ export default async function handler(req: any, res: any) {
   const upstreamUrl = (m: string): string => {
     let v = q.replace(/^@/, "");
     if (m === "fivem") {
-      // A Cfx.re forum profile link is a username in disguise; everything
-      // else (handles, license:/discord: identifiers) is already the shape
+      // A Cfx.re profile link is a username in disguise — both the forum
+      // host and the bare cfx.re host carry /u/<name>; everything else
+      // (handles, license:/discord: identifiers) is already the shape
       // the corpus search expects.
-      v = v.replace(/^(?:https?:\/\/)?(?:www\.)?forum\.cfx\.re\/u\//i, "").replace(/[/?#]+$/, "");
+      v = v.replace(/^(?:https?:\/\/)?(?:www\.)?(?:forum\.)?cfx\.re\/u\//i, "").replace(/[/?#]+$/, "");
     }
     if (m === "ip") return `${base}/ip?address=${encodeURIComponent(v)}`;
     return `${base}/${m}?q=${encodeURIComponent(v)}`;
