@@ -4,7 +4,10 @@ import { useStore } from "../../lib/store";
 import { Sidebar, Topbar } from "./Shell";
 import SearchView from "./SearchView";
 import { AgentView, MachineView, MonitorView, DeepSearchView, EmailView, DomainView } from "./IntelligenceViews";
-import { DiscordView, RobloxView, TikTokView, GithubView, RedditView } from "./PlatformViews";
+import {
+  DiscordView, RobloxView, TikTokView, GithubView, RedditView,
+  PhoneView, FiveMView, BlueskyView, TwitchView, YoutubeChannelView, TelegramView, LinktreeView, SoundcloudView,
+} from "./PlatformViews";
 import { GeolocationView, PersonView, DoubleCounterView, CryptoView, NetworkView } from "./ToolViews";
 import { GrabifyView } from "./Grabify";
 import { MetadataView, ConverterView, YouTubeView } from "./MediaViews";
@@ -26,6 +29,14 @@ function ViewRouter() {
   if (view === "tiktok") return <TikTokView />;
   if (view === "github") return <GithubView />;
   if (view === "reddit") return <RedditView />;
+  if (view === "phone") return <PhoneView />;
+  if (view === "fivem") return <FiveMView />;
+  if (view === "bluesky") return <BlueskyView />;
+  if (view === "twitch") return <TwitchView />;
+  if (view === "ytchannel") return <YoutubeChannelView />;
+  if (view === "telegram") return <TelegramView />;
+  if (view === "linktree") return <LinktreeView />;
+  if (view === "soundcloud") return <SoundcloudView />;
   if (view === "geolocation") return <GeolocationView />;
   if (view === "person") return <PersonView />;
   if (view === "doublecounter") return <DoubleCounterView />;

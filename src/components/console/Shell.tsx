@@ -4,6 +4,7 @@ import {
   Search, Bot, Cpu, Eye, Radar, Mail, Globe, MapPin, UserSearch, Split, Bitcoin, ShieldAlert,
   Network, FolderOpen, History, Bell, Megaphone, CircleHelp, Home, ChevronRight,
   ChevronDown, Menu, Link2, FileSearch, ImageDown, Clapperboard, KeyRound,
+  Phone, Gamepad2, Bird, MonitorPlay, Play, Send, Cloud, Leaf,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { useStore } from "../../lib/store";
@@ -26,6 +27,7 @@ export const NAV: NavSection[] = [
       { id: "monitor", label: "Monitor", icon: Eye },
       { id: "deepsearch", label: "Deep Search", icon: Radar },
       { id: "email", label: "Email", icon: Mail },
+      { id: "phone", label: "Phone", icon: Phone },
       { id: "breach", label: "Breach", icon: ShieldAlert },
       { id: "domain", label: "Domain", icon: Globe },
     ],
@@ -38,6 +40,13 @@ export const NAV: NavSection[] = [
       { id: "tiktok", label: "TikTok", icon: TikTokGlyph },
       { id: "github", label: "GitHub", icon: GithubGlyph },
       { id: "reddit", label: "Reddit", icon: RedditGlyph },
+      { id: "fivem", label: "FiveM", icon: Gamepad2 },
+      { id: "bluesky", label: "Bluesky", icon: Bird },
+      { id: "twitch", label: "Twitch", icon: MonitorPlay },
+      { id: "ytchannel", label: "YouTube channel", icon: Play },
+      { id: "telegram", label: "Telegram", icon: Send },
+      { id: "linktree", label: "Linktree", icon: Leaf },
+      { id: "soundcloud", label: "SoundCloud", icon: Cloud },
     ],
   },
   {
@@ -156,6 +165,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.38", date: "2026-12-11", items: ["Left sidebar lists the new lookups — Phone, FiveM, Bluesky, Twitch, YouTube channels, Telegram, Linktree and SoundCloud each open a focused page", "Lookup type menu no longer hides Username under the top bar — it flips below the trigger when space runs out", "Focused platform pages run only their own source, never the whole fan-out"] },
   { v: "v2.37", date: "2026-12-11", items: ["Discord scans now chain a Possible identity card — same-handle candidate profiles across nine public platforms, with stats and direct links", "Discord scans pivot username site dorks from the resolved profile handle for deeper reconnaissance alongside breach records", "Location breach map: fast panning no longer flashes white, and more breach location fields (country codes, ISO-3 names, coordinate pairs) plot as markers"] },
   { v: "v2.36", date: "2026-12-11", items: ["Removed all credential masking — lookup values now display in full for the licensed operator", "Email search results are sectioned by record type, matching breach lookup and the exposure graphs", "Dropped concealment banners, masked labels, and the credential-visibility toggle"] },
   { v: "v2.35", date: "2026-12-11", items: ["Refreshed license authorization with the site emblem and matching monochrome styling", "Expanded conversational parsing for greetings, help questions, and longer lookup requests", "Added a brief staged source-planning state before Intel Agent starts enabled checks"] },
