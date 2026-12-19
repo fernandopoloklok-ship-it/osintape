@@ -35,6 +35,9 @@ const PROBES = [
   { name: "ai analysis licence gate", path: "/api/ai", method: "POST", body: {}, expect: [401] },
   // Kryptonite documents /me as a key/readiness probe.
   { name: "kryptonite /me readiness", path: "/api/kryptonite?module=me", method: "GET", expect: [200] },
+  // The provider's module catalogue, relayed server-side (names only) — this
+  // is what pins the real FiveM module id when upstream says "unknown module".
+  { name: "kryptonite module catalogue", path: "/api/kryptonite?module=modules", method: "GET", expect: [200] },
   // Intentionally malformed targets exercise each supported module's request
   // path and validation without spending an upstream lookup.
   { name: "email lookup gate", path: "/api/kryptonite?module=email&q=invalid", method: "GET", expect: [400] },
@@ -108,7 +111,7 @@ for (const probe of PROBES) {
       // The /me readiness probe is where the provider's module catalogue (if
       // published) comes back — print it so workflow logs answer "what module
       // ids does the upstream actually accept?" directly.
-      if (probe.path.includes("module=me") && body) {
+      if ((probe.path.includes("module=me") || probe.path.includes("module=modules")) && body) {
         try {
           const parsed = JSON.parse(body);
           if (Array.isArray(parsed.modules) && parsed.modules.length) {
