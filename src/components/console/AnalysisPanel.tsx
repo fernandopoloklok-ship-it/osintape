@@ -1,9 +1,12 @@
 /**
- * Results tabs — the Zolera-style Overview / Analysis split.
+ * Results tabs — the tabbed workspace: Overview · Profiles · Activity ·
+ * Exposure · Analysis.
  *
- * Overview is the existing module grid (children). Analysis runs the AI
- * over the finished lookup (src/lib/ai.ts → /api/ai) and renders its
- * plain-text report: Summary · Exposure · Candidates · Notable · Next steps.
+ * Overview is the full module grid (children). Profiles / Activity /
+ * Exposure slice that grid by src/lib/result-tabs.ts's classifier and
+ * show live counts. Analysis runs the AI over the finished lookup
+ * (src/lib/ai.ts → /api/ai) and renders its plain-text report:
+ * Summary · Exposure · Candidates · Notable · Next steps.
  *
  * The analysis launches the first time the tab is opened for a set of
  * results and survives tab switches; a new run (new results reference)
@@ -14,8 +17,18 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { RefreshCw, Sparkles } from "lucide-react";
 import { runAnalysis } from "../../lib/ai";
+import { tabOf } from "../../lib/result-tabs";
 import { TYPE_LABEL, type ModuleResult, type SelType } from "../../lib/engine";
+import { ModuleCard, organizeResults } from "./Results";
 import { Dot } from "../ui";
+
+type TabKey = "overview" | "profiles" | "activity" | "exposure" | "analysis";
+
+const CONTENT_TABS: Array<{ key: Exclude<TabKey, "overview" | "analysis">; label: string }> = [
+  { key: "profiles", label: "Profiles" },
+  { key: "activity", label: "Activity" },
+  { key: "exposure", label: "Exposure" },
+];
 
 type Status = "idle" | "loading" | "done" | "error";
 
@@ -35,11 +48,20 @@ export function ResultTabs({ q, type, results, running, children }: {
   running: boolean;
   children: ReactNode;
 }) {
-  const [tab, setTab] = useState<"overview" | "analysis">("overview");
+  const [tab, setTab] = useState<TabKey>("overview");
   const [state, setState] = useState<AnalysisState>(IDLE);
   const seq = useRef(0);
 
   const ready = !running && results.length > 0;
+
+  const counts: Record<Exclude<TabKey, "overview" | "analysis">, number> = { profiles: 0, activity: 0, exposure: 0 };
+  for (const mod of results) {
+    const bucket = tabOf(mod);
+    if (bucket) counts[bucket]++;
+  }
+  const filtered = tab !== "overview" && tab !== "analysis"
+    ? organizeResults(results.filter((mod) => tabOf(mod) === tab))
+    : [];
 
   const launch = () => {
     const id = ++seq.current;
@@ -72,6 +94,18 @@ export function ResultTabs({ q, type, results, running, children }: {
         <button role="tab" aria-selected={tab === "overview"} className={tabCls(tab === "overview")} onClick={() => setTab("overview")}>
           Overview <span className="text-ink-500 normal-case tracking-normal">({results.length})</span>
         </button>
+        {CONTENT_TABS.map(({ key, label }) => (
+          <button
+            key={key}
+            role="tab"
+            aria-selected={tab === key}
+            className={tabCls(tab === key)}
+            onClick={() => setTab(key)}
+            title={counts[key] ? undefined : "no modules in this category for this run"}
+          >
+            {label} <span className="text-ink-500 normal-case tracking-normal">({counts[key]})</span>
+          </button>
+        ))}
         <button
           role="tab"
           aria-selected={tab === "analysis"}
@@ -85,7 +119,20 @@ export function ResultTabs({ q, type, results, running, children }: {
         </button>
       </div>
       <div className="mt-3" role="tabpanel">
-        {tab === "overview" ? children : (
+        {tab === "overview" && children}
+        {tab !== "overview" && tab !== "analysis" && (filtered.length ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 items-start gap-2">
+            {filtered.map((mod, i) => <ModuleCard key={mod.id} r={mod} index={i} />)}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-ink-700 bg-ink-850/90 px-4 py-6 text-center">
+            <p className="text-[12px] text-ink-400">
+              No {CONTENT_TABS.find((entry) => entry.key === tab)?.label} modules in this run.
+            </p>
+            <p className="mt-1 font-mono text-[10px] text-ink-600">Overview holds every module that ran.</p>
+          </div>
+        ))}
+        {tab === "analysis" && (
           <AnalysisPanel
             state={state}
             target={q}

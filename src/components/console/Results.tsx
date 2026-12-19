@@ -3,6 +3,7 @@ import { ExternalLink, Download, RefreshCw, Plus, X, ShieldAlert, ShieldCheck } 
 import type { LookupRecord, ModuleResult } from "../../lib/engine";
 import { TYPE_LABEL, download } from "../../lib/engine";
 import { useStore } from "../../lib/store";
+import { groupSection, resultStats } from "../../lib/result-tabs";
 import { Btn, CopyBtn, Panel, Tag, seeingEyeLogoUrl } from "../ui";
 import { cn } from "../../utils/cn";
 
@@ -227,20 +228,9 @@ const KRYPTONITE_SECTIONS = [
   { id: "other", title: "Other sources", dot: "bg-ink-500" },
 ] as const;
 
-type IntelZGroup = NonNullable<ModuleResult["kryptoniteEvidence"]>["groups"][number];
-
-/** Stealer bucket wins on credential-bearing fields, then source name. */
-function kryptoniteGroupSection(group: IntelZGroup): "stealer" | "breach" | "social" | "other" {
-  const credentialish = group.records.some((record) => record.fields.some(
-    (field) => /pass(?:word|wd)?|pwd|combo|credential|cookie|token|hash|secret/i.test(field.label),
-  ));
-  if (credentialish) return "stealer";
-  const name = group.name.toLowerCase();
-  if (/stealer|infostealer|redline|raccoon|lumma|vidar|credential/i.test(name)) return "stealer";
-  if (/telegram|discord|twitter|x\.com|instagram|tiktok|steam|roblox|twitch|github|facebook|linkedin|social/i.test(name)) return "social";
-  if (/\d{4,}|breach|leak|dump|combo|corpus|database|hacking|shopping|gaming|tech/i.test(name)) return "breach";
-  return "other";
-}
+/* Group → section (stealer/breach/social/other) lives in
+   src/lib/result-tabs.ts so the stat row and the evidence cards count
+   under the same labels they render under. */
 
 function IntelZEvidenceCard({ r }: { r: ModuleResult }) {
   const evidence = r.kryptoniteEvidence!;
@@ -323,7 +313,7 @@ function IntelZEvidenceCard({ r }: { r: ModuleResult }) {
         </div>
         {KRYPTONITE_SECTIONS.map((section) => {
           const inSection = evidence.groups
-            .filter((group) => kryptoniteGroupSection(group) === section.id)
+            .filter((group) => groupSection(group) === section.id)
             .sort((a, b) => b.count - a.count || b.returned - a.returned || a.name.localeCompare(b.name));
           if (!inSection.length) return null;
           const returned = inSection.reduce((total, group) => total + group.returned, 0);
@@ -463,6 +453,19 @@ export function SearchPortrait({ results, running, size = 88 }: { results: Modul
   );
 }
 
+/* ---------- stat row (under the dossier header) ---------- */
+function Stat({ label, value, tone }: { label: string; value: string | number; tone?: "amber" | "red" }) {
+  return (
+    <div className="flex items-baseline gap-1.5">
+      <span className={cn(
+        "font-disp text-[14px] font-semibold leading-none",
+        tone === "amber" ? "text-amberish" : tone === "red" ? "text-danger" : "text-ink-100",
+      )}>{value}</span>
+      <span className="font-mono text-[9px] uppercase tracking-widest text-ink-500">{label}</span>
+    </div>
+  );
+}
+
 /* ---------- subject dossier header ---------- */
 export function ResultsHeader({ record, running, onReset, onRerun }: {
   record: Pick<LookupRecord, "q" | "type" | "ms" | "results">;
@@ -472,8 +475,7 @@ export function ResultsHeader({ record, running, onReset, onRerun }: {
 }) {
   const { toast, addWatch, watchlist } = useStore();
   const watching = watchlist.some((w) => w.target === record.q);
-  const okCount = record.results.filter((r) => r.status === "ok").length;
-  const answeredCount = record.results.filter((r) => r.status === "ok" || r.status === "warn").length;
+  const stats = resultStats(record.results);
   const banner = bannerOf(record.results);
 
   return (
@@ -493,7 +495,6 @@ export function ResultsHeader({ record, running, onReset, onRerun }: {
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <Tag tone="blue">{TYPE_LABEL[record.type]}</Tag>
-            <Tag tone={okCount > 0 ? "green" : answeredCount > 0 ? "amber" : "dim"}>{answeredCount}/{record.results.length} sources answered</Tag>
             {running
               ? <Tag tone="dim">RUNNING</Tag>
               : record.ms > 0 && <span className="font-mono text-[10px] text-ink-500">{record.ms}ms</span>}
@@ -521,6 +522,13 @@ export function ResultsHeader({ record, running, onReset, onRerun }: {
           </Btn>
           <Btn kind="ghost" className="h-7 px-2" onClick={onReset} title="New search"><X size={13} /></Btn>
         </div>
+      </div>
+      {/* stat row — linked accounts / answered sources / corpus records */}
+      <div className="relative border-t border-ink-800 px-3 py-2.5 flex flex-wrap items-baseline gap-x-6 gap-y-1.5">
+        <Stat label="Linked accounts" value={stats.linked} />
+        <Stat label="Sources answered" value={`${stats.answered}/${stats.total}`} />
+        <Stat label="Breach records" value={stats.breach} tone={stats.breach > 0 ? "amber" : undefined} />
+        <Stat label="Stealer logs" value={stats.stealer} tone={stats.stealer > 0 ? "red" : undefined} />
       </div>
     </div>
   );

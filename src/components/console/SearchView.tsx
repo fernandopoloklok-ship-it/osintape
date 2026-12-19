@@ -178,18 +178,18 @@ export default function SearchView() {
       <div className={cn("w-full mx-auto", hasSession ? "max-w-[980px] pt-6" : "max-w-[860px] pb-12")}>
 
         {!hasSession && (
-          <section className="anim-rise mb-2 grid items-center gap-1 sm:grid-cols-[1fr_230px]" aria-label="Authorized research workspace">
-            <div className="relative z-10 text-center sm:text-left">
-              <h1 className="font-disp text-balance text-[clamp(1.55rem,3.5vw,2.35rem)] font-semibold leading-[1.05] tracking-tight text-white">
-                What would you like to investigate?
-              </h1>
-              <p className="mx-auto mt-3 max-w-[480px] text-[12px] leading-5 text-ink-400 sm:mx-0">
-                Search across supported identifiers and inspect the evidence each source returns.
-              </p>
-            </div>
-            <figure className="relative mx-auto aspect-square w-full max-w-[220px]">
+          /* Statement hero: mark, headline, one-liner — same structure as
+             the reference landing, IntelZ's own palette and globe. */
+          <section className="anim-rise mb-4 flex flex-col items-center text-center" aria-label="Authorized research workspace">
+            <figure className="relative mx-auto aspect-square w-[150px] sm:w-[176px]">
               <LiveSignalGlobe className="absolute inset-0 size-full" scanning={Boolean(q.trim())} />
             </figure>
+            <h1 className="font-disp text-balance text-[clamp(1.7rem,4vw,2.6rem)] font-semibold leading-[1.05] tracking-tight text-white">
+              Find anyone behind any account
+            </h1>
+            <p className="mx-auto mt-3 max-w-[520px] text-[12.5px] leading-5 text-ink-400">
+              Autonomous identity resolution for open-source investigations.
+            </p>
           </section>
         )}
 
