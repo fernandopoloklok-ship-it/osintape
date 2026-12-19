@@ -30,6 +30,9 @@ const PROBES = [
   { name: "license preflight", path: "/api/license", method: "OPTIONS", expect: [200, 204] },
   { name: "license key sign-in gate", path: "/api/license", method: "POST", body: { action: "login", key: "invalid-smoke-key" }, expect: [401] },
   { name: "license session verification gate", path: "/api/license", method: "POST", body: { action: "verify" }, expect: [401] },
+  // Analysis tab: licence-gated before anything else, so an unauthenticated
+  // POST must answer 401 (never 404 = route missing, never 501 = key check).
+  { name: "ai analysis licence gate", path: "/api/ai", method: "POST", body: {}, expect: [401] },
   // Kryptonite documents /me as a key/readiness probe.
   { name: "kryptonite /me readiness", path: "/api/kryptonite?module=me", method: "GET", expect: [200] },
   // Intentionally malformed targets exercise each supported module's request

@@ -82,10 +82,14 @@ export function PhoneView() {
 }
 
 export function FiveMView() {
+  /* "Username" joins the filter so a plain handle also runs the general
+     username breach corpus — that is where credential rows for a handle come
+     from. planModules drops it again for identifier/link shapes it would only
+     reject; discord: IDs additionally get the Discord corpus. */
   return (
     <div>
       <Head icon={<Gamepad2 size={18} />} title="FiveM" sub="Handle, license / discord / steam identifiers, cfx.re profile links · source-labeled corpus rows" />
-      <Runner type="username" only={["FiveM"]} label="handle"
+      <Runner type="username" only={["FiveM", "Username"]} label="handle"
         placeholder="FiveM handle, identifier, or cfx.re profile link"
         examples={["license:0123456789abcdef0123456789abcdef0123", "discord:175928847299117063", "https://forum.cfx.re/u/username"]} />
     </div>

@@ -1591,7 +1591,13 @@ function steamMod(q: string): Mod {
 /* fetch a public profile page through the read relays and pull its OpenGraph */
 async function pageMeta(url: string): Promise<{ ok: boolean; title?: string; desc?: string }> {
   try {
-    const txt = await relayedText(url, 7000);
+    /* The reader's default rule rejects HTML bodies — every text-shape caller
+       (dorks, tiktok, discord.dog) wants prose, not markup. This reader needs
+       the opposite: the document head that carries og:/title tags, so accept a
+       body that actually contains meta/title markup. Without this, every
+       focused profile page (Twitch, YouTube, Telegram, Linktree, SoundCloud)
+       was refused by its own reader and reported "no public profile". */
+    const txt = await relayedText(url, 7000, (t) => /<(meta|title)[\s>]/i.test(t));
     if (!txt || txt.length < 200) return { ok: false };
     const pick = (res: RegExp[]) => {
       for (const re of res) {
@@ -2700,10 +2706,33 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       const entry = ON_DEMAND_PLATFORMS[requested.trim().toLowerCase()];
       if (entry && !mods.some((m) => m.name === entry.name)) live(entry.name, entry.build(q));
     }
+    /* The FiveM page also searches the breach corpora that key on the
+       identifier itself: a `discord:` snowflake hits the Discord corpus,
+       where credential rows for that ID actually live. */
+    if (opts.breach !== false && only.some((name) => name.trim().toLowerCase() === "fivem")) {
+      const discordId = /^discord[:\-](\d{17,20})$/i.exec(q)?.[1];
+      if (discordId && !mods.some((m) => m.name === "IntelZ · Discord")) {
+        live("IntelZ · Discord", kryptoniteModuleMod(discordId, "discord"));
+      }
+    }
   }
   // Filters match by substring so a platform view (`only: ["roblox"]`) also
   // receives its dedicated IntelZ module (`IntelZ · Roblox`).
-  return only ? mods.filter((m) => only.some((name) => m.name.toLowerCase().includes(name.toLowerCase()))) : mods;
+  if (!only) return mods;
+  const fiveMPage = only.some((name) => name.trim().toLowerCase() === "fivem");
+  /* A plain handle is what operators actually type into the FiveM row; the
+     general username corpus is what returns breach/credential rows for it.
+     Identifier and link shapes would only earn a guaranteed shape rejection
+     from that corpus, so the page drops it there and runs the FiveM corpus
+     (and, for discord: IDs, the Discord corpus) alone. */
+  const handleShaped = /^@?[\p{L}\p{N}_.\-]{2,64}$/u.test(q);
+  return mods.filter((m) => {
+    if (only.some((name) => m.name.toLowerCase().includes(name.toLowerCase()))) {
+      if (fiveMPage && m.name === "IntelZ · Username" && !handleShaped) return false;
+      return true;
+    }
+    return fiveMPage && m.name === "IntelZ · Discord";
+  });
 }
 
 export async function runLookup(

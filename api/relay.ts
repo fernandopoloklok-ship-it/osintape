@@ -32,6 +32,12 @@ const ALLOWED_HOSTS = new Set([
   "tikwm.com", "www.tiktok.com",
   // Discord profile + connected accounts (Spotify, TikTok, Roblox links)
   "dcdn.dstn.to", "japi.rest", "discord.dog",
+  // Focused platform rows: profile-page reads (page-meta reader leads here
+  // instead of through third-party proxies)
+  "www.twitch.tv", "www.youtube.com", "m.youtube.com", "t.me",
+  "linktr.ee", "soundcloud.com", "www.soundcloud.com",
+  // Bluesky public appview — the profile API the browser reader falls back to
+  "public.api.bsky.app",
 ]);
 
 const MAX_URL = 2048;
