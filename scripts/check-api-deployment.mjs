@@ -47,8 +47,21 @@ const PROBES = [
   { name: "phone lookup gate", path: "/api/kryptonite?module=phone&q=invalid", method: "GET", expect: [400] },
   { name: "discord lookup gate", path: "/api/kryptonite?module=discord&q=invalid", method: "GET", expect: [400] },
   { name: "roblox lookup gate", path: "/api/kryptonite?module=roblox&q=x", method: "GET", expect: [400] },
+  { name: "fivem lookup gate", path: "/api/kryptonite?module=fivem&q=!!!", method: "GET", expect: [400] },
   { name: "domain lookup gate", path: "/api/kryptonite?module=domain&q=invalid", method: "GET", expect: [400] },
   { name: "diagnostics", path: "/api/diag?format=json", method: "GET", expect: [200] },
+];
+
+/**
+ * Informational probes: the provider's own keyless discovery surface. These
+ * never fail the suite — they print what the vendor publishes (module
+ * catalogue, docs) so a module-id mismatch like FiveM's "unknown module" is
+ * diagnosable from a workflow log instead of a broken lookup in the app.
+ */
+const INFO_PROBES = [
+  { name: "vendor modules list", url: "https://www.kryptonite.wtf/api/v1/modules" },
+  { name: "vendor api root", url: "https://www.kryptonite.wtf/api/v1/" },
+  { name: "vendor openapi", url: "https://www.kryptonite.wtf/api/v1/openapi.json" },
 ];
 
 let failed = 0;
@@ -87,12 +100,33 @@ for (const probe of PROBES) {
       if (preview) console.error(`      body: ${preview}`);
     } else {
       console.log(`ok    ${probe.name.padEnd(20)} ${res.status} ${acao || ""}`.trimEnd());
+      // The /me readiness probe is where the provider's module catalogue (if
+      // published) comes back — print it so workflow logs answer "what module
+      // ids does the upstream actually accept?" directly.
+      if (probe.path.includes("module=me") && body) {
+        try {
+          const parsed = JSON.parse(body);
+          if (Array.isArray(parsed.modules)) console.log(`      upstream modules: ${parsed.modules.join(", ")}`);
+          else console.log(`      /me body: ${body.replace(/\s+/g, " ").slice(0, 400)}`);
+        } catch { console.log(`      /me body: ${body.replace(/\s+/g, " ").slice(0, 400)}`); }
+      }
     }
   } catch (e) {
     failed++;
     const reason = e instanceof Error ? e.message : String(e);
     compactFailures.push(`${probe.name}: unreachable: ${reason}`);
     console.error(`FAIL  ${probe.name.padEnd(20)} unreachable: ${reason}`);
+  }
+}
+
+/* Keyless vendor discovery — informational only, never affects exit code. */
+for (const probe of INFO_PROBES) {
+  try {
+    const res = await fetch(probe.url, { signal: AbortSignal.timeout(12000), headers: { Accept: "application/json" } });
+    const body = await res.text().catch(() => "");
+    console.log(`info  ${probe.name.padEnd(20)} ${res.status} ${body.replace(/\s+/g, " ").slice(0, 400)}`);
+  } catch (e) {
+    console.log(`info  ${probe.name.padEnd(20)} unreachable: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
 
