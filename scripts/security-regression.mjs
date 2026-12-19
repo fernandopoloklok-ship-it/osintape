@@ -1225,6 +1225,58 @@ try {
   const unavailable = await planModules('1182354088252411907', 'discord', DEFAULT_OPTS, ['connected accounts'])[0].run();
   assert.equal(unavailable.status, 'warn');
   assert.ok(unavailable.list.some(item => item.a === 'Dustin profile API' && item.b.includes('Unavailable')));
+  // Possible identity — the Discord plan chains same-handle candidate checks
+  // and username site dorks directly off the resolved profile handle.
+  {
+    const planNames = planModules('1493732069170479196', 'discord', DEFAULT_OPTS).map((m) => m.name);
+    assert.deepEqual(planNames, ['snowflake', 'discord profile', 'Possible identity', 'dorks', 'connected accounts', 'IntelZ · Discord', 'guild dorks'],
+      'discord plan runs identity and dorks right after the profile, alongside breach and connections');
+    const chain = planModules('1493732069170479196', 'discord', DEFAULT_OPTS, ['discord profile', 'Possible identity']);
+    assert.deepEqual(chain.map((m) => m.name), ['discord profile', 'Possible identity'], 'identity runs directly after the profile');
+    globalThis.fetch = async (url) => {
+      const u = String(url);
+      const json = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
+      const text = (body) => ({ ok: true, status: 200, json: async () => ({}), text: async () => body });
+      const missing = { ok: false, status: 404, json: async () => ({}), text: async () => '' };
+      if (u.includes('dcdn.dstn.to/')) return json({ user: { id: '1493732069170479196', username: 'younggilyy', discriminator: '0' }, user_profile: { bio: 'Public bio' }, badges: [] });
+      if (u.startsWith('https://japi.rest/')) return json({ data: { username: 'younggilyy' } });
+      if (u.includes('api.github.com/users/') && !/\/(repos|events|orgs)/.test(u)) return json({ login: 'younggilyy', id: 42, created_at: '2020-01-02T00:00:00Z', public_repos: 3, gists: 1, followers: 12, name: 'Young G', bio: 'gh bio' });
+      if (u.includes('gitlab.com/api/v4/users')) return json([{ id: 7, username: 'younggilyy', name: 'Young G', state: 'active', created_at: '2021-03-04T00:00:00Z', followers: 4 }]);
+      if (u.includes('about.json')) return json({ data: { id: 't2_abc', name: 'younggilyy', created_utc: 1600000000, link_karma: 11, comment_karma: 22 } });
+      if (u.includes('pullpush.io')) return json({ data: [] });
+      if (u.includes('bsky.app')) return json({ did: 'did:plc:abc', handle: 'younggilyy.bsky.social', displayName: 'Young G', followersCount: 5, followingCount: 3, postsCount: 12, createdAt: '2022-05-06T00:00:00.000Z', description: 'bsky bio' });
+      if (u.includes('tikwm.com')) return json({ data: { user: { id: 9, nickname: 'Young G', uniqueId: 'younggilyy', verified: false, avatarMedium: 'https://cdn.example/a.png', signature: 'tt bio' }, stats: { followerCount: 312, heartCount: 4330, videoCount: 55 } } });
+      if (u.includes('users.roproxy.com')) return json({ data: [{ id: 99, name: 'younggilyy', displayName: 'Young G' }] });
+      if (u.includes('users.roblox.com/v1/users/')) return json({ created: '2019-06-07', isBanned: false, description: 'roblox about' });
+      if (u.includes('thumbnails.roblox.com')) return json({ data: [{ imageUrl: 'https://cdn.example/r.png' }] });
+      if (u.includes('friends.roproxy.com')) return json({ count: 15 });
+      if (u.includes('keybase.io')) return json({ them: [{ id: 3, basics: { ctime: 1500000000, username: 'younggilyy' }, profile: { full_name: 'Young G', bio: 'kb bio' }, proofs_summary: { all: [{ proof_type: 'twitter' }, { proof_type: 'github' }] } }] });
+      if (u.includes('twitch.tv')) return text('<meta property="og:title" content="younggilyy"/><meta property="og:description" content="2.5K followers on Twitch, live now playing variety games and chatting"/>' + ' padding padding padding padding padding padding padding padding');
+      if (u.includes('youtube')) return text('<meta property="og:title" content="younggilyy - YouTube"/><meta property="og:description" content="1.2K subscribers 45 videos on this channel page for the handle"/>' + ' padding padding padding padding padding padding padding padding');
+      return missing;
+    };
+    const profile = await chain[0].run();
+    assert.equal(profile.status, 'ok');
+    assert.ok(profile.rows.some((row) => row.k === 'username' && row.v === 'younggilyy'), 'profile exposes the handle identity pivots on');
+    const identity = await chain[1].run();
+    assert.equal(identity.status, 'ok');
+    assert.ok((identity.accounts ?? []).length >= 6, `identity aggregates same-handle candidates (${(identity.accounts ?? []).length})`);
+    assert.ok(identity.accounts.some((a) => a.platform === 'TikTok' && !!a.url), 'TikTok candidate carries its profile link');
+    assert.ok(identity.accounts.some((a) => a.platform === 'Twitch' && !!a.url), 'Twitch candidate carries its profile link');
+    assert.ok(identity.rows.some((row) => row.k === 'handle' && row.v === '@younggilyy'), 'candidate card names the shared handle');
+    assert.ok((identity.tags ?? []).some((tag) => /candidates/.test(tag)), 'candidate count tag');
+    assert.ok(identity.note && /Candidate evidence only/.test(identity.note), 'identity carries the candidate-evidence caveat');
+    // Without a profile handle both pivots skip instead of guessing — no network.
+    let skipCalls = 0;
+    globalThis.fetch = async () => { skipCalls++; throw new Error('offline'); };
+    const skipped = await planModules('1493732069170479196', 'discord', DEFAULT_OPTS, ['Possible identity'])[0].run();
+    assert.equal(skipped.status, 'warn');
+    assert.ok(skipped.rows.some((row) => /skipped/.test(String(row.v))));
+    const dorksSkipped = await planModules('1493732069170479196', 'discord', DEFAULT_OPTS).find((m) => m.name === 'dorks').run();
+    assert.equal(dorksSkipped.status, 'warn');
+    assert.ok(dorksSkipped.rows.some((row) => /skipped/.test(String(row.v))));
+    assert.equal(skipCalls, 0, 'skip paths must not touch the network');
+  }
   for (const ip of ['127.0.0.1', '10.0.0.1', '169.254.169.254', '100.64.0.1', '192.0.2.1', '203.0.113.1', '999.1.1.1', '::1']) assert.equal(isPublicLookupIPv4(ip), false);
   assert.equal(isPublicLookupIPv4('8.8.8.8'), true);
   let passiveCalls = 0;
@@ -1368,6 +1420,46 @@ try {
   for (const forbidden of ['stealer', 'cookie', 'dehashed', 'password?q=', 'autofill', 'credentials: "include"'])
     assert.ok(!breachModuleCode.includes(forbidden), `breach module must not reference ${forbidden}`);
 
+
+  /* Location extraction for the breach map — offline place resolution across
+     country names, ISO-2/ISO-3 codes, coordinate pairs and nested profiles. */
+  const { extractBreachLocations } = await load('src/lib/breach-locations.ts');
+  assert.deepEqual(extractBreachLocations(null), []);
+  const located = extractBreachLocations({
+    groups: [{
+      name: 'Stealer corpus',
+      records: [
+        { country: 'Philippines' },
+        { country: 'PHL' },
+        { country_code: 'DE' },
+        { country: 'Germany' },
+        { 'Country Code': 'HK' },
+        { latitude: 14.6, longitude: 121.0 },
+        { coords: '52.52, 13.4' },
+        { city: 'Paris', country: 'France' },
+        { profile: { location: 'United States' } },
+        { nationality: 'Japan' },
+        { email: 'a@b.c', password: 'x' },
+      ],
+    }],
+    extras: [{ name: 'geo', value: { ip_country: 'Canada' } }],
+  });
+  const byKey = new Map(located.map((marker) => [marker.key, marker]));
+  assert.equal(located.length, 9, `country, ISO-3, coordinate and nested records plot (${located.length})`);
+  const ph = located.find((marker) => marker.lat === 12.9 && marker.lng === 121.8);
+  assert.ok(ph && ph.count === 2, 'Philippines and PHL aggregate on one centroid');
+  const de = located.find((marker) => marker.lat === 51.2 && marker.lng === 10.4);
+  assert.ok(de && de.count === 2, 'country_code DE and Germany aggregate on one centroid');
+  assert.ok(byKey.has('14.60,121.00'), 'raw latitude/longitude pairs plot exactly');
+  assert.ok(byKey.has('52.52,13.40'), 'coords strings plot exactly');
+  assert.ok([...byKey.keys()].some((key) => key.startsWith('46.20,2.20')), 'France resolves to its centroid');
+  assert.ok([...byKey.keys()].some((key) => key.startsWith('39.80,-98.60')), 'nested profile location resolves to the US centroid');
+  assert.ok([...byKey.keys()].some((key) => key.startsWith('22.30,114.20')), 'Country Code HK resolves despite spaces in the key');
+  assert.ok([...byKey.keys()].some((key) => key.startsWith('36.20,138.30')), 'nationality Japan resolves');
+  assert.ok([...byKey.keys()].some((key) => key.startsWith('56.10,-106.30')), 'ip_country Canada resolves');
+  assert.equal(located[0].count, 2, 'markers sort by count descending');
+  assert.deepEqual(extractBreachLocations({ groups: [{ name: 'x', records: [{ email: 'a@b.c' }] }] }), [],
+    'records without location fields produce no markers');
 
   const memory = new Map();
   globalThis.localStorage = { getItem: k => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v) };
