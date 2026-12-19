@@ -18,6 +18,12 @@ const apiSecuritySource = await readFile('api/_security.ts', 'utf8');
 await writeFile(apiSecurityFile, ts.transpileModule(apiSecuritySource, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText);
+const apiRelayFile = new URL('../.security-test-api-relay.mjs', import.meta.url);
+temp.push(apiRelayFile);
+await writeFile(apiRelayFile, ts.transpileModule(
+  (await readFile('api/relay.ts', 'utf8')).replace('from "./_security.js"', `from "${apiSecurityFile.href}"`),
+  { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } },
+).outputText);
 const apiLicenseCoreFile = new URL('../.security-test-api-license-core.mjs', import.meta.url);
 temp.push(apiLicenseCoreFile);
 await writeFile(apiLicenseCoreFile, ts.transpileModule(await readFile('api/_license.ts', 'utf8'), {
@@ -70,13 +76,14 @@ await writeFile(breachFile, ts.transpileModule(
 const originalFetch = globalThis.fetch;
 try {
   const { exchangeGitHubCode } = await load('src/lib/oauth-exchange.ts');
-  const { modulesFor, kryptoniteLookup, KRYPTONITE_MODULES, loadKryptoniteProxy, DEFAULT_KRYPTONITE_PROXY } = await import(krypFile.href);
-  assert.equal(loadKryptoniteProxy(), DEFAULT_KRYPTONITE_PROXY, 'custom browser proxy settings are ignored');
+  const { modulesFor, kryptoniteLookup, KRYPTONITE_MODULES, loadIntelZProxy, DEFAULT_KRYPTONITE_PROXY } = await import(krypFile.href);
+  assert.equal(loadIntelZProxy(), DEFAULT_KRYPTONITE_PROXY, 'custom browser proxy settings are ignored');
   assert.equal(legacyBrowserSettings.has('seeing_eye_kryp_proxy_v1'), false, 'legacy custom proxy settings are removed');
   assert.ok(KRYPTONITE_MODULES.some(({ id }) => id === 'email') && KRYPTONITE_MODULES.some(({ id }) => id === 'discord')
-    && KRYPTONITE_MODULES.some(({ id }) => id === 'roblox') && KRYPTONITE_MODULES.some(({ id }) => id === 'domain')
+    && KRYPTONITE_MODULES.some(({ id }) => id === 'roblox') && KRYPTONITE_MODULES.some(({ id }) => id === 'fivem')
+    && KRYPTONITE_MODULES.some(({ id }) => id === 'domain')
     && !KRYPTONITE_MODULES.some(({ id }) => id === 'password'),
-    'the Intel Agent mode list stays metadata-focused; password checks keep their dedicated Kryptonite tab');
+    'the Intel Agent mode list stays metadata-focused; password checks keep their dedicated IntelZ tab');
   let emailLookupUrl = '';
   globalThis.fetch = async url => {
     emailLookupUrl = String(url);
@@ -345,7 +352,7 @@ try {
 
     process.env.KRYP_API_KEY = 'KRYP-' + 'TESTFIXTUREONLY'.repeat(2) + 'ABCDEFGHIJ';
     const noLicense = await call({ module: 'email', q: 'a@b.co' }, { headers: { authorization: undefined } });
-    assert.equal(noLicense.code, 401, 'Kryptonite lookups require a valid license session');
+    assert.equal(noLicense.code, 401, 'IntelZ lookups require a valid license session');
     assert.equal(upstreamCalls, 0, 'unauthenticated lookups never reach the provider');
     process.env.KRYP_API_BASE = 'https://www.kryptonite.wtf/api/v1';
 
@@ -373,7 +380,7 @@ try {
       'no CORS grant is emitted for a header-less call');
     assert.equal(headerlessUpstream, 1);
 
-    // Password search is validated locally, then forwarded to Kryptonite — the
+    // Password search is validated locally, then forwarded to IntelZ — the
     // password lookup's only corpus. Minecraft stays refused outright.
     const beforePassword = headerlessUpstream;
     const badPassword = await call({ module: 'password', q: 'a' });
@@ -381,10 +388,10 @@ try {
     assert.ok(/at least 2 characters/.test(badPassword.body.error), 'the password rejection states the length rule');
     const refusedMinecraft = await call({ module: 'minecraft', q: 'example' });
     assert.equal(refusedMinecraft.code, 400, 'minecraft must be refused by the proxy');
-    assert.equal(headerlessUpstream, beforePassword, 'invalid or refused modules must not reach Kryptonite');
+    assert.equal(headerlessUpstream, beforePassword, 'invalid or refused modules must not reach IntelZ');
     const goodPassword = await call({ module: 'password', q: 'example' });
     assert.equal(goodPassword.code, 502, 'a well-formed password is forwarded upstream');
-    assert.equal(headerlessUpstream, beforePassword + 1, 'password reaches Kryptonite like every other enabled module');
+    assert.equal(headerlessUpstream, beforePassword + 1, 'password reaches IntelZ like every other enabled module');
 
     // Phone is a metadata module: validated locally, then forwarded upstream.
     const badPhone = await call({ module: 'phone', q: 'abc' });
@@ -393,7 +400,7 @@ try {
     const forwardedBefore = headerlessUpstream;
     const goodPhone = await call({ module: 'phone', q: '+639171234567' });
     assert.equal(goodPhone.code, 502, 'a well-formed phone number is forwarded upstream');
-    assert.equal(headerlessUpstream, forwardedBefore + 1, 'phone reaches Kryptonite like other metadata modules');
+    assert.equal(headerlessUpstream, forwardedBefore + 1, 'phone reaches IntelZ like other metadata modules');
 
     // Validation per module — and the rejection must say what to fix, not just
     // "invalid query", which reads like a broken module.
@@ -418,21 +425,28 @@ try {
     const beforeDiscord = headerlessUpstream;
     const goodDiscord = await call({ module: 'discord', q: '175928847299117063' });
     assert.equal(goodDiscord.code, 502, 'a well-formed Discord ID is forwarded upstream');
-    assert.equal(headerlessUpstream, beforeDiscord + 1, 'discord reaches Kryptonite like other metadata modules');
+    assert.equal(headerlessUpstream, beforeDiscord + 1, 'discord reaches IntelZ like other metadata modules');
     const badRoblox = await call({ module: 'roblox', q: '!!' });
     assert.equal(badRoblox.code, 400, 'roblox usernames are validated before forwarding');
     assert.ok(/Roblox username/.test(badRoblox.body.error), 'the roblox rejection states the handle rule');
     const beforeRoblox = headerlessUpstream;
     const goodRoblox = await call({ module: 'roblox', q: 'builderman' });
     assert.equal(goodRoblox.code, 502, 'a well-formed Roblox username is forwarded upstream');
-    assert.equal(headerlessUpstream, beforeRoblox + 1, 'roblox reaches Kryptonite like other metadata modules');
+    assert.equal(headerlessUpstream, beforeRoblox + 1, 'roblox reaches IntelZ like other metadata modules');
+    const badFivem = await call({ module: 'fivem', q: '!!' });
+    assert.equal(badFivem.code, 400, 'FiveM handles are validated before forwarding');
+    assert.ok(/FiveM handle/.test(badFivem.body.error), 'the FiveM rejection states the handle rule');
+    const beforeFivem = headerlessUpstream;
+    const goodFivem = await call({ module: 'fivem', q: 'cfx-re-1a2b3c' });
+    assert.equal(goodFivem.code, 502, 'a well-formed FiveM handle is forwarded upstream');
+    assert.equal(headerlessUpstream, beforeFivem + 1, 'FiveM reaches the upstream like other metadata modules');
     const badDomain = await call({ module: 'domain', q: 'not a domain' });
     assert.equal(badDomain.code, 400, 'domains are validated before forwarding');
     assert.ok(/domain looks like/.test(badDomain.body.error), 'the domain rejection states the shape');
     const beforeDomain = headerlessUpstream;
     const goodDomain = await call({ module: 'domain', q: 'example.com' });
     assert.equal(goodDomain.code, 502, 'a well-formed domain is forwarded upstream');
-    assert.equal(headerlessUpstream, beforeDomain + 1, 'domain reaches Kryptonite like other metadata modules');
+    assert.equal(headerlessUpstream, beforeDomain + 1, 'domain reaches IntelZ like other metadata modules');
     // An out-of-range octet is called out.
     const badIp = await call({ module: 'ip', q: '999.1.1.1' });
     assert.equal(badIp.code, 400);
@@ -468,7 +482,7 @@ try {
     }
 
     // An upstream 400 relayed with no help is the "invalid username query"
-    // the operator saw. The relay must quote Kryptonite and say what the
+    // the operator saw. The relay must quote IntelZ and say what the
     // module accepts, so the message names the fix.
     const savedFetch = globalThis.fetch;
     globalThis.fetch = async () => ({ ok: false, status: 400, json: async () => ({ error: 'invalid query' }) });
@@ -478,7 +492,7 @@ try {
       'an upstream 400 explains the accepted shape instead of being relayed bare');
     assert.ok(!/^invalid query$/.test(relayed400.body.error), 'the bare upstream string is not the whole message');
 
-    // Our own give-up must not be attributed to Kryptonite: a 504 with no
+    // Our own give-up must not be attributed to IntelZ: a 504 with no
     // upstream body means this proxy hit its own attempt cap after retrying.
     globalThis.fetch = async () => ({ ok: false, status: 504, json: async () => ({}) });
     const gaveUp = await call({ module: 'username', q: 'abcdef' });
@@ -758,7 +772,7 @@ try {
     const source = await readFile(new URL(`../${path}`, import.meta.url), 'utf8').catch(() => '');
     if (keyPattern.test(source)) keyFiles.push(path);
   }
-  assert.deepEqual(keyFiles, [], 'no Kryptonite licence-shaped value may be committed in tracked files');
+  assert.deepEqual(keyFiles, [], 'no IntelZ licence-shaped value may be committed in tracked files');
   const krypClient = await readFile('src/lib/kryptonite.ts', 'utf8');
   assert.ok(!/KRYP-[A-Z0-9]{10,}/.test(krypClient), 'no licence key hardcoded in the client module');
   assert.ok(krypClient.includes('api/kryptonite') || krypClient.includes('/api/'), 'client goes through the proxy');
@@ -902,12 +916,12 @@ try {
   assert.equal(isAgentConfirmation('hindi'), 'no');
   assert.equal(isAgentConfirmation('はい'), 'yes');
   const usernamePlan = planModules('sample', 'username', DEFAULT_OPTS);
-  assert.deepEqual(usernamePlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase', 'Kryptonite · Username', 'Kryptonite · Roblox'],
-    'username lookups include source-backed platform checks plus username and Roblox breach sources');
+  assert.deepEqual(usernamePlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase', 'IntelZ · Username', 'IntelZ · Roblox', 'IntelZ · FiveM'],
+    'username lookups include source-backed platform checks plus username, Roblox and FiveM breach sources');
   const accountPlan = planModules('sample', 'accounts', DEFAULT_OPTS);
-  assert.deepEqual(accountPlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase', 'Kryptonite · Username'],
-    'social-account mode checks real public profile sources including TikTok and the Kryptonite breach source');
-  assert.ok(accountPlan.some((module) => /kryptonite/i.test(module.name)), 'account lookups surface breach/credentials instead of staying corpus-free');
+  assert.deepEqual(accountPlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase', 'IntelZ · Username', 'IntelZ · FiveM'],
+    'social-account mode checks real public profile sources including TikTok and the IntelZ breach source');
+  assert.ok(accountPlan.some((module) => /intelz/i.test(module.name)), 'account lookups surface breach/credentials instead of staying corpus-free');
   assert.equal(normalize('@sample', 'accounts'), 'sample', 'account mode normalizes the @ prefix');
   assert.equal(normalize('@sample', 'username'), 'sample', 'automatic username mode accepts the @ prefix');
   assert.equal(normalize('https://www.tiktok.com/@sample?lang=en', 'accounts'), 'sample', 'account mode extracts handles from profile URLs');
@@ -917,20 +931,20 @@ try {
   assert.notEqual(detectType('175928847299117063'), 'phone', 'long digit strings like Discord snowflakes are not mistaken for phone numbers');
   assert.equal(normalize('+63 917 123 4567', 'phone'), '+639171234567', 'phone normalize canonicalizes to E.164');
   const phonePlanNames = planModules('+639171234567', 'phone', DEFAULT_OPTS).map((module) => module.name);
-  assert.deepEqual(phonePlanNames, ['number intel', 'Kryptonite · Phone', 'exposure pivots', 'dorks'],
-    'phone trace runs offline intel, the Kryptonite phone module, and hand-off pivots');
+  assert.deepEqual(phonePlanNames, ['number intel', 'IntelZ · Phone', 'exposure pivots', 'dorks'],
+    'phone trace runs offline intel, the IntelZ phone module, and hand-off pivots');
   const phoneNoBreach = planModules('+639171234567', 'phone', { ...DEFAULT_OPTS, breach: false }).map((module) => module.name);
-  assert.ok(!phoneNoBreach.some((name) => /kryptonite/i.test(name)), 'breach toggle disables the Kryptonite phone branch');
+  assert.ok(!phoneNoBreach.some((name) => /intelz/i.test(name)), 'breach toggle disables the IntelZ phone branch');
   assert.ok(phoneNoBreach.includes('number intel'), 'offline number intel is not a breach source');
   const phoneIntel = await planModules('+639171234567', 'phone', DEFAULT_OPTS, ['number intel'])[0].run();
   assert.equal(phoneIntel.status, 'ok', 'offline number intel parses a valid E.164 number');
   assert.ok(phoneIntel.rows.some((row) => /Philippines/.test(String(row.v))), 'number intel names the region from numbering-plan metadata');
   // Every remaining lookup plan surfaces breach/credentials through its
-  // dedicated Kryptonite module — including IP, Discord and domain.
+  // dedicated IntelZ module — including IP, Discord and domain.
   for (const [query, type, module] of [
-    ['8.8.8.8', 'ip', 'Kryptonite · IP'],
-    ['123456789012345678', 'discord', 'Kryptonite · Discord'],
-    ['google.com', 'domain', 'Kryptonite · Domain'],
+    ['8.8.8.8', 'ip', 'IntelZ · IP'],
+    ['123456789012345678', 'discord', 'IntelZ · Discord'],
+    ['google.com', 'domain', 'IntelZ · Domain'],
   ]) {
     assert.ok(planModules(query, type, DEFAULT_OPTS).some((m) => m.name === module),
       `${type} lookups include ${module}`);
@@ -941,10 +955,10 @@ try {
   assert.equal(detectType('torvalds'), 'username', 'a single handle still detects as a username');
   assert.equal(normalize('  Ada   Lovelace ', 'name'), 'Ada Lovelace', 'name normalize collapses spacing');
   const namePlan = planModules('Ada Lovelace', 'name', DEFAULT_OPTS).map((module) => module.name);
-  assert.deepEqual(namePlan, ['Kryptonite · Name', 'Kryptonite · Profiles', 'dorks'],
-    'full-name identity lookup runs the Kryptonite name module, the social profile fan-out, and site dorks');
+  assert.deepEqual(namePlan, ['IntelZ · Name', 'IntelZ · Profiles', 'dorks'],
+    'full-name identity lookup runs the IntelZ name module, the social profile fan-out, and site dorks');
   const nameNoBreach = planModules('Ada Lovelace', 'name', { ...DEFAULT_OPTS, breach: false }).map((module) => module.name);
-  assert.deepEqual(nameNoBreach, ['dorks'], 'breach toggle disables the Kryptonite name branch');
+  assert.deepEqual(nameNoBreach, ['dorks'], 'breach toggle disables the IntelZ name branch');
   const nameDorks = await planModules('Ada Lovelace', 'name', DEFAULT_OPTS, ['dorks'])[0].run();
   assert.ok(nameDorks.rows.some((row) => /site:facebook\.com/.test(String(row.v))), 'name dorks target Facebook directly');
   assert.ok(nameDorks.rows.some((row) => /site:instagram\.com/.test(String(row.v))), 'name dorks target Instagram directly');
@@ -1019,11 +1033,12 @@ try {
   const profilePivots = await planModules('sample@example.org', 'email', DEFAULT_OPTS, ['handle sweep'])[0].run();
   assert.equal(profilePivots.title, 'Profile pivots');
   assert.ok(!/probable|no signal|presence/i.test(JSON.stringify(profilePivots)), 'manual profile links do not invent account-presence evidence');
-  assert.ok(plannedEmailSources.some((name) => /kryptonite/i.test(name)), 'email Tracer includes Kryptonite');
+  assert.ok(plannedEmailSources.some((name) => /intelz/i.test(name)), 'email Tracer includes IntelZ');
   assert.ok(!plannedEmailSources.some((name) => /hibp|xposedornot/i.test(name)), 'email lookups do not query HIBP or XposedOrNot');
   assert.ok(KRYPTONITE_MODULES.some(({ id }) => id === 'email') && KRYPTONITE_MODULES.some(({ id }) => id === 'discord')
-    && KRYPTONITE_MODULES.some(({ id }) => id === 'roblox') && KRYPTONITE_MODULES.some(({ id }) => id === 'domain'),
-    'breach-capable modes cover email, Discord, Roblox and domain lookups');
+    && KRYPTONITE_MODULES.some(({ id }) => id === 'roblox') && KRYPTONITE_MODULES.some(({ id }) => id === 'fivem')
+    && KRYPTONITE_MODULES.some(({ id }) => id === 'domain'),
+    'breach-capable modes cover email, Discord, Roblox, FiveM and domain lookups');
   globalThis.fetch = originalFetch;
   delete globalThis.localStorage;
   assert.equal(planModules('sample', 'username', { ...DEFAULT_OPTS, live: false }).length, 0,
@@ -1037,23 +1052,23 @@ try {
       profile: { username: 'sample', display_name: 'Sample profile' },
     }) };
   };
-  const usernameResult = await usernamePlan.find((module) => module.name === 'Kryptonite · Username').run();
+  const usernameResult = await usernamePlan.find((module) => module.name === 'IntelZ · Username').run();
   assert.ok(usernameRequest.includes('module=username') && usernameRequest.includes('q=sample'),
-    'username lookup makes a single request to the Kryptonite username module');
-  assert.equal(usernameResult.title, 'Kryptonite · Username');
-  assert.equal(usernameResult.source, 'Kryptonite');
+    'username lookup makes a single request to the IntelZ username module');
+  assert.equal(usernameResult.title, 'IntelZ · Username');
+  assert.equal(usernameResult.source, 'IntelZ');
   assert.equal(usernameResult.list.length, 0, 'username evidence avoids dumping raw JSON strings into the generic list renderer');
   const leakEvidence = usernameResult.kryptoniteEvidence.groups.find((group) => group.name === 'Leak corpus');
   assert.ok(leakEvidence?.records[0].fields.some((field) => field.label === 'Email' && field.value === 'sample@example.org'),
-    'Kryptonite leak/corpus records are rendered as readable fields');
+    'IntelZ leak/corpus records are rendered as readable fields');
   assert.deepEqual(leakEvidence?.records[0].fields.map((field) => field.label).slice(0, 2), ['Username', 'Email'],
     'record fields are normalized, deduplicated, and sorted for scanning');
   assert.ok(usernameResult.kryptoniteEvidence.profiles.some((profile) => profile.fields.some((field) => field.value === 'Sample profile')),
-    'Kryptonite profile objects are rendered as structured profile details');
+    'IntelZ profile objects are rendered as structured profile details');
   // Email searches must produce the same sectioned evidence, never raw JSON rows.
-  let emailKryptoniteRequest = '';
+  let emailIntelZRequest = '';
   globalThis.fetch = async (url) => {
-    emailKryptoniteRequest = String(url);
+    emailIntelZRequest = String(url);
     return { ok: true, status: 200, json: async () => ({
       ok: true, module: 'email', found: true, count: 2,
       records: [
@@ -1064,17 +1079,17 @@ try {
     }) };
   };
   const emailPlan = planModules('a@b.co', 'email', DEFAULT_OPTS);
-  const emailKryptonite = await emailPlan.find((module) => module.name === 'Kryptonite · Email').run();
-  assert.ok(emailKryptoniteRequest.includes('module=email') && emailKryptoniteRequest.includes('q=a%40b.co'),
-    'email lookup requests the Kryptonite email module');
-  assert.equal(emailKryptonite.list.length, 0, 'email evidence avoids dumping raw JSON strings into the generic list renderer');
-  assert.ok(emailKryptonite.kryptoniteEvidence, 'email results carry structured sectioned evidence');
-  const stealerGroup = emailKryptonite.kryptoniteEvidence.groups.find((group) => group.name === 'Stealer Logs');
+  const emailIntelZ = await emailPlan.find((module) => module.name === 'IntelZ · Email').run();
+  assert.ok(emailIntelZRequest.includes('module=email') && emailIntelZRequest.includes('q=a%40b.co'),
+    'email lookup requests the IntelZ email module');
+  assert.equal(emailIntelZ.list.length, 0, 'email evidence avoids dumping raw JSON strings into the generic list renderer');
+  assert.ok(emailIntelZ.kryptoniteEvidence, 'email results carry structured sectioned evidence');
+  const stealerGroup = emailIntelZ.kryptoniteEvidence.groups.find((group) => group.name === 'Stealer Logs');
   assert.ok(stealerGroup?.records[0].fields.some((field) => field.label === 'Password' && field.value === 'hunter2'),
     'email corpus records render credential values as plain readable fields');
-  assert.ok(emailKryptonite.kryptoniteEvidence.groups.some((group) => group.name === 'Adobe 2013'),
+  assert.ok(emailIntelZ.kryptoniteEvidence.groups.some((group) => group.name === 'Adobe 2013'),
     'every email corpus keeps its own source group for sectioning');
-  assert.ok(emailKryptonite.kryptoniteEvidence.profiles.some((profile) => profile.fields.some((field) => field.value === 'Sample Person')),
+  assert.ok(emailIntelZ.kryptoniteEvidence.profiles.some((profile) => profile.fields.some((field) => field.value === 'Sample Person')),
     'email profile objects are rendered as structured profile details');
 
   // Found accounts render as dedicated cards with name/bio/profile rows —
@@ -1088,7 +1103,7 @@ try {
     ],
     platforms: [{ site: 'github', url: 'https://github.com/ada' }, { site: 'linkedin', url: 'https://linkedin.com/in/ada' }],
   }) });
-  const nameEvidenceResult = await planModules('Ada Lovelace', 'name', DEFAULT_OPTS).find((module) => module.name === 'Kryptonite · Name').run();
+  const nameEvidenceResult = await planModules('Ada Lovelace', 'name', DEFAULT_OPTS).find((module) => module.name === 'IntelZ · Name').run();
   globalThis.fetch = priorAccountFetch;
   const foundAccounts = nameEvidenceResult.kryptoniteEvidence.accounts;
   assert.equal(foundAccounts.length, 3, 'account-shaped hits are extracted as dedicated account cards');
@@ -1109,25 +1124,25 @@ try {
 
   // Advanced email trace: profile fan-out, chained name lookup, derived-handle probe.
   const emailTraceNames = emailPlan.map((module) => module.name);
-  assert.ok(emailTraceNames.includes('Kryptonite · Profiles') && emailTraceNames.includes('Kryptonite · Name'),
+  assert.ok(emailTraceNames.includes('IntelZ · Profiles') && emailTraceNames.includes('IntelZ · Name'),
     'email trace fans out to profile and name branches');
   assert.ok(emailTraceNames.some((name) => /TikTok/.test(name)), 'email trace includes a derived-handle TikTok probe');
   const chainRequests = [];
   const mockFetch = globalThis.fetch;
   globalThis.fetch = async (url) => { chainRequests.push(String(url)); return mockFetch(url); };
-  const nameTrace = await emailPlan.find((module) => module.name === 'Kryptonite · Name').run();
-  assert.equal(nameTrace.title, 'Kryptonite · Name', 'name branch runs after the email response captured a name');
+  const nameTrace = await emailPlan.find((module) => module.name === 'IntelZ · Name').run();
+  assert.equal(nameTrace.title, 'IntelZ · Name', 'name branch runs after the email response captured a name');
   assert.ok(chainRequests.some((url) => url.includes('module=name') && url.includes('q=Sample')),
-    'name trace queries the Kryptonite name module with the name found in the email response');
+    'name trace queries the IntelZ name module with the name found in the email response');
   const profilePlan = planModules('sample@example.org', 'email', DEFAULT_OPTS);
-  const profileTrace = await profilePlan.find((module) => module.name === 'Kryptonite · Profiles').run();
+  const profileTrace = await profilePlan.find((module) => module.name === 'IntelZ · Profiles').run();
   assert.ok(chainRequests.some((url) => url.includes('module=social') && url.includes('q=sample')),
     'profile fan-out queries the social module with the handle derived from the email local part');
   assert.ok((profileTrace.note ?? '').includes('derived'), 'profile fan-out labels its query as a derived candidate');
   const tiktokTrace = await profilePlan.find((module) => module.name === 'TikTok · derived').run();
   assert.ok((tiktokTrace.note ?? '').includes('derived'), 'derived-handle probes state that the handle was derived');
   const skipPlan = planModules('a@b.co', 'email', DEFAULT_OPTS);
-  const skippedName = await skipPlan.find((module) => module.name === 'Kryptonite · Name').run();
+  const skippedName = await skipPlan.find((module) => module.name === 'IntelZ · Name').run();
   assert.equal(skippedName.status, 'warn', 'name trace skips honestly when no name was captured');
   globalThis.fetch = originalFetch;
   assert.deepEqual(discordBadgeLabels({ badges: [{ id: 'premium', description: 'Nitro' }, { name: 'Server Booster' }] }), ['Nitro', 'Server Booster']);
@@ -1231,12 +1246,66 @@ try {
   await planModules('1182354088252411907', 'discord', DEFAULT_OPTS, ['connected accounts'])[0].run();
   assert.equal(attempts, 1, 'rate limits must not be retried');
 
+  /* ---------------- server read relay ---------------- */
+  {
+    const relay = await import(apiRelayFile.href);
+    const mkRelayRes = () => {
+      const r = { headers: {}, code: 200, body: undefined, setHeader(k, v) { this.headers[k] = v; }, status(n) { this.code = n; return this; }, json(j) { this.body = j; this.kind = 'json'; }, end(t) { this.body = t; this.kind = 'text'; } };
+      return r;
+    };
+    const relayGet = (query, headers = {}) => {
+      const r = mkRelayRes();
+      return relay.default({ method: 'GET', headers: { origin, 'x-real-ip': `relay-test-${Math.random().toString(36).slice(2, 10)}`, ...headers }, query }, r).then(() => r);
+    };
+    const evil = await relayGet({ url: 'https://evil.example/steal' });
+    assert.equal(evil.code, 400, 'the relay refuses hosts that are not on the allowlist');
+    const plain = await relayGet({ url: 'http://users.roblox.com/v1/users/search?keyword=x' });
+    assert.equal(plain.code, 400, 'the relay only speaks https');
+    const cred = await relayGet({ url: 'https://user:pass@users.roblox.com/x' });
+    assert.equal(cred.code, 400, 'the relay refuses credential-bearing urls');
+    const foreignOrigin = await relayGet({ url: 'https://users.roblox.com/x' }, { origin: 'https://evil.example' });
+    assert.equal(foreignOrigin.code, 403, 'the relay is origin-restricted like the converter');
+    const relayPost = mkRelayRes();
+    await relay.default({ method: 'POST', headers: { origin }, query: { url: 'https://users.roblox.com/x' } }, relayPost);
+    assert.equal(relayPost.code, 405, 'the relay accepts GET only');
+    const fetchBeforeRelay = globalThis.fetch;
+    try {
+      globalThis.fetch = async () => ({ ok: true, status: 200, text: async () => '{"data":[]}' });
+      const okRelay = await relayGet({ url: 'https://users.roblox.com/v1/users/search?keyword=x' });
+      assert.equal(okRelay.code, 200, 'an allowlisted host is fetched server-side');
+      assert.equal(okRelay.body, '{"data":[]}', 'the relay returns the upstream body unchanged');
+      globalThis.fetch = async () => ({ ok: false, status: 404, text: async () => 'not found' });
+      const missRelay = await relayGet({ url: 'https://users.roblox.com/v1/users/search?keyword=ghost' });
+      assert.equal(missRelay.code, 404, 'an upstream 404 stays a 404 so lookups read it as a miss');
+      globalThis.fetch = async () => { throw new Error('blocked'); };
+      const downRelay = await relayGet({ url: 'https://tikwm.com/api/user/info?uniqueId=x' });
+      assert.equal(downRelay.code, 502, 'an unreachable upstream is an honest 502, not a hang');
+    } finally {
+      globalThis.fetch = fetchBeforeRelay;
+    }
+    const relaySource = await readFile('api/relay.ts', 'utf8');
+    assert.ok(/ALLOWED_HOSTS/.test(relaySource) && /redirect: "error"/.test(relaySource)
+      && /allowRequest\(req, res, "relay", 60, 60_000\)/.test(relaySource),
+      'the relay allowlists hosts, refuses redirects, and is burst-limited per address');
+    // De-brand checks: lookup surfaces carry the product name, never the provider.
+    const engineBrand = await readFile('src/lib/engine.ts', 'utf8');
+    assert.ok(!/"Kryptonite|`Kryptonite/.test(engineBrand), 'lookup module titles carry the product brand, not the upstream provider');
+    const resultsBrand = await readFile('src/components/console/Results.tsx', 'utf8');
+    assert.ok(!/Source: Kryptonite|Kryptonite \{moduleLabel\}|Fields returned by Kryptonite|Kryptonite returned no/.test(resultsBrand), 'result cards never name the upstream provider');
+    const breachBrand = await readFile('src/components/console/BreachView.tsx', 'utf8');
+    assert.ok(!/Kryptonite · |use Kryptonite|by Kryptonite|Kryptonite-indexed|Kryptonite breach|Kryptonite email|Kryptonite password|Kryptonite corpus/.test(breachBrand), 'breach view copy names the product, not the provider');
+    const agentBrand = await readFile('src/lib/agent-language.ts', 'utf8');
+    assert.ok(!/Kryptonite/.test(agentBrand), 'agent help text is localized around the product brand');
+    const proxyBrand = await readFile('api/kryptonite.ts', 'utf8');
+    assert.ok(!/"Kryptonite|`Kryptonite/.test(proxyBrand), 'proxy error copy does not name the upstream provider');
+  }
+
   /* ---------------- breach module ---------------- */
   globalThis.localStorage = { getItem: key => legacyBrowserSettings.get(key) ?? null, removeItem: key => legacyBrowserSettings.delete(key) };
   await import(breachFile.href);
   assert.equal(legacyBrowserSettings.has('seeing_eye_hibp_v1'), false, 'legacy browser-stored HIBP keys and proxy URLs are removed');
 
-  // Password lookups query the Kryptonite proxy only — no third-party password
+  // Password lookups query the IntelZ proxy only — no third-party password
   // corpus, no hash prefixes. Returned records display values plainly.
   const passwordUrls = [];
   globalThis.fetch = async url => {
@@ -1250,25 +1319,25 @@ try {
       usage: { limit: 5000, used: 5, remaining: 4995 },
     }), text: async () => '' };
   };
-  const pwned = await kryptoniteLookup(loadKryptoniteProxy(), 'password', 'hunter2');
+  const pwned = await kryptoniteLookup(loadIntelZProxy(), 'password', 'hunter2');
   assert.equal(pwned.result.status, 'warn', 'a password present in the corpus reports exposed');
   assert.ok(pwned.groups?.some(g => g.records.some(r => r.password === 'hunter2')),
     'returned password records display the value plainly');
   assert.ok(passwordUrls.length > 0 && passwordUrls.every(u => u.includes('/api/kryptonite') && u.includes('module=password')),
-    'password checks go through the Kryptonite proxy only');
+    'password checks go through the IntelZ proxy only');
   assert.ok(!passwordUrls.some(u => /xposedornot|haveibeenpwned/i.test(u)),
     'no third-party password corpus is contacted');
 
   // Short passwords are rejected by the proxy's shape check, not forwarded.
   globalThis.fetch = async () => ({ ok: false, status: 400, json: async () => ({ error: 'enter a password of at least 2 characters' }), text: async () => '' });
-  const shortPw = await kryptoniteLookup(loadKryptoniteProxy(), 'password', 'a');
+  const shortPw = await kryptoniteLookup(loadIntelZProxy(), 'password', 'a');
   assert.equal(shortPw.result.status, 'err', 'a one-character password is rejected');
   assert.ok(/enter a password of at least 2 characters/.test(shortPw.result.rows[0].v),
     'the rejection states the length rule');
 
-  // Email source wiring: Kryptonite remains enabled, legacy email breach checks are absent.
+  // Email source wiring: IntelZ remains enabled, legacy email breach checks are absent.
   const emailMods = planModules('a@b.co', 'email', DEFAULT_OPTS).map(m => m.name);
-  assert.ok(emailMods.some(name => /kryptonite/i.test(name)));
+  assert.ok(emailMods.some(name => /intelz/i.test(name)));
   assert.ok(!emailMods.some(name => /hibp|xposedornot/i.test(name)));
   const noBreach = planModules('a@b.co', 'email', { ...DEFAULT_OPTS, breach: false }).map(m => m.name);
   assert.ok(!noBreach.some(name => /kryptonite|hibp|xposedornot/i.test(name)));
@@ -1322,11 +1391,11 @@ try {
     const dropdownStyles = await readFile('src/index.css', 'utf8');
     const graphParts = await readFile('src/components/console/ExposureGraphParts.tsx', 'utf8');
     assert.ok(/@keyframes intelz-dropdown-in/.test(dropdownStyles) && /prefers-reduced-motion: reduce/.test(dropdownStyles) && /intelz-dropdown-in/.test(view) && /intelz-dropdown-in/.test(graphParts), 'credential detail dropdowns animate down and honor reduced-motion preferences');
-    assert.ok(!/Using Kryptonite|Querying Kryptonite|Searching Kryptonite|Kryptonite email query/i.test(view + landing), 'user-facing lookup UI avoids prohibited provider progress wording');
+    assert.ok(!/Using IntelZ|Querying IntelZ|Searching IntelZ|IntelZ email query/i.test(view + landing), 'user-facing lookup UI avoids prohibited provider progress wording');
     const licensedProxy = await readFile('api/kryptonite.ts', 'utf8');
     assert.ok(/new Set\(\[/.test(licensedProxy) && /process\.env\.BREACH_ALLOWED_ORIGINS/.test(licensedProxy) && /allowedOrigins\.has\(origin\)/.test(licensedProxy), 'deployment origins extend rather than override the known app origins');
     const apiDiagnostics = await readFile('api/diag.ts', 'utf8');
-    assert.ok(/kryptonitePreflight/.test(apiDiagnostics) && /module=minecraft&q=diag/.test(apiDiagnostics) && /expectedOrigin: BROWSER_ORIGIN/.test(apiDiagnostics), 'API diagnostic checks Kryptonite route presence and the published origin CORS path without making a provider lookup');
+    assert.ok(/kryptonitePreflight/.test(apiDiagnostics) && /module=minecraft&q=diag/.test(apiDiagnostics) && /expectedOrigin: BROWSER_ORIGIN/.test(apiDiagnostics), 'API diagnostic checks IntelZ route presence and the published origin CORS path without making a provider lookup');
     assert.ok(/const MIRROR = "https:\/\/osintape-api-fernandopoloklok-5962s-projects\.vercel\.app"/.test(apiDiagnostics) && /mirrorPreflight/.test(apiDiagnostics) && !/authspy\.vercel\.app/.test(apiDiagnostics), 'sign-in diagnostics probe the owned stable fallback instead of a third-party service');
     const deploymentSmoke = await readFile('scripts/check-api-deployment.mjs', 'utf8');
     assert.ok(!/removed legacy email breach endpoint/.test(deploymentSmoke), 'production smoke only checks supported API routes, not an intentionally removed endpoint');
@@ -1339,7 +1408,7 @@ try {
       const source = await readFile(file, 'utf8');
       assert.ok(/from "\.\/_security\.js"/.test(source), `${file} uses Node-ESM-resolvable shared API imports`);
     }
-    assert.ok(/hasValidLicense\(req\)/.test(licensedProxy) && /A valid license key session is required/.test(licensedProxy) && !/guestPreview/.test(licensedProxy), 'Kryptonite requests require a signed license session with no guest bypass');
+    assert.ok(/hasValidLicense\(req\)/.test(licensedProxy) && /A valid license key session is required/.test(licensedProxy) && !/guestPreview/.test(licensedProxy), 'IntelZ requests require a signed license session with no guest bypass');
     assert.ok(/reserveLookup\(\)/.test(await readFile('src/components/console/Runner.tsx', 'utf8')) && /reserveLookup\(\)/.test(view), 'main search and breach requests pass through lookup reservation');
     assert.ok(!/Research modes|A grounded workflow|Find a research mode|intelz-capability-extra/.test(landing), 'removed home-page feature cards and module directory do not return');
     const searchHome = await readFile('src/components/console/SearchView.tsx', 'utf8');
@@ -1372,11 +1441,11 @@ try {
     assert.ok(/Recent lookups/.test(searchHome) && /setReplay\(record\)/.test(searchHome), 'Search home can replay real recent lookups instead of relying only on promotional panels');
     assert.ok(/function ExpandableGraphRecord/.test(view) && /setSelectedSource/.test(view), 'Tracer graph source nodes open individual returned rows');
     assert.ok(/<ExpandableGraphRecord/.test(await readFile('src/components/console/EmailExposureDashboard.tsx', 'utf8')), 'selected email graph nodes reveal returned row details');
-    assert.ok(/publicDiscordProfileLookup/.test(view) && /planModules\(id, "discord"/.test(view), 'Discord trace uses the existing public-profile module instead of Kryptonite leak search');
+    assert.ok(/publicDiscordProfileLookup/.test(view) && /planModules\(id, "discord"/.test(view), 'Discord trace uses the existing public-profile module instead of IntelZ leak search');
     assert.ok(/traceModuleLabel \|\| "Intel Agent"/.test(view) && /EmailExposureDashboard/.test(view) && /Password exposure lookup graph/.test(view), 'Intel Agent, email, and password results each expose a graph');
     assert.ok(/const GREETINGS = \[/.test(view) && /pick\(GREETINGS\)/.test(view), 'Tracer uses varied conversational greetings');
     assert.ok(/openCorpora\[key\] !== false/.test(view), 'all returned corpus rows are expanded by default');
-    assert.ok(!/setKryptoniteCredentials|krypCreds|credentialSafe|redactCredential/.test(view), 'no credential concealment plumbing remains in the breach view');
+    assert.ok(!/setIntelZCredentials|krypCreds|credentialSafe|redactCredential/.test(view), 'no credential concealment plumbing remains in the breach view');
     assert.ok(/Breach lookup/.test(view) && /Daily lookup limits apply/.test(view), 'the breach lookup tab discloses daily lookup limits');
     assert.ok(!/partially redacted|partially masked|redacted for safety/.test(view) && !/Show credential fields/.test(view), 'the UI makes no masking claims and has no concealment toggle');
     assert.ok(!/g\.records\.slice\(0, 8\)/.test(view), 'UI does not add an unrelated silent row cap');
@@ -1388,7 +1457,7 @@ try {
     assert.ok(!/r\.list\.slice\(0,\s*[36]\)/.test(results), 'result record lists are not capped to a preview');
     assert.ok(!/More details/.test(results), 'credential records do not require opening a details disclosure');
     assert.ok(/Discord evidence/.test(results), 'Discord results use a dedicated evidence-first card');
-    assert.ok(/KryptoniteEvidenceCard/.test(results) && /Found accounts/.test(results) && /Name, bio and profile/.test(results) && /Profile details/.test(results) && /Leak & corpus records/.test(results), 'Kryptonite results use found-account cards, readable profile sections and sectioned record cards instead of raw JSON dumps');
+    assert.ok(/IntelZEvidenceCard/.test(results) && /Found accounts/.test(results) && /Name, bio and profile/.test(results) && /Profile details/.test(results) && /Leak & corpus records/.test(results), 'IntelZ results use found-account cards, readable profile sections and sectioned record cards instead of raw JSON dumps');
     assert.ok(/kryptoniteGroupSection/.test(results) && /Stealer logs/.test(results) && /Breach records/.test(results), 'email and username search results are organized into the same sections as breach lookup');
     assert.ok(/group\.records\.map/.test(results) && /group\.count > group\.returned/.test(results), 'all returned source rows are rendered and unreturned counts are disclosed');
     assert.ok(/organizeResults/.test(results), 'shared result ordering keeps primary evidence ahead of search pivots');

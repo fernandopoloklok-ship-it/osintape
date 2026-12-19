@@ -1,8 +1,8 @@
 import { md5 } from "js-md5";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
 import type { CountryCode } from "libphonenumber-js";
-import { kryptoniteLookup, DEFAULT_KRYPTONITE_PROXY } from "./kryptonite";
-import type { KryptoniteModule } from "./kryptonite";
+import { kryptoniteLookup, DEFAULT_KRYPTONITE_PROXY, KRYPTONITE_API_ORIGINS } from "./kryptonite";
+import type { IntelZModule } from "./kryptonite";
 /* ============================= types ============================= */
 
 export type SelType = "auto" | "username" | "name" | "accounts" | "email" | "phone" | "ip" | "domain" | "discord" | "invite" | "crypto";
@@ -11,19 +11,19 @@ export type EvKind = "cmd" | "info" | "ok" | "warn" | "err";
 
 export interface PivotLink { label: string; url: string }
 export interface Row { k: string; v: string; mono?: boolean }
-export interface KryptoniteDisplayField { label: string; value: string }
-export interface KryptoniteDisplayRecord { fields: KryptoniteDisplayField[] }
-export interface KryptoniteDisplayGroup {
+export interface IntelZDisplayField { label: string; value: string }
+export interface IntelZDisplayRecord { fields: IntelZDisplayField[] }
+export interface IntelZDisplayGroup {
   name: string;
   count: number;
   returned: number;
-  records: KryptoniteDisplayRecord[];
+  records: IntelZDisplayRecord[];
 }
-export interface KryptoniteEvidence {
-  profiles: Array<{ name: string; fields: KryptoniteDisplayField[] }>;
+export interface IntelZEvidence {
+  profiles: Array<{ name: string; fields: IntelZDisplayField[] }>;
   /** Account-shaped hits (platform, name, bio, profile link) shown as cards. */
-  accounts: Array<{ platform: string; name: string; fields: KryptoniteDisplayField[] }>;
-  groups: KryptoniteDisplayGroup[];
+  accounts: Array<{ platform: string; name: string; fields: IntelZDisplayField[] }>;
+  groups: IntelZDisplayGroup[];
 }
 
 export interface ModuleResult {
@@ -39,7 +39,7 @@ export interface ModuleResult {
   list?: Array<{ a: string; b?: string }>;
   note?: string;
   tags?: string[];
-  kryptoniteEvidence?: KryptoniteEvidence;
+  kryptoniteEvidence?: IntelZEvidence;
 }
 export interface LookupRecord {
   id: string;
@@ -226,12 +226,19 @@ async function jtext(url: string, ms = 7000, headers?: Record<string, string>): 
 }
 
 /* CORS-blind sources are raced through every read route at once — the first
-   valid body wins and dead routes can't stall the run. The reader route leads:
-   it lives on a neutral domain that shields and blocklists leave alone, and it
-   returns the raw body when asked for plain text. */
+   valid body wins and dead routes can't stall the run. The first-party server
+   relay leads: it reads allowlisted hosts directly (no CORS, no third-party
+   proxy) and refuses anything else, which the race treats as a dead route.
+   The reader route follows: it lives on a neutral domain that shields and
+   blocklists leave alone, and it returns the raw body when asked for plain
+   text. */
 interface RelayDef { wrap: (u: string) => string; unwrap?: (body: string) => string; headers?: Record<string, string> }
 const READER_HEADERS = { "X-Return-Format": "text", "Accept": "text/plain" };
+const SERVER_RELAYS: RelayDef[] = KRYPTONITE_API_ORIGINS.map((base) => ({
+  wrap: (u: string) => `${base}/api/relay?url=${encodeURIComponent(u)}`,
+}));
 const TEXT_RELAYS: RelayDef[] = [
+  ...SERVER_RELAYS,
   { wrap: (u) => `https://r.jina.ai/${u}`, headers: READER_HEADERS },
   { wrap: (u) => `https://api.allorigins.win/raw?url=${encodeURIComponent(u)}` },
   { wrap: (u) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(u)}` },
@@ -829,7 +836,7 @@ function emailPivotMod(email: string): ModuleResult {
   return {
     id: uid(), title: "Exposure pivots", source: "external", status: "ok",
     rows: [
-      { k: "breach corpora", v: "Kryptonite · IntelX · DeHashed" },
+      { k: "breach corpora", v: "IntelZ · IntelX · DeHashed" },
       { k: "account probing", v: "Epieos (Google / Skype / Spotify)" },
     ],
     links: [
@@ -1023,9 +1030,9 @@ function accountFrom(item: unknown, platformFallback: string, sourceName: string
   return { platform, name, fields: ordered };
 }
 
-function kryptoniteEvidence(data: Awaited<ReturnType<typeof kryptoniteLookup>>): KryptoniteEvidence {
+function kryptoniteEvidence(data: Awaited<ReturnType<typeof kryptoniteLookup>>): IntelZEvidence {
   const extras = data.extras ?? [];
-  const accounts: KryptoniteEvidence["accounts"] = [];
+  const accounts: IntelZEvidence["accounts"] = [];
   const accountIndex = new Map<string, number>();
   const addAccount = (candidate: ReturnType<typeof accountFrom>) => {
     if (!candidate) return;
@@ -1073,22 +1080,22 @@ function kryptoniteEvidence(data: Awaited<ReturnType<typeof kryptoniteLookup>>):
   };
 }
 
-function kryptoniteModuleMod(query: string, module: KryptoniteModule, label?: string): Mod {
-  const title = `Kryptonite · ${label ?? `${module[0].toUpperCase()}${module.slice(1)}`}`;
+function kryptoniteModuleMod(query: string, module: IntelZModule, label?: string): Mod {
+  const title = `IntelZ · ${label ?? `${module[0].toUpperCase()}${module.slice(1)}`}`;
   return async () => {
     try {
       const data = await kryptoniteLookup(DEFAULT_KRYPTONITE_PROXY, module, query);
       const rows = data.result.rows.map(({ k, v, mono }) => ({ k, v, ...(mono ? { mono } : {}) }));
-      // Every Kryptonite module renders through the sectioned evidence card:
+      // Every IntelZ module renders through the sectioned evidence card:
       // profile details plus source-grouped records, never raw JSON in rows/list.
       return {
-        id: uid(), title, source: "Kryptonite", status: data.result.status,
+        id: uid(), title, source: "IntelZ", status: data.result.status,
         rows, list: [], note: data.result.note, tags: data.result.tags,
         kryptoniteEvidence: kryptoniteEvidence(data),
       };
     } catch (error) {
-      return { id: uid(), title, source: "Kryptonite", status: "err",
-        rows: [{ k: "status", v: error instanceof Error ? error.message : "Kryptonite lookup failed." }] };
+      return { id: uid(), title, source: "IntelZ", status: "err",
+        rows: [{ k: "status", v: error instanceof Error ? error.message : "IntelZ lookup failed." }] };
     }
   };
 }
@@ -2397,7 +2404,7 @@ function passiveInfrastructureMod(ip: string, provider: "internetdb" | "ripe"): 
 }
 
 // Retain these existing provider adapters as dormant implementations while
-// username mode is narrowed to Kryptonite-only. They are not scheduled or run.
+// username mode is narrowed to IntelZ-only. They are not scheduled or run.
 void [
   githubMod, hnMod, redditMod, robloxLookup, gitlabMod, keybaseMod, chessMod,
   lichessMod, minecraftMod, steamMod, blueskyMod, twitchMod, youtubeChannelMod,
@@ -2481,15 +2488,20 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       // confirm only the specific platform account, never cross-platform identity.
       accountChecks();
       if (opts.breach !== false) {
-        live("Kryptonite · Username", kryptoniteModuleMod(q, "username"));
+        live("IntelZ · Username", kryptoniteModuleMod(q, "username"));
         // Roblox corpus rows for the same handle — this is the breach source
         // the dedicated Roblox view surfaces next to its account check.
-        live("Kryptonite · Roblox", kryptoniteModuleMod(q, "roblox"));
+        live("IntelZ · Roblox", kryptoniteModuleMod(q, "roblox"));
+        // FiveM corpus rows for the same handle — same shape as Roblox.
+        live("IntelZ · FiveM", kryptoniteModuleMod(q, "fivem"));
       }
       break;
     case "accounts":
       accountChecks();
-      if (opts.breach !== false) live("Kryptonite · Username", kryptoniteModuleMod(q, "username"));
+      if (opts.breach !== false) {
+        live("IntelZ · Username", kryptoniteModuleMod(q, "username"));
+        live("IntelZ · FiveM", kryptoniteModuleMod(q, "fivem"));
+      }
       break;
     case "email": {
       live("anatomy + mx", emailCoreMod(q));
@@ -2498,21 +2510,21 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       // primary email response actually carried — never a guessed name.
       const trace: { name: string | null } = { name: null };
       if (opts.breach !== false) {
-        live("Kryptonite · Email", async () => {
+        live("IntelZ · Email", async () => {
           const result = await kryptoniteEmailMod(q)();
           trace.name = nameFromEmailResult(result);
           return result;
         });
         // Possibility profiles: the social fan-out probes the derived handle
         // across the vendor's platforms (Facebook, TikTok, Instagram, …).
-        live("Kryptonite · Profiles", async () => {
-          if (handle.length < 3) return skippedTrace("Kryptonite · Profiles", "Kryptonite", `handle "${handle}" is too short to probe`);
+        live("IntelZ · Profiles", async () => {
+          if (handle.length < 3) return skippedTrace("IntelZ · Profiles", "IntelZ", `handle "${handle}" is too short to probe`);
           const result = await kryptoniteModuleMod(handle, "social", "Profiles")();
           return withCandidateNote(result, handle, "derived from the email local part");
         });
         // Name: chained on the name found in the email response, skipped honestly otherwise.
-        live("Kryptonite · Name", async () => {
-          if (!trace.name) return skippedTrace("Kryptonite · Name", "Kryptonite", "no name field in the returned email records");
+        live("IntelZ · Name", async () => {
+          if (!trace.name) return skippedTrace("IntelZ · Name", "IntelZ", "no name field in the returned email records");
           const result = await kryptoniteModuleMod(trace.name, "name")();
           return withCandidateNote(result, trace.name, "found in the email response");
         });
@@ -2532,7 +2544,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
     }
     case "phone":
       live("number intel", phoneIntelMod(q));
-      if (opts.breach !== false) live("Kryptonite · Phone", kryptoniteModuleMod(q, "phone"));
+      if (opts.breach !== false) live("IntelZ · Phone", kryptoniteModuleMod(q, "phone"));
       pivot("exposure pivots", () => phonePivotMod(q));
       pivot("dorks", () => dorkModule(q, "phone"));
       break;
@@ -2540,8 +2552,8 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       // Full-name identity lookup: the name corpus plus the social fan-out
       // probe (Facebook, Instagram, TikTok, …), then site-targeted dorks.
       if (opts.breach !== false) {
-        live("Kryptonite · Name", kryptoniteModuleMod(q, "name"));
-        live("Kryptonite · Profiles", kryptoniteModuleMod(q, "social", "Profiles"));
+        live("IntelZ · Name", kryptoniteModuleMod(q, "name"));
+        live("IntelZ · Profiles", kryptoniteModuleMod(q, "social", "Profiles"));
       }
       pivot("dorks", () => dorkModule(q, "name"));
       break;
@@ -2551,7 +2563,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       live("routing ownership", passiveInfrastructureMod(q, "ripe"));
       live("reverse dns", ipPtrMod(q));
       live("reverse ip", revIpMod(q));
-      if (opts.breach !== false) live("Kryptonite · IP", kryptoniteModuleMod(q, "ip"));
+      if (opts.breach !== false) live("IntelZ · IP", kryptoniteModuleMod(q, "ip"));
       pivot("reputation", () => repPivotMod(q, "ip"));
       pivot("dorks", () => dorkModule(q, "ip"));
       break;
@@ -2560,7 +2572,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       live("dns", dnsMod(q));
       live("certificates", certMod(q));
       live("wayback", waybackMod(q));
-      if (opts.breach !== false) live("Kryptonite · Domain", kryptoniteModuleMod(q, "domain"));
+      if (opts.breach !== false) live("IntelZ · Domain", kryptoniteModuleMod(q, "domain"));
       pivot("reputation", () => repPivotMod(q, "domain"));
       pivot("dorks", () => dorkModule(q, "domain"));
       break;
@@ -2568,7 +2580,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       mods.push({ name: "snowflake", run: snowflakeMod(q) });
       live("discord profile", discordProfileMod(q));
       live("connected accounts", connectionsMod(q));
-      if (opts.breach !== false) live("Kryptonite · Discord", kryptoniteModuleMod(q, "discord"));
+      if (opts.breach !== false) live("IntelZ · Discord", kryptoniteModuleMod(q, "discord"));
       pivot("guild dorks", () => dorkModule(q, "discord"));
       break;
     case "invite":
@@ -2579,7 +2591,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       break;
   }
   // Filters match by substring so a platform view (`only: ["roblox"]`) also
-  // receives its dedicated Kryptonite module (`Kryptonite · Roblox`).
+  // receives its dedicated IntelZ module (`IntelZ · Roblox`).
   return only ? mods.filter((m) => only.some((name) => m.name.toLowerCase().includes(name.toLowerCase()))) : mods;
 }
 

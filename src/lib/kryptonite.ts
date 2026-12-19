@@ -1,5 +1,5 @@
 /**
- * kryptonite.ts — Kryptonite lookups through a server-side proxy.
+ * kryptonite.ts — IntelZ lookups through a server-side proxy.
  *
  * The `KRYP-` licence key never exists in this file, the bundle, or the
  * browser. It lives in the KRYP_API_KEY environment variable of the
@@ -7,7 +7,7 @@
  *
  * Capability boundary: reachable modules are email, username, name, footprint,
  * telegram, ip, social, phone, discord, roblox, domain and password. Minecraft
- * stays refused by the proxy. Password lookups are a Kryptonite corpus search
+ * stays refused by the proxy. Password lookups are a IntelZ corpus search
  * routed through this licensed proxy only — never a third-party password
  * corpus. Discord ID, domain and Roblox lookups are enabled so every lookup
  * plan surfaces source-labeled breach/credential rows; email breach previews
@@ -25,11 +25,11 @@ export const DEFAULT_KRYPTONITE_PROXY = "https://osintape-api.vercel.app/api/kry
 /** Stable Vercel project alias used only when the custom production alias is unreachable. */
 const KRYPTONITE_PROXY_MIRROR = "https://osintape-api-fernandopoloklok-5962s-projects.vercel.app/api/kryptonite";
 
-export type KryptoniteModule =
+export type IntelZModule =
   | "email" | "username" | "name" | "footprint" | "telegram" | "ip" | "social" | "phone"
-  | "discord" | "roblox" | "domain" | "password";
+  | "discord" | "roblox" | "fivem" | "domain" | "password";
 
-export const KRYPTONITE_MODULES: Array<{ id: KryptoniteModule; label: string; placeholder: string }> = [
+export const KRYPTONITE_MODULES: Array<{ id: IntelZModule; label: string; placeholder: string }> = [
   { id: "email", label: "Email", placeholder: "name@example.com" },
   { id: "username", label: "Username", placeholder: "handle or @handle" },
   { id: "social", label: "Social profiles", placeholder: "public username" },
@@ -40,11 +40,18 @@ export const KRYPTONITE_MODULES: Array<{ id: KryptoniteModule; label: string; pl
   { id: "phone", label: "Phone", placeholder: "+639171234567" },
   { id: "discord", label: "Discord", placeholder: "17-20 digit user ID" },
   { id: "roblox", label: "Roblox", placeholder: "Roblox username" },
+  { id: "fivem", label: "FiveM", placeholder: "FiveM handle or Cfx.re ID" },
   { id: "domain", label: "Domain", placeholder: "example.com" },
 ];
 
-export interface KryptoniteUsage { plan?: string; limit?: number; used?: number; remaining?: number; day?: string }
-export interface KryptonitePayload {
+/** First-party API origins the console races its server-relay reads through. */
+export const KRYPTONITE_API_ORIGINS = [
+  new URL(DEFAULT_KRYPTONITE_PROXY).origin,
+  new URL(KRYPTONITE_PROXY_MIRROR).origin,
+];
+
+export interface IntelZUsage { plan?: string; limit?: number; used?: number; remaining?: number; day?: string }
+export interface IntelZPayload {
   ok: boolean;
   module: string;
   found: boolean;
@@ -54,7 +61,7 @@ export interface KryptonitePayload {
   sources?: Array<{ name: string; count: number; records: unknown[]; truncated?: number; held?: number }>;
   /** Module-specific objects (profile, ip, geo, platforms, stealer logs…). */
   extra?: Record<string, unknown>;
-  usage?: KryptoniteUsage;
+  usage?: IntelZUsage;
   /** Omitted source groups for a free-tier limited email breach preview. */
   sources_omitted?: number;
   /** Failed branches from a successful partial social fan-out. */
@@ -68,7 +75,7 @@ try {
 
 // The client always uses the trusted service; custom proxy URLs are not stored
 // or accepted from browser state.
-export function loadKryptoniteProxy(): string {
+export function loadIntelZProxy(): string {
   return DEFAULT_KRYPTONITE_PROXY;
 }
 
@@ -93,7 +100,7 @@ function sourceOf(rec: unknown): string {
 }
 
 /**
- * Group records by their originating corpus. Kryptonite returns one flat
+ * Group records by their originating corpus. IntelZ returns one flat
  * `records` array that mixes breaches, stealer logs, social hits and platform
  * rows; the operator needs to see which corpus each row came from, and rows
  * from the same corpus read best together.
@@ -122,9 +129,9 @@ function hasCredentialField(row: unknown): boolean {
 
 /* ------------------------------ lookup ------------------------------ */
 
-export interface KryptoniteLookupResult {
+export interface IntelZLookupResult {
   result: BreachResult;
-  usage?: KryptoniteUsage;
+  usage?: IntelZUsage;
   /** Records grouped by corpus. `count` is the true corpus size, which can be
    *  larger than `records` because the proxy caps rows for transport. */
   groups?: Array<{
@@ -145,7 +152,7 @@ export interface KryptoniteLookupResult {
 }
 
 /** Which upstream modules a UI selection fans out to. */
-export function modulesFor(module: KryptoniteModule): KryptoniteModule[] {
+export function modulesFor(module: IntelZModule): IntelZModule[] {
   // The proxy owns the social fan-out. Calling it once avoids paying for
   // duplicated username requests (discord handles also map to /username) and
   // lets it preserve per-branch failures in one honest response.
@@ -166,9 +173,9 @@ export function modulesFor(module: KryptoniteModule): KryptoniteModule[] {
  */
 export async function kryptoniteLookup(
   proxyUrl: string,
-  module: KryptoniteModule,
+  module: IntelZModule,
   q: string,
-): Promise<KryptoniteLookupResult> {
+): Promise<IntelZLookupResult> {
   let base: URL;
   try { base = new URL(proxyUrl); } catch { return { result: { source: "Tracer", status: "err", rows: [{ k: "status", v: "Search service is not configured correctly." }] } }; }
   if (base.protocol !== "https:") {
@@ -200,9 +207,9 @@ export async function kryptoniteLookup(
   return aggregate(module, ok);
 }
 
-interface OneResult { module: KryptoniteModule; body: KryptonitePayload | null; usage?: KryptoniteUsage; failure?: BreachResult; networkFailure?: boolean }
+interface OneResult { module: IntelZModule; body: IntelZPayload | null; usage?: IntelZUsage; failure?: BreachResult; networkFailure?: boolean }
 
-async function fetchWithFailover(bases: URL[], module: KryptoniteModule, q: string): Promise<OneResult> {
+async function fetchWithFailover(bases: URL[], module: IntelZModule, q: string): Promise<OneResult> {
   let last: OneResult | undefined;
   for (const base of bases) {
     last = await fetchOne(base, module, q);
@@ -211,7 +218,7 @@ async function fetchWithFailover(bases: URL[], module: KryptoniteModule, q: stri
   return last!;
 }
 
-async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise<OneResult> {
+async function fetchOne(base: URL, module: IntelZModule, q: string): Promise<OneResult> {
   const url = new URL(base.toString());
   url.searchParams.set("module", module);
   url.searchParams.set("q", q);
@@ -299,12 +306,12 @@ async function fetchOne(base: URL, module: KryptoniteModule, q: string): Promise
       : `Search source returned an error (HTTP ${res.status}).`;
     return fail(msg);
   }
-  return { module, body: body as KryptonitePayload, usage: body?.usage };
+  return { module, body: body as IntelZPayload, usage: body?.usage };
 }
 
 /** Pull every non-empty key other than the envelope into named extras. */
 const ENVELOPE_KEYS = new Set(["ok", "module", "query", "found", "count", "records", "usage", "sources", "extra", "partial_errors"]);
-function extrasOf(body: KryptonitePayload): Array<{ name: string; value: unknown }> {
+function extrasOf(body: IntelZPayload): Array<{ name: string; value: unknown }> {
   const out: Array<{ name: string; value: unknown }> = [];
   // The proxy nests module-specific objects under `extra`; older/other
   // deployments put them at the top level, so read both.
@@ -361,8 +368,8 @@ function hoistRecordArrays(value: unknown, name: string, out: Array<{ name: stri
   }
 }
 
-function aggregate(module: KryptoniteModule, parts: OneResult[]): KryptoniteLookupResult {
-  const bodies = parts.map((p) => p.body).filter(Boolean) as KryptonitePayload[];
+function aggregate(module: IntelZModule, parts: OneResult[]): IntelZLookupResult {
+  const bodies = parts.map((p) => p.body).filter(Boolean) as IntelZPayload[];
   const partialErrors = bodies.flatMap((body) => Array.isArray(body.partial_errors) ? body.partial_errors : []);
   const sourcesOmitted = bodies.reduce((count, body) => count + (Number(body.sources_omitted) || 0), 0);
   const limitedNote = sourcesOmitted ? ` This response omits ${sourcesOmitted} additional source group${sourcesOmitted === 1 ? "" : "s"}.` : "";

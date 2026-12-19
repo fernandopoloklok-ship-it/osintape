@@ -1,10 +1,10 @@
-import type { KryptoniteModule } from "./kryptonite";
+import type { IntelZModule } from "./kryptonite";
 import { extractDiscordId, looksPhone } from "./engine";
 
-export type TraceMode = "auto" | KryptoniteModule | "discordProfile";
-export type TraceRoute = { module: KryptoniteModule | "discordProfile"; query: string; label: string } | { error: string };
+export type TraceMode = "auto" | IntelZModule | "discordProfile";
+export type TraceRoute = { module: IntelZModule | "discordProfile"; query: string; label: string } | { error: string };
 
-const LABELS: Record<KryptoniteModule, string> = {
+const LABELS: Record<IntelZModule, string> = {
   email: "Email",
   username: "Username",
   name: "Full name",
@@ -15,6 +15,7 @@ const LABELS: Record<KryptoniteModule, string> = {
   phone: "Phone",
   discord: "Discord",
   roblox: "Roblox",
+  fivem: "FiveM",
   domain: "Domain",
   password: "Password",
 };
@@ -29,7 +30,7 @@ export function cleanTraceRequest(input: string): string {
 export function routeTraceQuery(input: string, selected: TraceMode = "auto"): TraceRoute {
   const query = cleanTraceRequest(input);
   const email = query.match(/[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)+/i)?.[0];
-  const labelFor = (module: KryptoniteModule) => LABELS[module];
+  const labelFor = (module: IntelZModule) => LABELS[module];
   const discordId = extractDiscordId(query);
   const discordRoute = (id: string) => ({ module: "discordProfile" as const, query: id, label: "Discord public profile" });
 

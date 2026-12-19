@@ -4,10 +4,10 @@ import type { LayerGroup, Map as LeafletMap } from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { feature } from "topojson-client";
 import worldTopology from "world-atlas/countries-110m.json";
-import type { KryptoniteLookupResult } from "../../lib/kryptonite";
+import type { IntelZLookupResult } from "../../lib/kryptonite";
 
 /**
- * Location breach map: plots the places Kryptonite returned inside breach
+ * Location breach map: plots the places IntelZ returned inside breach
  * records and profile objects (location strings, country fields, raw
  * latitude/longitude pairs — including nested profile/geo objects) above the
  * source relationship graph. The primary view is a moveable Leaflet map
@@ -275,7 +275,7 @@ function recordLocation(record: unknown, depth = 0): { lat: number; lng: number;
 }
 
 /** Collect located records from every corpus and profile the lookup returned. */
-export function extractBreachLocations(data: KryptoniteLookupResult | null): BreachMarker[] {
+export function extractBreachLocations(data: IntelZLookupResult | null): BreachMarker[] {
   if (!data) return [];
   const buckets = new Map<string, BreachMarker>();
   const add = (hit: { lat: number; lng: number; place: string }) => {

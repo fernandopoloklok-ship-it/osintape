@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Activity, AlertTriangle, AtSign, Database, Layers3, Search, ShieldCheck, Sparkles } from "lucide-react";
 import type { BreachResult } from "../../lib/breach";
-import type { KryptoniteLookupResult } from "../../lib/kryptonite";
+import type { IntelZLookupResult } from "../../lib/kryptonite";
 import { cn } from "../../utils/cn";
 import LiveSignalGlobe from "../LiveSignalGlobe";
 import { ExpandableGraphRecord, sectionOf } from "./ExposureGraphParts";
@@ -34,7 +34,7 @@ function AnimatedCount({ value }: { value: number }) {
 }
 
 export default function EmailExposureDashboard({ data, summary, target }: {
-  data: KryptoniteLookupResult | null; summary: BreachResult; target: string;
+  data: IntelZLookupResult | null; summary: BreachResult; target: string;
 }) {
   const groups = data?.groups ?? [];
   const extras = data?.extras ?? [];
@@ -55,7 +55,7 @@ export default function EmailExposureDashboard({ data, summary, target }: {
     })),
   ], [groups, extras]);
   const graphNodes: SourceNode[] = nodes.length ? nodes : [{
-    id: "empty-kryptonite", name: "Kryptonite email index", records: [], reported: 0, section: "other",
+    id: "empty-kryptonite", name: "IntelZ email index", records: [], reported: 0, section: "other",
   }];
   const [selectedId, setSelectedId] = useState(graphNodes[0].id);
   const [filter, setFilter] = useState("");

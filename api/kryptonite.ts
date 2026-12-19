@@ -6,7 +6,7 @@
  *
  * Capability boundary: metadata and corpus modules are forwarded — email,
  * username, name, footprint, telegram, social, ip, phone, discord, roblox,
- * domain and password. Minecraft stays refused because it is unsupported here.
+ * fivem, domain and password. Minecraft stays refused because it is unsupported here.
  *
  * GET /api/kryptonite?module=email&q=user@example.com
  *   -> { ok, module, found, count, records, usage }; credential values pass through unmasked
@@ -22,7 +22,7 @@ import { hasValidLicense, licenseTokenFromRequest, verifyLicenseToken } from "./
 // every lookup plan can surface source-labeled breach/credential rows.
 const ALLOWED = new Set([
   "email", "username", "name", "footprint", "telegram", "social", "ip", "phone",
-  "discord", "roblox", "domain", "password",
+  "discord", "roblox", "fivem", "domain", "password",
 ]);
 
 /**
@@ -62,7 +62,7 @@ function queryProblem(module: string, raw: string): string | null {
   if (module === "email") {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(q)) {
       return /[\u0400-\u04FF]/.test(q)
-        ? "that looks like a Cyrillic address; Kryptonite indexes Latin-script emails"
+        ? "that looks like a Cyrillic address; the index covers Latin-script emails"
         : "that is not a complete email address — it needs a name, an @ and a dotted domain";
     }
     return null;
@@ -112,6 +112,12 @@ function queryProblem(module: string, raw: string): string | null {
     if (!HANDLE.test(q)) return "a Roblox username is 2-64 characters: letters, numbers, dot, underscore or hyphen";
     return null;
   }
+  if (module === "fivem") {
+    // FiveM handles and Cfx.re identifiers both fit the handle shape, so the
+    // permissive rule accepts either without loosening anything else.
+    if (!HANDLE.test(q)) return "a FiveM handle is 2-64 characters: letters, numbers, dot, underscore or hyphen (a Cfx.re ID also fits)";
+    return null;
+  }
   if (module === "domain") {
     if (!/^(?!-)[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+$/i.test(q)) return "a domain looks like example.com — letters, numbers and hyphens separated by a dot";
     return null;
@@ -138,6 +144,7 @@ const HANDLE_SHAPE: Record<string, string> = {
   ip: "a public IPv4 address written as four dotted numbers",
   discord: "a Discord user ID of 17-20 digits",
   roblox: "a Roblox username of 2-64 letters, numbers, dot, underscore or hyphen",
+  fivem: "a FiveM handle of 2-64 letters, numbers, dot, underscore or hyphen",
   domain: "a domain like example.com",
   password: "a password of at least 2 characters",
 };
@@ -220,11 +227,11 @@ export default async function handler(req: any, res: any) {
   // Kryptonite licences are per-person and must not travel to visitors.
   const key = process.env.KRYP_API_KEY || "";
   if (!key) {
-    res.status(501).json({ error: "KRYP_API_KEY is not configured on the Kryptonite proxy" });
+    res.status(501).json({ error: "KRYP_API_KEY is not configured on the lookup proxy" });
     return;
   }
   if (!/^KRYP-[A-Z0-9]{28,64}$/i.test(key.trim())) {
-    res.status(500).json({ error: "configured Kryptonite key is malformed" });
+    res.status(500).json({ error: "configured lookup key is malformed" });
     return;
   }
 
@@ -245,12 +252,12 @@ export default async function handler(req: any, res: any) {
       const masked = `${key.trim().slice(0, 9)}…${key.trim().slice(-4)}`;
       if (r.status === 401) {
         res.status(401).json({
-          error: "Kryptonite rejected the server key",
+          error: "the upstream rejected the server key",
           error_description:
-            `The licence key on this deployment (${masked}) was refused by Kryptonite. ` +
+            `The licence key on this deployment (${masked}) was refused by the upstream. ` +
             "That is their answer, not a network or proxy fault: the key is most likely " +
             "expired, rotated, revoked, or past its lifetime cap. Compare the prefix above " +
-            "with the key shown in the Kryptonite panel, then update KRYP_API_KEY on the deployment.",
+            "with the key shown in your provider panel, then update KRYP_API_KEY on the deployment.",
           key_prefix: masked,
           upstream_status: 401,
         });
@@ -258,7 +265,7 @@ export default async function handler(req: any, res: any) {
       }
       if (r.status === 403) {
         res.status(403).json({
-          error: "Kryptonite blocked this key for the plan",
+          error: "the upstream blocked this key for the plan",
           error_description: `The key (${masked}) is valid but the plan does not allow this module. Their 403 covers inactive, music-only and blocked modules.`,
           key_prefix: masked,
         });
@@ -266,7 +273,7 @@ export default async function handler(req: any, res: any) {
       }
       if (r.status === 429) {
         res.status(429).json({
-          error: "Kryptonite upstream limit reached",
+          error: "upstream rate limit reached",
           error_description: `The key (${masked}) has used its daily allowance. It resets at 00:00 UTC.`,
           key_prefix: masked,
         });
@@ -274,8 +281,8 @@ export default async function handler(req: any, res: any) {
       }
       if (!r.ok) {
         res.status(502).json({
-          error: `Kryptonite /me responded ${r.status}`,
-          error_description: "This is Kryptonite's own status, not the proxy's.",
+          error: `upstream /me responded ${r.status}`,
+          error_description: "This is the upstream's own status, not the proxy's.",
           key_prefix: masked,
         });
         return;
@@ -293,7 +300,7 @@ export default async function handler(req: any, res: any) {
       res.status(200).json({ ok: true, module: UPSTREAM_STATUS_PROBE, key_valid: true, key_prefix: masked, plan: safePlan });
       return;
     } catch {
-      res.status(502).json({ error: "Could not reach Kryptonite /me" });
+      res.status(502).json({ error: "Could not reach upstream /me" });
       return;
     }
   }
@@ -341,7 +348,7 @@ export default async function handler(req: any, res: any) {
   // Give slow searches a retry window below the deployment's 300s function
   // limit, while reserving enough time per attempt that one slow response does
   // not consume the whole window and starve all retries.
-  const SLOW = new Set(["email", "username", "name", "footprint", "social", "roblox"]);
+  const SLOW = new Set(["email", "username", "name", "footprint", "social", "roblox", "fivem"]);
   const budget = SLOW.has(module) ? 280000 : 40000;
 
   // Dedupe fan-out paths so one query does not double-bill an upstream route.
@@ -409,22 +416,22 @@ export default async function handler(req: any, res: any) {
       const first = answers.find((a) => a.status >= 400) ?? upstream;
       if (first.status === 401) {
         res.status(401).json({
-          error: "Kryptonite rejected the server key",
+          error: "the upstream rejected the server key",
           error_description:
-            "Kryptonite refused the licence key this deployment holds. That is their answer, " +
+            "The upstream refused the licence key this deployment holds. That is their answer, " +
             "not a proxy or network fault — the key is most likely expired, rotated or revoked. " +
-            "Open the Kryptonite panel, compare the key, and update KRYP_API_KEY.",
+            "Open the provider panel, compare the key, and update KRYP_API_KEY.",
         });
         return;
       }
-      if (first.status === 403) { res.status(403).json({ error: "Kryptonite module is blocked for this licence" }); return; }
-      if (first.status === 429) { res.status(429).json({ error: "Kryptonite upstream limit reached" }); return; }
+      if (first.status === 403) { res.status(403).json({ error: "the upstream module is blocked for this licence" }); return; }
+      if (first.status === 429) { res.status(429).json({ error: "upstream rate limit reached" }); return; }
       if (first.status === 503) {
         const attempts = first.attempts || maxAttempts;
         res.status(504).json({
-          error: "Kryptonite search timed out upstream",
+          error: "upstream search timed out",
           error_description:
-            `Kryptonite /${module} is temporarily unavailable (HTTP 503) after ${attempts} attempts. ` +
+            `upstream /${module} is temporarily unavailable (HTTP 503) after ${attempts} attempts. ` +
             "The server key was not rejected. Retry later or use a narrower selector.",
           upstream_status: 503,
           upstream_module: module,
@@ -440,7 +447,7 @@ export default async function handler(req: any, res: any) {
           ? first.raw.error.slice(0, 200)
           : `the ${module} lookup did not answer within ${Math.round(budget / 1000)}s, across up to 3 attempts.`;
         res.status(504).json({
-          error: "Kryptonite lookup did not finish in time",
+          error: "lookup did not finish in time",
           error_description: `${cut} The key is valid; retry or use a narrower selector.`,
         });
         return;
@@ -452,7 +459,7 @@ export default async function handler(req: any, res: any) {
         const upstreamSaid = first.raw && typeof first.raw.error === "string" ? first.raw.error.slice(0, 200) : "";
         const shape = HANDLE_SHAPE[module];
         res.status(400).json({
-          error: `Kryptonite rejected that ${module} query${upstreamSaid ? ` ("${upstreamSaid}")` : ""}`
+          error: `the upstream rejected that ${module} query${upstreamSaid ? ` ("${upstreamSaid}")` : ""}`
             + (shape ? ` — it accepts ${shape}` : "") + ".",
           error_description: shape ? `${module} accepts ${shape}. Check the target and try again.` : undefined,
           field: module,
@@ -460,7 +467,7 @@ export default async function handler(req: any, res: any) {
         return;
       }
       if (first.raw && typeof first.raw.error === "string") { res.status(502).json({ error: first.raw.error.slice(0, 200) }); return; }
-      res.status(502).json({ error: `Kryptonite responded ${first.status}` });
+      res.status(502).json({ error: `upstream responded ${first.status}` });
       return;
     }
     const raw: any = module === "social" ? mergeAnswers(answers) : mergeAnswers(good);
@@ -687,13 +694,13 @@ export default async function handler(req: any, res: any) {
     const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
     if (timedOut) {
       res.status(504).json({
-        error: "Kryptonite did not finish in time",
+        error: "lookup did not finish in time",
         error_description:
           `The ${module} lookup is recursive and can take 30-60s; it was cut off at ` +
           `${Math.round(budget / 1000)}s. The key is fine — retry, or try a narrower selector.`,
       });
       return;
     }
-    res.status(502).json({ error: "Kryptonite lookup failed" });
+    res.status(502).json({ error: "lookup failed" });
   }
 }
