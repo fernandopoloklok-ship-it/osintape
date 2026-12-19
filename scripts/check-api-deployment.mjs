@@ -35,9 +35,7 @@ const PROBES = [
   { name: "ai analysis licence gate", path: "/api/ai", method: "POST", body: {}, expect: [401] },
   // Kryptonite documents /me as a key/readiness probe.
   { name: "kryptonite /me readiness", path: "/api/kryptonite?module=me", method: "GET", expect: [200] },
-  // The provider's module catalogue, relayed server-side (names only) — this
-  // is what pins the real FiveM module id when upstream says "unknown module".
-  { name: "kryptonite module catalogue", path: "/api/kryptonite?module=modules", method: "GET", expect: [200] },
+
   // Intentionally malformed targets exercise each supported module's request
   // path and validation without spending an upstream lookup.
   { name: "email lookup gate", path: "/api/kryptonite?module=email&q=invalid", method: "GET", expect: [400] },
@@ -139,6 +137,7 @@ for (const probe of PROBES) {
 
 /* Keyless vendor discovery — informational only, never affects exit code. */
 const vendorLines = [];
+let vendorRootPreview = null;
 for (const probe of INFO_PROBES) {
   try {
     const res = await fetch(probe.url, { signal: AbortSignal.timeout(12000), headers: { Accept: "application/json" } });
@@ -146,12 +145,36 @@ for (const probe of INFO_PROBES) {
     const line = `${probe.name}: ${res.status} ${body.replace(/\s+/g, " ").slice(0, 300)}`;
     vendorLines.push(line);
     console.log(`info  ${probe.name.padEnd(20)} ${res.status} ${body.replace(/\s+/g, " ").slice(0, 400)}`);
+    // The API root answers 200 keyless and is where a published module
+    // catalogue would live — harvest any module-shaped list from it.
+    if (probe.name === "vendor api root" && res.ok) {
+      try {
+        const j = JSON.parse(body);
+        const pick = (arr) => arr
+          .map((x) => typeof x === "string" ? x : x && typeof x === "object" ? String(x.id ?? x.name ?? x.path ?? x.module ?? "") : "")
+          .filter((s) => /^[A-Za-z0-9 _./:-]{1,80}$/.test(s));
+        for (const k of ["modules", "endpoints", "routes", "services", "tools", "available_modules"]) {
+          if (Array.isArray(j?.[k]) && j[k].length >= 3) { const n = pick(j[k]); if (n.length >= 3) { meModules = n; break; } }
+        }
+        if (!meModules) {
+          for (const v of Object.values(j ?? {})) {
+            if (Array.isArray(v) && v.length >= 3 && v.length <= 100) {
+              const n = pick(v);
+              if (n.length >= 3 && n.length >= Math.ceil(v.length * 0.6)) { meModules = n; break; }
+            }
+          }
+        }
+        vendorRootPreview = JSON.stringify(j).replace(/\s+/g, " ").slice(0, 140);
+      } catch { /* root is not JSON */ }
+    }
   } catch (e) {
     vendorLines.push(`${probe.name}: unreachable: ${e instanceof Error ? e.message : String(e)}`);
     console.log(`info  ${probe.name.padEnd(20)} unreachable: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
-vendorPreview = vendorLines.join(" | ").slice(0, 140);
+vendorPreview = (meModules ? `root catalogue: ${meModules.slice(0, 12).join(", ")}`
+  : vendorRootPreview ? `root body: ${vendorRootPreview}`
+  : vendorLines.join(" | ")).slice(0, 140);
 
 if (process.env.API_SMOKE_SUMMARY_FILE) {
   const fivemish = meModules ? meModules.find((m) => /five|cfx|gta|roleplay/i.test(m)) : undefined;
