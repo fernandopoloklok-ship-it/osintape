@@ -212,7 +212,7 @@ export default async function handler(req: any, res: any) {
   if (req.method === "OPTIONS") { res.status(204).end(); return; }
   if (req.method !== "GET") { res.status(405).json({ error: "method not allowed" }); return; }
   // Protect the shared upstream licence even when callers bypass the UI.
-  if (!await allowRequest(req, res, "kryptonite", 30, 60_000)) return;
+  if (!await allowRequest(req, res, "kryptonite", 30, 60_000, true)) return;
 
   const base = (process.env.KRYP_API_BASE || "https://www.kryptonite.wtf/api/v1").replace(/\/$/, "");
 
