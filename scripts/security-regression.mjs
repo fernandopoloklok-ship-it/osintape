@@ -1743,6 +1743,38 @@ try {
     const shellBrandSrc = await readFile('src/components/console/Shell.tsx', 'utf8');
     assert.ok(shellBrandSrc.includes('v2.45'), 'the changelog ships the mark and platform-retirement entry');
     assert.ok(shellBrandSrc.includes('v2.46'), 'the changelog ships the credits and minimal-dashboard entry');
+
+    // --- image-85 successor: darkweb monitoring, proxy tooling, photo
+    // geolocation and local face match are present and pinned. ---
+    const darkwebSrc = await readFile('src/lib/darkweb.ts', 'utf8');
+    assert.ok(darkwebSrc.includes('ahmia') && darkwebSrc.includes('.onion') && darkwebSrc.includes('relayedText'),
+      'darkweb monitoring scans public onion search endpoints through the relay race');
+    assert.ok(darkwebSrc.includes('saveDarkWatch') && darkwebSrc.includes('loadDarkWatch'),
+      'the darkweb watchlist persists on-device');
+    const proxyViewSrc = await readFile('src/components/console/ProxyView.tsx', 'utf8');
+    assert.ok(proxyViewSrc.includes('relay pool') && proxyViewSrc.includes('Fetch fresh'),
+      'the proxy view probes the relay pool and fetches fresh public lists');
+    const engineSource = await readFile('src/lib/engine.ts', 'utf8');
+    assert.ok(engineSource.includes('loadCustomRelays') && engineSource.includes('probeRelay') && engineSource.includes('relayPool'),
+      'custom egress relays race ahead of the built-in pool');
+    const shellNavSrc = await readFile('src/components/console/Shell.tsx', 'utf8');
+    assert.ok(shellNavSrc.includes('id: "darkweb"') && shellNavSrc.includes('id: "proxy"') && shellNavSrc.includes('id: "face"'),
+      'nav carries darkweb monitoring, proxy and face match');
+    const consoleRouterSrc = await readFile('src/components/console/Console.tsx', 'utf8');
+    assert.ok(consoleRouterSrc.includes('DarkwebView') && consoleRouterSrc.includes('ProxyView') && consoleRouterSrc.includes('FaceMatchView'),
+      'the router wires the three new views');
+    const toolViewsSrc = await readFile('src/components/console/ToolViews.tsx', 'utf8');
+    assert.ok(toolViewsSrc.includes('locateImage') && toolViewsSrc.includes('exifr.parse'),
+      'geolocation gained the image-to-gps mode');
+    const faceSrc = await readFile('src/components/console/FaceView.tsx', 'utf8');
+    assert.ok(faceSrc.includes('face-models') && faceSrc.includes('euclideanDistance') && faceSrc.includes('Likely match'),
+      'face match loads local models and compares descriptors');
+    assert.ok(!faceSrc.includes('fetch('), 'face match never uploads photos');
+    const pkgSrc = await readFile('package.json', 'utf8');
+    assert.ok(pkgSrc.includes('@vladmandic/face-api'), 'face-api is a declared dependency');
+    const faceModelBuf = await readFile('public/face-models/face_recognition_model.bin');
+    assert.ok(faceModelBuf.length > 6000000, 'recognition weights ship with the app');
+    assert.ok(shellBrandSrc.includes('v2.47'), 'the changelog ships the darkweb, proxy, photo-geo and face entry');
     assert.ok(shellBrandSrc.includes('bg-[#8b5cf6]/[.16]') && shellBrandSrc.includes('border-[#8b5cf6]/45'), 'sidebar active row and breadcrumb carry the violet accent');
     assert.ok(/<form className="flex flex-col gap-2 sm:flex-row" onSubmit=/.test(view) && /<Btn type="submit" kind="solid"/.test(view) && !/onClick=\{runEmail\}/.test(view), 'email exposure check is a real submit button and works on click or Enter');
     const dropdownStyles = await readFile('src/index.css', 'utf8');

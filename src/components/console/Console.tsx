@@ -9,6 +9,9 @@ import {
   PhoneView,
 } from "./PlatformViews";
 import { GeolocationView, PersonView, DoubleCounterView, CryptoView, NetworkView } from "./ToolViews";
+import { DarkwebView } from "./DarkwebView";
+import { ProxyView } from "./ProxyView";
+import { FaceMatchView } from "./FaceView";
 import { GrabifyView } from "./Grabify";
 import { MetadataView, ConverterView, YouTubeView } from "./MediaViews";
 import { HistoryView } from "./HistorySettings";
@@ -24,6 +27,9 @@ function ViewRouter() {
   if (view === "deepsearch") return <DeepSearchView />;
   if (view === "email") return <EmailView />;
   if (view === "breach") return <BreachView />;
+  if (view === "darkweb") return <DarkwebView />;
+  if (view === "proxy") return <ProxyView />;
+  if (view === "face") return <FaceMatchView />;
   if (view === "domain") return <DomainView />;
   if (view === "discord") return <DiscordView />;
   if (view === "roblox") return <RobloxView />;

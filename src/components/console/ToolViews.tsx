@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { Crosshair, Locate, MapPin, Network as NetIcon, Search, Split, UserSearch, ArrowLeftRight, Bitcoin, ExternalLink, ChevronRight } from "lucide-react";
+import { Crosshair, Locate, MapPin, Network as NetIcon, Search, Split, UserSearch, ArrowLeftRight, Bitcoin, ExternalLink, ChevronRight, FileImage } from "lucide-react";
+import exifr from "exifr";
 import { OUI, PORTS, calcSubnet, levenshtein, usernamePermutations } from "../../lib/engine";
 import { useStore } from "../../lib/store";
 import { Btn, CopyBtn, Empty, Field, KV, Panel, PanelTitle, Seg, Tag, inputCls } from "../ui";
@@ -25,7 +26,7 @@ function DarkMap({ lat, lon }: { lat: number; lon: number }) {
 
 export function GeolocationView() {
   const { toast, pushEvent, bumpSession, reserveLookup } = useStore();
-  const [mode, setMode] = useState<"ip" | "coord">("ip");
+  const [mode, setMode] = useState<"ip" | "coord" | "image">("ip");
   const [ip, setIp] = useState("");
   const [coord, setCoord] = useState("");
   const [busy, setBusy] = useState(false);
@@ -76,10 +77,56 @@ export function GeolocationView() {
     setBusy(false);
   };
 
+  /* image → GPS: EXIF is parsed in this tab, never uploaded */
+  const locateImage = async (f: File) => {
+    pushEvent("cmd", `image geolocate ${f.name}`);
+    setBusy(true);
+    setFix(null);
+    try {
+      const meta: any = (await exifr.parse(f, { translateKeys: true })) ?? {};
+      let lat = typeof meta.latitude === "number" ? meta.latitude : Number.NaN;
+      let lon = typeof meta.longitude === "number" ? meta.longitude : Number.NaN;
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+        // targeted GPS pass — exifr.gps normalizes the rationals for us
+        const g: any = await exifr.gps(f).catch(() => null);
+        if (g && typeof g.latitude === "number" && typeof g.longitude === "number") {
+          lat = g.latitude;
+          lon = g.longitude;
+        }
+      }
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+        toast("No GPS geotags in this image", "warn");
+        pushEvent("warn", `${f.name}: no usable GPS geotag`);
+        setBusy(false);
+        return;
+      }
+      const camera = [meta.Make, meta.Model].filter(Boolean).join(" ") || "—";
+      const captured = meta.DateTimeOriginal ? new Date(meta.DateTimeOriginal).toLocaleString() : "—";
+      const alt = Number(meta.GPSAltitude);
+      const acc = Number(meta.GPSHPositioningError);
+      setFix({
+        lat, lon, label: f.name,
+        rows: [
+          ["decimal", `${lat}, ${lon}`],
+          ["dms", `${Math.abs(lat).toFixed(3)}°${lat >= 0 ? "N" : "S"}, ${Math.abs(lon).toFixed(3)}°${lon >= 0 ? "E" : "W"}`],
+          ["camera", camera],
+          ["captured", captured],
+          ["altitude", Number.isFinite(alt) ? `${alt.toFixed(1)} m` : "—"],
+          ["accuracy", Number.isFinite(acc) ? `±${acc.toFixed(1)} m` : "—"],
+        ],
+      });
+      pushEvent("ok", `gps fix from ${f.name} · ${lat.toFixed(4)}, ${lon.toFixed(4)}`);
+    } catch {
+      toast("Could not read EXIF from that image", "err");
+      pushEvent("err", `image metadata read failed · ${f.name}`);
+    }
+    setBusy(false);
+  };
+
   return (
     <div>
-      <ViewHead title="Geolocation" sub="ip → fix · coordinates → place · dark ortho view"
-        right={<Seg value={mode} onChange={(v) => { setMode(v); setFix(null); }} options={[{ v: "ip" as const, label: "IP" }, { v: "coord" as const, label: "Coordinates" }]} />} />
+      <ViewHead title="Geolocation" sub="ip → fix · coordinates → place · photo → gps · dark ortho view"
+        right={<Seg value={mode} onChange={(v) => { setMode(v); setFix(null); }} options={[{ v: "ip" as const, label: "IP" }, { v: "coord" as const, label: "Coordinates" }, { v: "image" as const, label: "Image" }]} />} />
 
       {mode === "ip" ? (
         <div className="flex flex-col sm:flex-row gap-2 mb-5">
@@ -92,7 +139,7 @@ export function GeolocationView() {
             </Btn>
           </div>
         </div>
-      ) : (
+      ) : mode === "coord" ? (
         <div className="flex flex-col sm:flex-row gap-2 mb-5">
           <input value={coord} onChange={(e) => setCoord(e.target.value)} onKeyDown={(e) => e.key === "Enter" && locateCoord()}
             placeholder="48.8584, 2.2945" spellCheck={false} className={cn(inputCls, "h-10 flex-1 font-mono")} />
@@ -100,6 +147,22 @@ export function GeolocationView() {
             <Crosshair size={13} /> {busy ? "Resolving…" : "Resolve"}
           </Btn>
         </div>
+      ) : (
+        <label className="focusable mb-5 flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-ink-650 px-6 py-10 text-center text-ink-400 transition-colors hover:border-ink-500 hover:text-ink-200">
+          <FileImage size={22} className="text-ink-500" />
+          <span className="text-[13px]">Drop or choose a photo — GPS geotags are read locally</span>
+          <span className="text-[11px] text-ink-600">EXIF / GPS only · nothing is uploaded</span>
+          <input
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void locateImage(f);
+              e.target.value = "";
+            }}
+          />
+        </label>
       )}
 
       {!fix ? (
