@@ -125,7 +125,7 @@ export function GeolocationView() {
 
   return (
     <div>
-      <ViewHead title="Geolocation" sub="ip → fix · coordinates → place · photo → gps · dark ortho view"
+      <ViewHead title="Geolocation" sub="ip · coordinates · photo"
         right={<Seg value={mode} onChange={(v) => { setMode(v); setFix(null); }} options={[{ v: "ip" as const, label: "IP" }, { v: "coord" as const, label: "Coordinates" }, { v: "image" as const, label: "Image" }]} />} />
 
       {mode === "ip" ? (

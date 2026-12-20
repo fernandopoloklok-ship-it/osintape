@@ -175,7 +175,7 @@ export function FaceMatchView() {
     <div>
       <ViewHead
         title="Face Match"
-        sub="local descriptor compare · photos never leave this device"
+        sub="local descriptor compare · photos stay on-device"
         right={<Tag tone={modelReady ? "green" : "amber"}>{modelReady ? "model ready" : "loading model…"}</Tag>}
       />
 
