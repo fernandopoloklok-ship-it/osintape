@@ -398,35 +398,10 @@ html { scroll-behavior:smooth; scroll-padding-top:5.5rem; }
   --color-beam-deep: #7c3aed;
 }
 
-/* cursor-following blue light, as shown in the reference captures */
-.zore-cursor-light {
-  background: radial-gradient(260px circle at var(--cx, -400px) var(--cy, -400px),
-    rgba(139, 92, 246, 0.14),
-    rgba(139, 92, 246, 0.055) 42%,
-    transparent 66%);
-  mix-blend-mode: screen;
-}
-@media (pointer: coarse) { .zore-cursor-light { display: none; } }
-@media (prefers-reduced-motion: reduce) { .zore-cursor-light { display: none; } }
-
-/* blue focus glow for search surfaces */
-.zore-card { transition: border-color 200ms ease, box-shadow 240ms ease; }
+/* Flat focus ring for search surfaces — no ambient glow, per the minimal
+   reference: the border itself carries the focus state. */
+.zore-card { transition: border-color 200ms ease; }
 .zore-card:focus-within {
   border-color: rgba(139, 92, 246, 0.55) !important;
-  box-shadow:
-    0 0 0 1px rgba(139, 92, 246, 0.22),
-    0 0 28px rgba(139, 92, 246, 0.18),
-    inset 0 1px rgba(255, 255, 255, 0.05);
+  box-shadow: 0 0 0 1px rgba(139, 92, 246, 0.22);
 }
-.zore-card::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 42%;
-  border-radius: inherit;
-  background: radial-gradient(90% 100% at 50% 0%, rgba(139, 92, 246, 0.16), transparent 72%);
-  opacity: 0;
-  transition: opacity 240ms ease;
-  pointer-events: none;
-}
-.zore-card:focus-within::before { opacity: 1; }

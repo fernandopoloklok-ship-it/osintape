@@ -1505,21 +1505,26 @@ try {
     assert.ok(topbarRegion.includes('crumb.section') && /rounded-full border border-ink-700 bg-ink-900/.test(topbarRegion),
       'the top bar breadcrumb is a pill chip');
     assert.ok(topbarRegion.includes('License active · Sign out'), 'sign-out stays reachable from the top bar');
+    assert.ok(topbarRegion.includes('lookup credits left today'), 'the top bar carries the dotted lookup-credits counter');
     assert.ok(shellSrcAi.includes('v2.41'), 'the changelog ships the chrome rebuild entry');
     assert.ok(shellSrcAi.includes('v2.42'), 'the changelog ships the glow and dashboard entry');
     assert.ok(shellSrcAi.includes('w-64'), 'sidebar matches the reference 256px width');
 
     /* Reference glow layer (supersedes the earlier no-glow preference). */
     const appSrc = await readFile('src/App.tsx', 'utf8');
-    assert.ok(appSrc.includes('CursorLight'), 'the pointer light mounts app-wide');
+    assert.ok(!appSrc.includes('CursorLight'), 'the ambient pointer light is gone');
     const cssSrc = await readFile('src/index.css', 'utf8');
-    assert.ok(cssSrc.includes('.zore-cursor-light') && cssSrc.includes('rgba(139, 92, 246'), 'cursor light styles exist');
+    assert.ok(!cssSrc.includes('.zore-cursor-light') && !cssSrc.includes('.zore-card::before'), 'ambient glow layer is removed');
     assert.ok(cssSrc.includes('rgba(139,92,246,.55)'), 'search surfaces focus to the reference blue');
     const runnerSrc = await readFile('src/components/console/Runner.tsx', 'utf8');
     assert.ok(runnerSrc.includes('zore-card') && runnerSrc.includes('sources'), 'the runner card carries the glow and a sources footer');
     const platformSrc = await readFile('src/components/console/PlatformViews.tsx', 'utf8');
     assert.ok(/center[\s\S]{0,80}ViewHead|ViewHead[\s\S]{0,40}center/.test(platformSrc), 'platform pages use the centered tool header');
     assert.ok(searchSrc.includes('HomeStats') && searchSrc.includes('Usage overview'), 'search home renders the dashboard grid');
+    for (const label of ['Search types', 'Credits spent', 'Scans last 30 days', 'Searches this year']) {
+      assert.ok(searchSrc.includes(label), `dashboard card "${label}" from the reference`);
+    }
+    assert.ok(searchSrc.includes('lights a pixel here') && searchSrc.includes('Current streak'), 'the year card carries the pixel calendar and streak chips');
     const landingSrc = await readFile('src/components/Landing.tsx', 'utf8');
     assert.ok(landingSrc.includes('© 2026 InfoSight') && landingSrc.includes('tracking-[-0.045em]'),
       'landing gets the full-width wordmark header and footer');
@@ -1737,6 +1742,7 @@ try {
     assert.ok(!/fivem/.test(traceRouteSrc), 'natural-language routing carries no FiveM branch');
     const shellBrandSrc = await readFile('src/components/console/Shell.tsx', 'utf8');
     assert.ok(shellBrandSrc.includes('v2.45'), 'the changelog ships the mark and platform-retirement entry');
+    assert.ok(shellBrandSrc.includes('v2.46'), 'the changelog ships the credits and minimal-dashboard entry');
     assert.ok(shellBrandSrc.includes('bg-[#8b5cf6]/[.16]') && shellBrandSrc.includes('border-[#8b5cf6]/45'), 'sidebar active row and breadcrumb carry the violet accent');
     assert.ok(/<form className="flex flex-col gap-2 sm:flex-row" onSubmit=/.test(view) && /<Btn type="submit" kind="solid"/.test(view) && !/onClick=\{runEmail\}/.test(view), 'email exposure check is a real submit button and works on click or Enter');
     const dropdownStyles = await readFile('src/index.css', 'utf8');

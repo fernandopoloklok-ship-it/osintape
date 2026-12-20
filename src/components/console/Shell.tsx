@@ -205,6 +205,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.46", date: "2026-12-11", items: ["Lookup credits counter in the top bar — dotted balance of today's allowance", "Dashboard rebuilt on the minimal reference: Search types, Credits spent, Scans and Searches this year with streak chips and the pixel calendar", "Ambient layer removed — no pointer light, no card glow; flat surfaces and a flat focus ring"] },
   { v: "v2.45", date: "2026-12-11", items: ["New InfoSight mark — the violet all-seeing eye replaces the old emblem across header, license gate and favicon", "Landing headline rewritten as See through every alias, the ring now breathes and sweeps, and the CTA reads Inside", "FiveM, Twitch, Bluesky, YouTube channel, Telegram, Linktree and SoundCloud pages removed — provider APIs for them are unavailable", "Intel Agent roomier type and a sharper opening brief; violet accents across sidebar, breadcrumbs and primary actions"] },
   { v: "v2.43", date: "2026-12-20", items: ["Home opens on the dashboard — welcome line, usage charts and recent lookups first", "The statement hero search moved to its own Search view, reached from the sidebar or ⌘K", "Top bar stops crowding on small screens: the license pill collapses to its key icon"] },
   { v: "v2.42", date: "2026-12-11", items: ["Blue focus glow on every search surface plus a cursor-following light across the workspace", "Tool pages center their headline, glyph and input card; the search card gains a sources count footer", "Search home adds a dashboard grid — lookups, sources hit, bar charts and summary tiles from your own history"] },
@@ -282,8 +283,14 @@ export function ChangelogModal({ open, onClose }: { open: boolean; onClose: () =
 /* ============================= topbar ============================= */
 
 export function Topbar({ onMenu }: { onMenu: () => void }) {
-  const { view, notifs, markNotifsRead, signOutLicense } = useStore();
+  const { view, notifs, markNotifsRead, signOutLicense, history } = useStore();
   const crumb = findNav(view);
+  /* Lookup credits: the day's general allowance minus the lookups this device
+     has run today — the dotted counter the reference carries top-right. */
+  const DAILY_CREDITS = 60;
+  const dayStart = new Date().setHours(0, 0, 0, 0);
+  const credits = Math.max(0, DAILY_CREDITS - history.filter((h) => h.ts >= dayStart).length);
+  const litDots = credits === 0 ? 0 : Math.max(1, Math.ceil((credits / DAILY_CREDITS) * 9));
   const [pop, setPop] = useState<"bell" | "help" | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const unread = notifs.some((n) => !n.read);
@@ -340,6 +347,21 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
             {unread && <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-ink-200" />}
           </button>
         </div>
+
+        {/* lookup credits — dotted counter, flat like the reference */}
+        <button
+          type="button"
+          className="focusable flex h-9 shrink-0 cursor-pointer items-center gap-2.5 rounded-full border border-ink-700 bg-ink-900 px-3 hover:border-ink-600"
+          title={`${credits} of ${DAILY_CREDITS} lookup credits left today`}
+          aria-label={`Lookup credits left today: ${credits} of ${DAILY_CREDITS}`}
+        >
+          <span className="flex items-center gap-[3px]" aria-hidden="true">
+            {Array.from({ length: 9 }, (_, i) => (
+              <i key={i} className={cn("size-1 rounded-full", i < litDots ? "bg-[#8b5cf6]" : "bg-ink-700")} />
+            ))}
+          </span>
+          <span className="font-mono text-[11px] tabular-nums text-white">{credits}</span>
+        </button>
 
       </header>
 
