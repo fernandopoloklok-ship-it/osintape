@@ -104,7 +104,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [licenseToken, setLicenseTokenState] = useState<string | null>(loadLicenseToken);
   const [licenseScope, setLicenseScope] = useState<string | null>(() => licenseAccountId(licenseToken));
   const init = useRef(load(licenseScope));
-  const [view, setView] = useState("search");
+  const [view, setView] = useState("home");
   const [motion, setMotion] = useState(init.current.motion);
   const [opts, setOpts] = useState<EngineOpts>(init.current.opts);
   const [history, setHistory] = useState<LookupRecord[]>(init.current.history);

@@ -184,6 +184,56 @@ function HomeStats({ history }: { history: HistoryRow[] }) {
   );
 }
 
+/* Dashboard-first home — the reference app opens on welcome + usage, never a
+   statement hero. The hero search lives on its own Search view (⌘K / `/`,
+   sidebar Search row); this page is the workspace dashboard. */
+export function HomeView() {
+  const { history, go, setReplay } = useStore();
+  return (
+    <div className="min-h-full">
+      <div className="w-full mx-auto max-w-[980px] pt-6 pb-12">
+        <h1 className="anim-rise font-disp text-[clamp(1.6rem,3.2vw,2.1rem)] font-semibold tracking-tight text-white">
+          Welcome back
+        </h1>
+        <HomeStats history={history} />
+        {history.length > 0 && <HomeScrollReveal>
+          <section aria-label="Recent lookups" className="mt-10 border-t border-ink-800 pt-5">
+            <div className="mb-2 flex items-center justify-between"><h2 className="text-xs font-medium text-ink-300">Recent lookups</h2><button type="button" onClick={() => go("history")} className="focusable rounded-full px-2.5 py-1 text-[9px] text-ink-500 transition-colors hover:bg-ink-850 hover:text-ink-200">View history</button></div>
+            <div className="divide-y divide-ink-850">{history.slice(0, 3).map((record) => <button key={record.id} type="button" onClick={() => { setReplay(record); go("search"); }} className="group flex w-full items-center gap-3 rounded-xl px-2.5 py-3 text-left transition-colors hover:bg-ink-900">
+              <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-300 transition-colors group-hover:text-white">{record.q}</span><span className="rounded-full bg-ink-800 px-2 py-1 font-mono text-[8px] uppercase tracking-wide text-ink-300">{TYPE_LABEL[record.type]}</span><span className="hidden text-[9px] text-ink-600 sm:inline">{new Date(record.ts).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span><ArrowRight size={12} className="text-ink-700 transition-transform group-hover:translate-x-0.5 group-hover:text-ink-200"/>
+            </button>)}</div>
+          </section>
+        </HomeScrollReveal>}
+        <section aria-labelledby="home-features-heading" className="mt-14 pb-4">
+          <HomeScrollReveal>
+            <div className="mb-5 flex items-end justify-between gap-4">
+              <div><p className="font-mono text-[9px] uppercase tracking-[.14em] text-zinc-200/65">Research tools</p><h2 id="home-features-heading" className="mt-2 text-lg font-medium tracking-tight text-ink-100">Choose a tool</h2></div>
+              <span className="pb-0.5 font-mono text-[8px] text-ink-600">Expand for details</span>
+            </div>
+          </HomeScrollReveal>
+          <div className="space-y-2.5">
+            {HOME_FEATURES.map(({ icon: Icon, title, subtitle, detail, view }, index) => (
+              <HomeScrollReveal key={title} delay={index * 75}>
+                <details className="intelz-home-feature group overflow-hidden rounded-2xl border border-ink-800 bg-ink-900 transition-colors open:border-ink-600">
+                  <summary className="focusable flex cursor-pointer list-none items-center gap-3 px-4 py-3.5 marker:hidden [&::-webkit-details-marker]:hidden">
+                    <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-ink-700 bg-ink-800 text-ink-200"><Icon size={15}/></span>
+                    <span className="min-w-0 flex-1"><span className="block text-xs font-medium text-ink-100">{title}</span><span className="mt-1 block text-[10px] text-ink-500">{subtitle}</span></span>
+                    <ChevronDown size={14} className="shrink-0 text-ink-500 transition-transform duration-300 group-open:rotate-180 group-open:text-ink-200" />
+                  </summary>
+                  <div className="intelz-home-feature-content px-4 pb-4 pl-16">
+                    <p className="max-w-lg text-[11px] leading-5 text-ink-400">{detail}</p>
+                    <button type="button" onClick={() => go(view)} className="focusable mt-3 inline-flex items-center gap-1.5 text-[10px] font-medium text-ink-200 transition-colors hover:text-white">Open {title}<ArrowRight size={12}/></button>
+                  </div>
+                </details>
+              </HomeScrollReveal>
+            ))}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}
+
 export default function SearchView() {
   const store = useStore();
   const { opts, setOpts, pushEvent, addHistory, bumpSession, reserveLookup, history, go, replay, setReplay } = store;
@@ -487,40 +537,6 @@ export default function SearchView() {
                 >{ex}</button>
               ))}
             </div>
-            <HomeStats history={history} />
-            {history.length > 0 && <HomeScrollReveal>
-              <section aria-label="Recent lookups" className="mt-10 border-t border-ink-800 pt-5">
-                <div className="mb-2 flex items-center justify-between"><h2 className="text-xs font-medium text-ink-300">Recent lookups</h2><button type="button" onClick={() => go("history")} className="focusable rounded-full px-2.5 py-1 text-[9px] text-ink-500 transition-colors hover:bg-ink-850 hover:text-ink-200">View history</button></div>
-                <div className="divide-y divide-ink-850">{history.slice(0, 3).map((record) => <button key={record.id} type="button" onClick={() => setReplay(record)} className="group flex w-full items-center gap-3 rounded-xl px-2.5 py-3 text-left transition-colors hover:bg-ink-900">
-                  <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-300 transition-colors group-hover:text-white">{record.q}</span><span className="rounded-full bg-ink-800 px-2 py-1 font-mono text-[8px] uppercase tracking-wide text-ink-300">{TYPE_LABEL[record.type]}</span><span className="hidden text-[9px] text-ink-600 sm:inline">{new Date(record.ts).toLocaleDateString(undefined, { month: "short", day: "numeric" })}</span><ArrowRight size={12} className="text-ink-700 transition-transform group-hover:translate-x-0.5 group-hover:text-ink-200"/>
-                </button>)}</div>
-              </section>
-            </HomeScrollReveal>}
-            <section aria-labelledby="home-features-heading" className="mt-14 pb-12">
-              <HomeScrollReveal>
-                <div className="mb-5 flex items-end justify-between gap-4">
-                  <div><p className="font-mono text-[9px] uppercase tracking-[.14em] text-zinc-200/65">Research tools</p><h2 id="home-features-heading" className="mt-2 text-lg font-medium tracking-tight text-ink-100">Choose a tool</h2></div>
-                  <span className="pb-0.5 font-mono text-[8px] text-ink-600">Expand for details</span>
-                </div>
-              </HomeScrollReveal>
-              <div className="space-y-2.5">
-                {HOME_FEATURES.map(({ icon: Icon, title, subtitle, detail, view }, index) => (
-                  <HomeScrollReveal key={title} delay={index * 75}>
-                    <details className="intelz-home-feature group overflow-hidden rounded-2xl border border-ink-800 bg-ink-900 transition-colors open:border-ink-600">
-                      <summary className="focusable flex cursor-pointer list-none items-center gap-3 px-4 py-3.5 marker:hidden [&::-webkit-details-marker]:hidden">
-                        <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-ink-700 bg-ink-800 text-ink-200"><Icon size={15}/></span>
-                        <span className="min-w-0 flex-1"><span className="block text-xs font-medium text-ink-100">{title}</span><span className="mt-1 block text-[10px] text-ink-500">{subtitle}</span></span>
-                        <ChevronDown size={14} className="shrink-0 text-ink-500 transition-transform duration-300 group-open:rotate-180 group-open:text-ink-200"/>
-                      </summary>
-                      <div className="intelz-home-feature-content px-4 pb-4 pl-16">
-                        <p className="max-w-lg text-[11px] leading-5 text-ink-400">{detail}</p>
-                        <button type="button" onClick={() => go(view)} className="focusable mt-3 inline-flex items-center gap-1.5 text-[10px] font-medium text-ink-200 transition-colors hover:text-white">Open {title}<ArrowRight size={12}/></button>
-                      </div>
-                    </details>
-                  </HomeScrollReveal>
-                ))}
-              </div>
-            </section>
           </>
         )}
 

@@ -21,7 +21,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
     event.preventDefault();
     const target = query.trim();
     if (!target) {
-      go("search");
+      go("home");
       onEnter();
       return;
     }
@@ -64,7 +64,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
             <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
               <span className="hidden items-center gap-1.5 text-[10.5px] text-white/55 sm:inline-flex"><Globe2 size={13}/> EN</span>
               <button type="button" aria-label="Help" onClick={openAgent} className="hidden size-8 place-items-center rounded-full text-white/60 transition-colors hover:bg-white/[.07] hover:text-white sm:grid"><CircleHelp size={15}/></button>
-              <button type="button" onClick={() => { go("search"); onEnter(); }} className="rounded-full bg-white px-5 py-2 text-[11px] font-semibold text-[#121212] shadow-[0_0_0_0_rgba(59,130,246,0)] transition-all hover:scale-[1.03] hover:shadow-[0_0_24px_rgba(59,130,246,0.4)]">Open</button>
+              <button type="button" onClick={() => { go("home"); onEnter(); }} className="rounded-full bg-white px-5 py-2 text-[11px] font-semibold text-[#121212] shadow-[0_0_0_0_rgba(59,130,246,0)] transition-all hover:scale-[1.03] hover:shadow-[0_0_24px_rgba(59,130,246,0.4)]">Open</button>
             </div>
           </div>
         </div>

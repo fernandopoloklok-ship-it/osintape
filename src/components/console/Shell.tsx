@@ -4,7 +4,7 @@ import {
   Search, Bot, Cpu, Eye, Radar, Mail, Globe, MapPin, UserSearch, Split, Bitcoin, ShieldAlert,
   Network, FolderOpen, History, Bell, Megaphone, CircleHelp, ChevronRight,
   ChevronDown, Menu, Link2, FileSearch, ImageDown, Clapperboard, KeyRound,
-  Phone, Gamepad2, Bird, MonitorPlay, Play, Send, Cloud, Leaf,
+  Phone, Gamepad2, Bird, MonitorPlay, Play, Send, Cloud, Leaf, Home,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { useStore } from "../../lib/store";
@@ -70,6 +70,7 @@ export const NAV: NavSection[] = [
 ];
 
 export function findNav(view: string): { section: string; label: string; sub?: string } {
+  if (view === "home") return { section: "", label: "Home" };
   for (const s of NAV) {
     for (const it of s.items) {
       if (it.id === view) return { section: s.title, label: it.label };
@@ -115,6 +116,17 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
       </div>
 
       <nav className="flex-1 overflow-y-auto px-2.5 pb-2">
+        <button
+          type="button"
+          onClick={() => nav("home")}
+          className={cn(
+            "focusable relative flex w-full items-center gap-2.5 rounded-lg px-2.5 h-[31px] text-left text-[12.5px] transition-colors group mb-0.5",
+            view === "home" ? "bg-ink-800 text-white" : "text-ink-300 hover:text-ink-100 hover:bg-ink-900",
+          )}
+        >
+          <Home size={14} className={cn("shrink-0", view === "home" ? "text-white" : "text-ink-400 group-hover:text-ink-200")} />
+          <span className="flex-1 truncate">Home</span>
+        </button>
         {NAV.map((sec) => (
           <div key={sec.title} className="mb-0.5">
             <button
@@ -200,6 +212,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.43", date: "2026-12-20", items: ["Home opens on the dashboard — welcome line, usage charts and recent lookups first", "The statement hero search moved to its own Search view, reached from the sidebar or ⌘K", "Top bar stops crowding on small screens: the license pill collapses to its key icon"] },
   { v: "v2.42", date: "2026-12-11", items: ["Blue focus glow on every search surface plus a cursor-following light across the workspace", "Tool pages center their headline, glyph and input card; the search card gains a sources count footer", "Search home adds a dashboard grid — lookups, sources hit, bar charts and summary tiles from your own history"] },
   { v: "v2.41", date: "2026-12-11", items: ["Left rail rebuilt — plain section labels, badge pills, a quick-search field, and the license account row at the bottom", "Top bar breadcrumb is now a pill chip with help and notifications clustered into one rounded control group", "Search page centers the statement hero over a rounded input card with a leading search icon"] },
   { v: "v2.40", date: "2026-12-11", items: ["Landing hero states the mission — the IntelZ mark, a one-line headline, then the search", "Results header gains a stat row: linked accounts, sources answered, breach records, stealer logs", "Results workspace splits into Overview · Profiles · Activity · Exposure · Analysis tabs with live counts"] },
@@ -296,7 +309,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
 
         {/* segmented pill breadcrumb */}
         <div className="flex min-w-0 max-w-[54vw] items-center gap-1 rounded-full border border-ink-700 bg-ink-900 p-1 text-[12.5px] sm:max-w-[62vw]">
-          <span className="shrink-0 truncate px-2.5 py-1 text-ink-400">{crumb.section}</span>
+          {crumb.section && <span className="shrink-0 truncate px-2.5 py-1 text-ink-400">{crumb.section}</span>}
           <span className="flex min-w-0 shrink items-center gap-1.5 rounded-full border border-ink-600 bg-ink-800 px-3 py-1 font-medium text-white">
             <span className="truncate">{crumb.label}</span>
             {crumb.sub && (
@@ -312,10 +325,10 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
 
         <button
           onClick={() => { signOutLicense(); window.location.hash = ""; }}
-          className="focusable flex items-center gap-1.5 h-9 rounded-full border border-ink-700 bg-ink-900 px-2.5 text-[9px] font-mono text-ink-400 hover:border-ink-500 hover:text-ink-200 cursor-pointer sm:px-3.5 sm:text-[10.5px]"
+          className="focusable flex shrink-0 items-center gap-1.5 h-9 whitespace-nowrap rounded-full border border-ink-700 bg-ink-900 px-2.5 text-[9px] font-mono text-ink-400 hover:border-ink-500 hover:text-ink-200 cursor-pointer sm:px-3.5 sm:text-[10.5px]"
           title="Sign out of this license session"
         >
-          <KeyRound size={12}/><span>License active · Sign out</span>
+          <KeyRound size={12}/><span className="hidden sm:inline">License active · Sign out</span>
         </button>
 
         {/* actions */}
