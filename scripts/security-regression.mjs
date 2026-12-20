@@ -1455,6 +1455,11 @@ try {
   const platformViewsSrc = await readFile('src/components/console/PlatformViews.tsx', 'utf8');
   assert.ok(platformViewsSrc.includes('FiveM lookups are disabled') && platformViewsSrc.includes('unknown module'),
     'the FiveM row stays honestly retired while the provider publishes no FiveM module');
+  const storeDefaultSrc = await readFile('src/lib/store.tsx', 'utf8');
+  assert.ok(storeDefaultSrc.includes('useState("home")'), 'the workspace opens on the dashboard home');
+  assert.ok(consoleSrc.includes('view === "home"') && consoleSrc.includes('HomeView'), 'home routes to the dashboard view');
+  assert.ok(searchSrc.includes('Welcome back') && searchSrc.includes('export function HomeView'),
+    'the dashboard greets with the reference welcome line above the usage grid');
 
   /* Profile-page reads: the page-meta reader must accept the HTML head it
      parses, and the first-party relay must allowlist the platform hosts the
@@ -1513,6 +1518,7 @@ try {
     /* Shell chrome: grouped sidebar, quick search, license row, pill
        breadcrumb — the reference layout, IntelZ's own palette. */
     const sidebarRegion = shellSrcAi.slice(shellSrcAi.indexOf('export function Sidebar'), shellSrcAi.indexOf('/* ============================= changelog'));
+    assert.ok(sidebarRegion.includes('nav("home")'), 'the sidebar carries the Home row above the sections');
     assert.ok(sidebarRegion.includes('ff-focus-search'), 'the sidebar quick-search reuses the focus-search mechanism');
     assert.ok(sidebarRegion.includes('License session'), 'the sidebar carries the license account row');
     assert.ok(sidebarRegion.includes('it.badge'), 'nav rows render reference-style badge pills');

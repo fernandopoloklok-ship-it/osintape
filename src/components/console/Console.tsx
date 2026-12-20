@@ -2,7 +2,7 @@ import { CasesView } from "./CasesView";
 import { useEffect, useState } from "react";
 import { useStore } from "../../lib/store";
 import { Sidebar, Topbar } from "./Shell";
-import SearchView from "./SearchView";
+import SearchView, { HomeView } from "./SearchView";
 import { AgentView, MachineView, MonitorView, DeepSearchView, EmailView, DomainView } from "./IntelligenceViews";
 import {
   DiscordView, RobloxView, TikTokView, GithubView, RedditView,
@@ -16,6 +16,7 @@ import { BreachView } from "./BreachView";
 
 function ViewRouter() {
   const { view } = useStore();
+  if (view === "home") return <HomeView />;
   if (view === "search") return <SearchView />;
   if (view === "agent") return <AgentView />;
   if (view.startsWith("machine")) return <MachineView />;
