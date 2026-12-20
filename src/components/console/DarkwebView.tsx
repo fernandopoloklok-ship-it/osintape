@@ -90,7 +90,7 @@ export function DarkwebView() {
     <div>
       <ViewHead
         title="Darkweb monitoring"
-        sub="onion mentions via public search endpoints · watchlist stays on this device"
+        sub="onion mentions · watchlist on-device"
         right={
           <div className="flex items-center gap-3">
             <Toggle on={auto} onChange={(b) => { setAuto(b); saveDarkAuto(b); }} label="auto · 6h" />

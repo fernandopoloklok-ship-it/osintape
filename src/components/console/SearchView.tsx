@@ -18,7 +18,7 @@ const TYPE_ICONS: Record<string, React.ReactNode> = {
   invite: <Link2 size={12} />, crypto: <Bitcoin size={12} />,
 };
 const ALL_TYPES: SelType[] = ["auto", "username", "name", "accounts", "email", "phone", "ip", "domain", "discord", "invite", "crypto"];
-const EXAMPLES = ["torvalds", "Ada Lovelace", "8.8.8.8", "+639171234567", "github.com", "175928847299117063"];
+const EXAMPLES = ["torvalds", "8.8.8.8", "github.com"];
 const HOME_FEATURES = [
   { icon: Bot, title: "Intel Agent", subtitle: "Route a query conversationally", detail: "Send an identifier and the agent selects a supported lookup type, runs enabled public-source checks, and keeps returned evidence grouped by source.", view: "agent" },
   { icon: Network, title: "Email footprint", subtitle: "Inspect address anchors and hand-offs", detail: "Review the email lookup flow for address anatomy, MX records, Gravatar anchors, and available exposure hand-offs.", view: "email" },
@@ -357,8 +357,7 @@ export function HomeView() {
         <section aria-labelledby="home-features-heading" className="mt-14 pb-4">
           <HomeScrollReveal>
             <div className="mb-5 flex items-end justify-between gap-4">
-              <div><p className="font-mono text-[9px] uppercase tracking-[.14em] text-zinc-200/65">Research tools</p><h2 id="home-features-heading" className="mt-2 text-lg font-medium tracking-tight text-ink-100">Choose a tool</h2></div>
-              <span className="pb-0.5 font-mono text-[8px] text-ink-600">Expand for details</span>
+              <h2 id="home-features-heading" className="text-lg font-medium tracking-tight text-ink-100">Choose a tool</h2>
             </div>
           </HomeScrollReveal>
           <div className="space-y-2.5">
@@ -366,7 +365,7 @@ export function HomeView() {
               <HomeScrollReveal key={title} delay={index * 75}>
                 <details className="intelz-home-feature group overflow-hidden rounded-2xl border border-ink-800 bg-ink-900 transition-colors open:border-ink-600">
                   <summary className="focusable flex cursor-pointer list-none items-center gap-3 px-4 py-3.5 marker:hidden [&::-webkit-details-marker]:hidden">
-                    <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-ink-700 bg-ink-800 text-ink-200"><Icon size={15}/></span>
+                    <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-ink-800 text-ink-300"><Icon size={15}/></span>
                     <span className="min-w-0 flex-1"><span className="block text-xs font-medium text-ink-100">{title}</span><span className="mt-1 block text-[10px] text-ink-500">{subtitle}</span></span>
                     <ChevronDown size={14} className="shrink-0 text-ink-500 transition-transform duration-300 group-open:rotate-180 group-open:text-ink-200" />
                   </summary>

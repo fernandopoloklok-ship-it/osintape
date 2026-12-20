@@ -142,7 +142,7 @@ export function ProxyView() {
     <div>
       <ViewHead
         title="Proxy"
-        sub="relay pool health · operator egress routes · fresh public lists"
+        sub="relay pool · egress routes · public lists"
         right={
           <div className="flex items-center gap-2">
             <Btn kind="line" onClick={() => void directEgress()}><Activity size={13} /> Egress IP</Btn>

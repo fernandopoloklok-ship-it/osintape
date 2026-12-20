@@ -1775,6 +1775,20 @@ try {
     const faceModelBuf = await readFile('public/face-models/face_recognition_model.bin');
     assert.ok(faceModelBuf.length > 6000000, 'recognition weights ship with the app');
     assert.ok(shellBrandSrc.includes('v2.47'), 'the changelog ships the darkweb, proxy, photo-geo and face entry');
+
+    // --- minimal-mark round: flat eye asset, quieter chrome, leaner home. ---
+    const markPng = await readFile('public/infosight-mark.png');
+    const markAsset = await readFile('src/assets/infosight-mark.png');
+    assert.ok(markPng.length < 80000 && markAsset.length < 80000,
+      'the mark is the flat minimal eye, not the ornate raster');
+    assert.ok(shellNavSrc.includes('id: "darkweb"') && !shellNavSrc.includes('badge: "Beta"'),
+      'the rail carries no Beta pill');
+    assert.ok(!shellNavSrc.includes('CircleHelp') && !shellNavSrc.includes('pop === "help"'),
+      'the shortcuts popover chrome is gone from the top bar');
+    const homeLeanSrc = await readFile('src/components/console/SearchView.tsx', 'utf8');
+    assert.ok(!homeLeanSrc.includes('Expand for details') && !homeLeanSrc.includes('Research tools'),
+      'the tool list drops the eyebrow and hint row');
+    assert.ok(shellBrandSrc.includes('v2.48'), 'the changelog ships the minimal-mark and declutter entry');
     assert.ok(shellBrandSrc.includes('bg-[#8b5cf6]/[.16]') && shellBrandSrc.includes('border-[#8b5cf6]/45'), 'sidebar active row and breadcrumb carry the violet accent');
     assert.ok(/<form className="flex flex-col gap-2 sm:flex-row" onSubmit=/.test(view) && /<Btn type="submit" kind="solid"/.test(view) && !/onClick=\{runEmail\}/.test(view), 'email exposure check is a real submit button and works on click or Enter');
     const dropdownStyles = await readFile('src/index.css', 'utf8');

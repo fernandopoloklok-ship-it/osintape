@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import {
   Search, Bot, Cpu, Eye, Radar, Mail, Globe, MapPin, UserSearch, Split, Bitcoin, ShieldAlert,
-  Network, FolderOpen, History, Bell, Megaphone, CircleHelp, ChevronRight,
+  Network, FolderOpen, History, Bell, Megaphone, ChevronRight,
   ChevronDown, Menu, Link2, FileSearch, ImageDown, Clapperboard, KeyRound,
   Phone, Home, Skull, Server, ScanFace,
 } from "lucide-react";
@@ -22,7 +22,7 @@ export const NAV: NavSection[] = [
     title: "Intelligence",
     items: [
       { id: "search", label: "Search", icon: Search },
-      { id: "agent", label: "Intel Agent", icon: Bot, badge: "Beta" },
+      { id: "agent", label: "Intel Agent", icon: Bot },
       { id: "machine", label: "Machine", icon: Cpu, children: [{ id: "machine:ua", label: "User-Agent" }, { id: "machine:hash", label: "Hash ID" }] },
       { id: "monitor", label: "Monitor", icon: Eye },
       { id: "deepsearch", label: "Deep Search", icon: Radar },
@@ -208,6 +208,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.48", date: "2026-12-20", items: ["Minimal mark — the emblem is reduced to a flat violet eye outline and pupil, shared by header, license gate and favicon", "Quieter chrome — shortcuts popover and Beta pill removed from the rail, notifications and credits alone in the top bar", "Leaner workspace — tool list drops the eyebrow and hint row, plain icons, shorter view descriptors"] },
   { v: "v2.47", date: "2026-12-20", items: ["Darkweb monitoring — watch emails, usernames or keywords for onion mentions across public dark-web search endpoints", "Proxy view — relay pool health probes, operator egress routes that race first on every scrape, and fresh public proxy lists", "Geolocation from a photo — EXIF GPS fix with camera, altitude and accuracy, read locally", "Face Match — local 128-d descriptor compare; photos never leave the device"] },
   { v: "v2.46", date: "2026-12-11", items: ["Lookup credits counter in the top bar — dotted balance of today's allowance", "Dashboard rebuilt on the minimal reference: Search types, Credits spent, Scans and Searches this year with streak chips and the pixel calendar", "Ambient layer removed — no pointer light, no card glow; flat surfaces and a flat focus ring"] },
   { v: "v2.45", date: "2026-12-11", items: ["New InfoSight mark — the violet all-seeing eye replaces the old emblem across header, license gate and favicon", "Landing headline rewritten as See through every alias, the ring now breathes and sweeps, and the CTA reads Inside", "FiveM, Twitch, Bluesky, YouTube channel, Telegram, Linktree and SoundCloud pages removed — provider APIs for them are unavailable", "Intel Agent roomier type and a sharper opening brief; violet accents across sidebar, breadcrumbs and primary actions"] },
@@ -295,7 +296,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
   const dayStart = new Date().setHours(0, 0, 0, 0);
   const credits = Math.max(0, DAILY_CREDITS - history.filter((h) => h.ts >= dayStart).length);
   const litDots = credits === 0 ? 0 : Math.max(1, Math.ceil((credits / DAILY_CREDITS) * 9));
-  const [pop, setPop] = useState<"bell" | "help" | null>(null);
+  const [pop, setPop] = useState<"bell" | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const unread = notifs.some((n) => !n.read);
 
@@ -337,12 +338,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
         </button>
 
         {/* actions */}
-        <div className="flex h-9 items-center gap-0.5 rounded-full border border-ink-700 bg-ink-900 px-1.5">
-          <button
-            onClick={() => setPop(pop === "help" ? null : "help")}
-            className="focusable p-2 rounded-full text-ink-400 hover:bg-ink-800 hover:text-ink-100 cursor-pointer" title="Shortcuts"
-          ><CircleHelp size={15} /></button>
-
+        <div className="flex h-9 items-center">
           <button
             onClick={() => { setPop(pop === "bell" ? null : "bell"); if (pop !== "bell") markNotifsRead(); }}
             className="focusable relative p-2 rounded-full text-ink-400 hover:bg-ink-800 hover:text-ink-100 cursor-pointer" title="Notifications"
@@ -388,23 +384,6 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
               </div>
             ))}
           </div>
-        </div>
-      )}
-
-      {pop === "help" && (
-        <div className="absolute right-3 top-[60px] w-[260px] anim-card rounded-xl border border-ink-600 bg-ink-850 shadow-2xl shadow-black/60 p-4">
-          <div className="font-mono text-[10px] uppercase tracking-[0.16em] text-ink-400 mb-3">Shortcuts</div>
-          {[
-            ["/", "Focus search"],
-            ["⌘ K", "Focus search"],
-            ["↵", "Run lookup"],
-            ["Esc", "Close / cancel"],
-          ].map(([k, d]) => (
-            <div key={k} className="flex items-center justify-between py-1.5">
-              <span className="text-[12px] text-ink-300">{d}</span>
-              <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded border border-ink-600 bg-ink-800 text-ink-300">{k}</kbd>
-            </div>
-          ))}
         </div>
       )}
 
