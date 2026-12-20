@@ -27,7 +27,7 @@ const KRYPTONITE_PROXY_MIRROR = "https://osintape-api-fernandopoloklok-5962s-pro
 
 export type IntelZModule =
   | "email" | "username" | "name" | "footprint" | "telegram" | "ip" | "social" | "phone"
-  | "discord" | "roblox" | "fivem" | "domain" | "password";
+  | "discord" | "roblox" | "domain" | "password";
 
 export const KRYPTONITE_MODULES: Array<{ id: IntelZModule; label: string; placeholder: string }> = [
   { id: "email", label: "Email", placeholder: "name@example.com" },
@@ -40,7 +40,6 @@ export const KRYPTONITE_MODULES: Array<{ id: IntelZModule; label: string; placeh
   { id: "phone", label: "Phone", placeholder: "+639171234567" },
   { id: "discord", label: "Discord", placeholder: "17-20 digit user ID" },
   { id: "roblox", label: "Roblox", placeholder: "Roblox username" },
-  { id: "fivem", label: "FiveM", placeholder: "FiveM handle or Cfx.re ID" },
   { id: "domain", label: "Domain", placeholder: "example.com" },
 ];
 
@@ -228,7 +227,7 @@ async function fetchOne(base: URL, module: IntelZModule, q: string): Promise<One
   // proxy budget, so the server can deliver its final success/error response.
   const slow = module === "username" || module === "name"
     || module === "footprint" || module === "social"
-    || module === "email" || module === "roblox" || module === "fivem";
+    || module === "email" || module === "roblox";
   const capSeconds = slow ? 290 : 45;
 
   /**

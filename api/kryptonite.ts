@@ -6,7 +6,8 @@
  *
  * Capability boundary: metadata and corpus modules are forwarded — email,
  * username, name, footprint, telegram, social, ip, phone, discord, roblox,
- * fivem, domain and password. Minecraft stays refused because it is unsupported here.
+ * domain and password. Minecraft stays refused because it is unsupported here,
+ * and FiveM stays refused because the provider publishes no such module.
  *
  * GET /api/kryptonite?module=email&q=user@example.com
  *   -> { ok, module, found, count, records, usage }; credential values pass through unmasked
@@ -22,7 +23,7 @@ import { hasValidLicense, licenseTokenFromRequest, verifyLicenseToken } from "./
 // every lookup plan can surface source-labeled breach/credential rows.
 const ALLOWED = new Set([
   "email", "username", "name", "footprint", "telegram", "social", "ip", "phone",
-  "discord", "roblox", "fivem", "domain", "password",
+  "discord", "roblox", "domain", "password",
 ]);
 
 /**
@@ -150,16 +151,6 @@ function queryProblem(module: string, raw: string): string | null {
     if (!HANDLE.test(q)) return "a Roblox username is 2-64 characters: letters, numbers, dot, underscore or hyphen";
     return null;
   }
-  if (module === "fivem") {
-    // Handles, FiveM server identifiers (license:, discord:, fivem-license-…)
-    // and Cfx.re profile links all reach the same corpus search.
-    const identifier = /^(?:fivem|license2?|discord|steam|xbl|live|ip|psn)[:\-][A-Za-z0-9._:\-]{4,120}$/i;
-    const cfxLink = /^(?:https?:\/\/)?(?:www\.)?(?:cfx\.re|forum\.cfx\.re|keymaster\.fivem\.net|fivem\.net)\/\S{4,200}$/i;
-    if (!HANDLE.test(q) && !identifier.test(q) && !cfxLink.test(q)) {
-      return "a FiveM handle is 2-64 characters: letters, numbers, dot, underscore or hyphen — or a FiveM identifier like license:… / discord:… or a cfx.re profile link";
-    }
-    return null;
-  }
   if (module === "domain") {
     if (!/^(?!-)[a-z0-9-]{1,63}(\.[a-z0-9-]{1,63})+$/i.test(q)) return "a domain looks like example.com — letters, numbers and hyphens separated by a dot";
     return null;
@@ -186,7 +177,6 @@ const HANDLE_SHAPE: Record<string, string> = {
   ip: "a public IPv4 address written as four dotted numbers",
   discord: "a Discord user ID of 17-20 digits",
   roblox: "a Roblox username of 2-64 letters, numbers, dot, underscore or hyphen",
-  fivem: "a FiveM handle of 2-64 letters, numbers, dot, underscore or hyphen",
   domain: "a domain like example.com",
   password: "a password of at least 2 characters",
 };
@@ -376,8 +366,8 @@ export default async function handler(req: any, res: any) {
 
   if (module === UPSTREAM_MODULES_PROBE) {
     // Server-held key only; returns module NAMES and nothing else. This is
-    // the diagnostic that pins which ids the provider actually accepts (the
-    // FiveM "unknown module" class of failure) without any key reaching a
+    // the diagnostic that pins which ids the provider actually accepts
+    // (anything it answers "unknown module" for) without any key reaching a
     // client or a browser.
     try {
       const r = await fetch(`${base}/modules`, {
@@ -439,13 +429,6 @@ export default async function handler(req: any, res: any) {
   // rather than `q`, and everything else takes `q`.
   const upstreamUrl = (m: string): string => {
     let v = q.replace(/^@/, "");
-    if (m === "fivem") {
-      // A Cfx.re profile link is a username in disguise — both the forum
-      // host and the bare cfx.re host carry /u/<name>; everything else
-      // (handles, license:/discord: identifiers) is already the shape
-      // the corpus search expects.
-      v = v.replace(/^(?:https?:\/\/)?(?:www\.)?(?:forum\.)?cfx\.re\/u\//i, "").replace(/[/?#]+$/, "");
-    }
     if (m === "ip") return `${base}/ip?address=${encodeURIComponent(v)}`;
     return `${base}/${m}?q=${encodeURIComponent(v)}`;
   };
@@ -455,7 +438,7 @@ export default async function handler(req: any, res: any) {
   // Give slow searches a retry window below the deployment's 300s function
   // limit, while reserving enough time per attempt that one slow response does
   // not consume the whole window and starve all retries.
-  const SLOW = new Set(["email", "username", "name", "footprint", "social", "roblox", "fivem"]);
+  const SLOW = new Set(["email", "username", "name", "footprint", "social", "roblox"]);
   const budget = SLOW.has(module) ? 280000 : 40000;
 
   // Dedupe fan-out paths so one query does not double-bill an upstream route.
@@ -514,42 +497,6 @@ export default async function handler(req: any, res: any) {
 
   try {
     let answers = await Promise.all(paths.map((u) => fetchWithRetry(u)));
-
-    /* FiveM self-heal: when the provider answers a fivem query with its
-       "unknown module" class of 400, the module id this deployment forwards
-       is not the id their catalogue uses. Ask their /modules (server-held
-       key), take the five/cfx/gta-shaped name, and retry ONCE with that path
-       and the same query. Any other rejection keeps its original error —
-       this never guesses a name the provider did not publish. */
-    if (module === "fivem") {
-      const rejected = answers.every((a) => !(a.status >= 200 && a.status < 300 && a.raw && a.raw.ok !== false));
-      const first0 = answers.find((a) => a.status >= 400) ?? answers[0];
-      const said = first0 && first0.raw ? JSON.stringify(first0.raw).slice(0, 400) : "";
-      if (rejected && first0 && first0.status === 400 && /unknown module|invalid module|not a valid module/i.test(said)) {
-        try {
-          /* Their catalogue lives where they publish it: /modules if it ever
-             exists (404 today), else the API root — both read with the same
-             tolerant parser. */
-          let match = "";
-          for (const u of [`${base}/modules`, `${base}/`]) {
-            const cat = await fetch(u, {
-              headers: { "X-API-Key": key.trim(), Accept: "application/json", "user-agent": "SeeingEye-KryptoniteProxy/1.7" },
-              signal: AbortSignal.timeout(8000),
-            });
-            if (!cat.ok) continue;
-            const names = moduleNamesFrom(await cat.json().catch(() => null));
-            match = names.find((n) => /five|cfx|gta/i.test(n)) || "";
-            if (match) break;
-          }
-          if (match) {
-            const rescued = await fetchWithRetry(`${base}/${encodeURIComponent(match.replace(/^\//, ""))}`);
-            if (rescued.status >= 200 && rescued.status < 300 && rescued.raw && rescued.raw.ok !== false) {
-              answers = [rescued];
-            }
-          }
-        } catch { /* fall through to the original, legible rejection */ }
-      }
-    }
 
     // Keep whatever answered successfully; a single dead branch in a fan-out
     // must not blank out the whole answer.

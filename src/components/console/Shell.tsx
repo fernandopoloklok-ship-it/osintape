@@ -4,7 +4,7 @@ import {
   Search, Bot, Cpu, Eye, Radar, Mail, Globe, MapPin, UserSearch, Split, Bitcoin, ShieldAlert,
   Network, FolderOpen, History, Bell, Megaphone, CircleHelp, ChevronRight,
   ChevronDown, Menu, Link2, FileSearch, ImageDown, Clapperboard, KeyRound,
-  Phone, Gamepad2, Bird, MonitorPlay, Play, Send, Cloud, Leaf, Home,
+  Phone, Home,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { useStore } from "../../lib/store";
@@ -40,13 +40,6 @@ export const NAV: NavSection[] = [
       { id: "tiktok", label: "TikTok", icon: TikTokGlyph },
       { id: "github", label: "GitHub", icon: GithubGlyph },
       { id: "reddit", label: "Reddit", icon: RedditGlyph },
-      { id: "fivem", label: "FiveM", icon: Gamepad2 },
-      { id: "bluesky", label: "Bluesky", icon: Bird },
-      { id: "twitch", label: "Twitch", icon: MonitorPlay },
-      { id: "ytchannel", label: "YouTube channel", icon: Play },
-      { id: "telegram", label: "Telegram", icon: Send },
-      { id: "linktree", label: "Linktree", icon: Leaf },
-      { id: "soundcloud", label: "SoundCloud", icon: Cloud },
     ],
   },
   {
@@ -150,10 +143,10 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
                           onClick={() => nav(it.children ? it.children[0].id : it.id)}
                           className={cn(
                             "focusable relative flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 h-[31px] text-left text-[12.5px] transition-colors group",
-                            active ? "bg-ink-800 text-white" : "text-ink-300 hover:text-ink-100 hover:bg-ink-900",
+                            active ? "bg-[#8b5cf6]/[.16] text-white shadow-[inset_0_0_0_1px_rgba(139,92,246,.28)]" : "text-ink-300 hover:text-ink-100 hover:bg-ink-900",
                           )}
                         >
-                          <Ico size={14} className={cn("shrink-0", active ? "text-white" : "text-ink-400 group-hover:text-ink-200")} />
+                          <Ico size={14} className={cn("shrink-0", active ? "text-[#a78bfa]" : "text-ink-400 group-hover:text-ink-200")} />
                           <span className="flex-1 truncate">{it.label}</span>
                           {it.badge && (
                             <span className="shrink-0 font-mono text-[8px] uppercase tracking-wider px-1.5 py-px rounded-full border border-ink-700 text-ink-400">{it.badge}</span>
@@ -212,7 +205,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
-  { v: "v2.44", date: "2026-12-20", items: ["Rebrand to InfoSight — wordmark, page titles, source labels and analysis copy", "Accent recolour: violet glow, focus rings and primary actions replace the blue", "Landing rebuilt as the pixel-arc serif hero with Contact and Workspace actions"] },
+  { v: "v2.45", date: "2026-12-11", items: ["New InfoSight mark — the violet all-seeing eye replaces the old emblem across header, license gate and favicon", "Landing headline rewritten as See through every alias, the ring now breathes and sweeps, and the CTA reads Inside", "FiveM, Twitch, Bluesky, YouTube channel, Telegram, Linktree and SoundCloud pages removed — provider APIs for them are unavailable", "Intel Agent roomier type and a sharper opening brief; violet accents across sidebar, breadcrumbs and primary actions"] },
   { v: "v2.43", date: "2026-12-20", items: ["Home opens on the dashboard — welcome line, usage charts and recent lookups first", "The statement hero search moved to its own Search view, reached from the sidebar or ⌘K", "Top bar stops crowding on small screens: the license pill collapses to its key icon"] },
   { v: "v2.42", date: "2026-12-11", items: ["Blue focus glow on every search surface plus a cursor-following light across the workspace", "Tool pages center their headline, glyph and input card; the search card gains a sources count footer", "Search home adds a dashboard grid — lookups, sources hit, bar charts and summary tiles from your own history"] },
   { v: "v2.41", date: "2026-12-11", items: ["Left rail rebuilt — plain section labels, badge pills, a quick-search field, and the license account row at the bottom", "Top bar breadcrumb is now a pill chip with help and notifications clustered into one rounded control group", "Search page centers the statement hero over a rounded input card with a leading search icon"] },
@@ -311,7 +304,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
         {/* segmented pill breadcrumb */}
         <div className="flex min-w-0 max-w-[54vw] items-center gap-1 rounded-full border border-ink-700 bg-ink-900 p-1 text-[12.5px] sm:max-w-[62vw]">
           {crumb.section && <span className="shrink-0 truncate px-2.5 py-1 text-ink-400">{crumb.section}</span>}
-          <span className="flex min-w-0 shrink items-center gap-1.5 rounded-full border border-ink-600 bg-ink-800 px-3 py-1 font-medium text-white">
+          <span className="flex min-w-0 shrink items-center gap-1.5 rounded-full border border-[#8b5cf6]/45 bg-[#8b5cf6]/[.15] px-3 py-1 font-medium text-white">
             <span className="truncate">{crumb.label}</span>
             {crumb.sub && (
               <>

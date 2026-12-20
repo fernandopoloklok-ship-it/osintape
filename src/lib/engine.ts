@@ -2551,14 +2551,6 @@ function withCandidateNote(result: ModuleResult, query: string, origin: string):
 /** Adapters a focused platform view schedules through its `only` filter
  *  without joining the default username/accounts fan-out — requested rows
  *  only, never general lookups. */
-const ON_DEMAND_PLATFORMS: Record<string, { name: string; build: (q: string) => Mod }> = {
-  twitch: { name: "Twitch", build: (q) => twitchMod(q) },
-  youtube: { name: "YouTube channel", build: (q) => youtubeChannelMod(q) },
-  telegram: { name: "Telegram", build: (q) => telegramMod(q) },
-  linktree: { name: "Linktree", build: (q) => linktreeMod(q) },
-  soundcloud: { name: "SoundCloud", build: (q) => soundcloudMod(q) },
-};
-
 export function planModules(q: string, type: Exclude<SelType, "auto">, opts: EngineOpts, only?: string[]): Array<{ name: string; run: Mod }> {
   const mods: Array<{ name: string; run: Mod }> = [];
   const live = (name: string, fn: Mod) => { if (opts.live) mods.push({ name, run: fn }); };
@@ -2589,15 +2581,12 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
         // Roblox corpus rows for the same handle — this is the breach source
         // the dedicated Roblox view surfaces next to its account check.
         live("InfoSight · Roblox", kryptoniteModuleMod(q, "roblox"));
-        // FiveM corpus rows for the same handle — same shape as Roblox.
-        live("InfoSight · FiveM", kryptoniteModuleMod(q, "fivem"));
       }
       break;
     case "accounts":
       accountChecks();
       if (opts.breach !== false) {
         live("InfoSight · Username", kryptoniteModuleMod(q, "username"));
-        live("InfoSight · FiveM", kryptoniteModuleMod(q, "fivem"));
       }
       break;
     case "email": {
@@ -2699,40 +2688,10 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       live("chain footprint", cryptoMod(q));
       break;
   }
-  /* Focused platform rows can request adapters that are not part of the
-     default fan-out; they are scheduled only for that view's `only` filter. */
-  if (only) {
-    for (const requested of only) {
-      const entry = ON_DEMAND_PLATFORMS[requested.trim().toLowerCase()];
-      if (entry && !mods.some((m) => m.name === entry.name)) live(entry.name, entry.build(q));
-    }
-    /* The FiveM page also searches the breach corpora that key on the
-       identifier itself: a `discord:` snowflake hits the Discord corpus,
-       where credential rows for that ID actually live. */
-    if (opts.breach !== false && only.some((name) => name.trim().toLowerCase() === "fivem")) {
-      const discordId = /^discord[:\-](\d{17,20})$/i.exec(q)?.[1];
-      if (discordId && !mods.some((m) => m.name === "InfoSight · Discord")) {
-        live("InfoSight · Discord", kryptoniteModuleMod(discordId, "discord"));
-      }
-    }
-  }
   // Filters match by substring so a platform view (`only: ["roblox"]`) also
   // receives its dedicated InfoSight module (`InfoSight · Roblox`).
   if (!only) return mods;
-  const fiveMPage = only.some((name) => name.trim().toLowerCase() === "fivem");
-  /* A plain handle is what operators actually type into the FiveM row; the
-     general username corpus is what returns breach/credential rows for it.
-     Identifier and link shapes would only earn a guaranteed shape rejection
-     from that corpus, so the page drops it there and runs the FiveM corpus
-     (and, for discord: IDs, the Discord corpus) alone. */
-  const handleShaped = /^@?[\p{L}\p{N}_.\-]{2,64}$/u.test(q);
-  return mods.filter((m) => {
-    if (only.some((name) => m.name.toLowerCase().includes(name.toLowerCase()))) {
-      if (fiveMPage && m.name === "InfoSight · Username" && !handleShaped) return false;
-      return true;
-    }
-    return fiveMPage && m.name === "InfoSight · Discord";
-  });
+  return mods.filter((m) => only.some((name) => m.name.toLowerCase().includes(name.toLowerCase())));
 }
 
 export async function runLookup(

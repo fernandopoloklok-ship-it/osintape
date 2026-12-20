@@ -27,7 +27,7 @@ export function AgentView() {
   const [pendingUsername, setPendingUsername] = useState<string | null>(null);
   const [meta, setMeta] = useState<{ q: string; type: string; ms: number } | null>(null);
   const [chat, setChat] = useState<Array<{ role: "assistant" | "user"; text: string }>>([
-    { role: "assistant", text: "Hi, I’m Intel Agent. Ask naturally—like “could you check @northstar for me?”—or say hello, then paste an @username, full name, email, domain, IP address, or supported platform ID. If a bare word could be conversation or a handle, I’ll ask before searching." }
+    { role: "assistant", text: "Good day — I am Intel Agent, InfoSight’s analytical assistant. State your objective in ordinary language: a handle, an email address, a full name, a domain, an IPv4 address, or a platform identifier. I will resolve the identifier, dispatch it across the enabled sources, and consolidate everything that surfaces. When an input could be either conversation or a target, I will confirm before any lookup is spent." }
   ]);
   const [agentStage, setAgentStage] = useState("");
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -143,28 +143,28 @@ export function AgentView() {
 
   return (
     <div className="mx-auto max-w-6xl">
-      <ViewHead title="Intel Agent" sub="Tell me what to check in plain language. I’ll extract the identifier, run enabled sources, and show what came back." />
+      <ViewHead title="Intel Agent" />
       <section className="intelz-agent-shell overflow-hidden rounded-[1.75rem] border border-zinc-200/10 bg-gradient-to-br from-[#141414]/95 via-[#0e0e0e]/95 to-[#0a0a0a]/95 shadow-[0_26px_90px_-55px_#a8a8a855] backdrop-blur-xl" aria-label="Conversation with Intel Agent">
         <header className="flex items-center gap-3 border-b border-white/[.07] px-4 py-3.5 sm:px-5">
-          <div className="intelz-agent-avatar grid size-10 shrink-0 place-items-center rounded-full border border-zinc-200/20 bg-zinc-300/[.09] text-zinc-100"><Bot size={18} /></div>
+          <div className="intelz-agent-avatar grid size-12 shrink-0 place-items-center rounded-full border border-[#8b5cf6]/40 bg-[#8b5cf6]/[.12] text-zinc-100 shadow-[0_0_18px_rgba(139,92,246,0.22)]"><Bot size={22} /></div>
           <div className="min-w-0 flex-1">
-            <h2 className="text-sm font-semibold text-ink-100">Intel Agent</h2>
-            <p className="mt-0.5 text-[11px] text-ink-500">Artificial Intel and longer thinking</p>
+            <h2 className="text-[17px] font-semibold tracking-tight text-white">Intel Agent</h2>
+            <p className="mt-0.5 text-[13px] text-ink-400">Autonomous source analysis, in plain conversation</p>
           </div>
-          <span className="hidden rounded-full border border-white/[.08] bg-white/[.025] px-2.5 py-1 font-mono text-[9px] text-ink-500 sm:inline" aria-label="Daily Intel Agent quota: 10 lookups">
+          <span className="hidden rounded-full border border-[#8b5cf6]/35 bg-[#8b5cf6]/[.10] px-3 py-1.5 font-mono text-[11px] text-[#c4b5fd] sm:inline" aria-label="Daily Intel Agent quota: 10 lookups">
             10 / day
           </span>
-          <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider", (running || responding) ? "border-zinc-200/25 bg-zinc-300/[.08] text-zinc-100" : "border-white/[.08] bg-white/[.025] text-ink-500")}>
+          <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-mono text-[11px] uppercase tracking-wider", (running || responding) ? "border-[#8b5cf6]/50 bg-[#8b5cf6]/[.14] text-[#ddd6fe]" : "border-white/[.08] bg-white/[.025] text-ink-500")}>
             <Activity size={11} />{responding ? "Thinking…" : running ? `${results.length}/${names.length} live` : "Ready"}
           </span>
         </header>
-        <div className="intelz-agent-transcript max-h-[380px] min-h-[215px] space-y-4 overflow-y-auto px-4 py-5 sm:px-5" aria-live="polite" aria-busy={running || responding}>
+        <div className="intelz-agent-transcript max-h-[460px] min-h-[280px] space-y-5 overflow-y-auto px-4 py-6 sm:px-6" aria-live="polite" aria-busy={running || responding}>
           {chat.map((message, index) => (
-            <div key={index} className={cn("intelz-agent-message flex gap-2.5", message.role === "user" && "justify-end")}>
-              {message.role === "assistant" && <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full border border-white/[.08] bg-white/[.035] text-zinc-100"><Bot size={14} /></span>}
+            <div key={index} className={cn("intelz-agent-message flex gap-3", message.role === "user" && "justify-end")}>
+              {message.role === "assistant" && <span className="mt-0.5 grid size-9 shrink-0 place-items-center rounded-full border border-[#8b5cf6]/35 bg-[#8b5cf6]/[.10] text-zinc-100"><Bot size={16} /></span>}
               <p className={cn(
-                "max-w-[min(88%,720px)] rounded-[1.25rem] px-4 py-3 text-[13px] leading-relaxed shadow-[inset_0_1px_#ffffff08]",
-                message.role === "assistant" ? "bg-white/[.045] text-ink-200" : "border border-zinc-200/10 bg-zinc-300/[.10] text-zinc-50",
+                "max-w-[min(88%,760px)] rounded-[1.25rem] px-5 py-3.5 text-[15px] leading-[1.65] shadow-[inset_0_1px_#ffffff08]",
+                message.role === "assistant" ? "bg-white/[.045] text-ink-200" : "border border-[#8b5cf6]/30 bg-[#8b5cf6]/[.12] text-zinc-50",
               )}>{message.text}</p>
             </div>
           ))}
@@ -186,7 +186,7 @@ export function AgentView() {
           </div>}
           {running && <div className="intelz-agent-message ml-10 flex max-w-[390px] items-start gap-3 rounded-2xl border border-zinc-200/10 bg-zinc-300/[.04] px-3.5 py-3" role="status">
             <span className="intelz-typing-dots mt-1 flex items-center gap-1"><i/><i/><i/></span>
-            <div className="min-w-0 flex-1"><div className="text-[11px] font-medium text-zinc-100">On it</div><div className="mt-1 truncate text-[10px] text-ink-500">{agentStage || "Checking enabled sources"}</div><div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[.06]"><div className="intelz-agent-progress h-full rounded-full bg-gradient-to-r from-zinc-400 to-zinc-200 transition-[width] duration-500" style={{ width: `${names.length ? Math.min(100, results.length / names.length * 100) : 0}%` }}/></div></div>
+            <div className="min-w-0 flex-1"><div className="text-[11px] font-medium text-zinc-100">On it</div><div className="mt-1 truncate text-[10px] text-ink-500">{agentStage || "Checking enabled sources"}</div><div className="mt-2 h-1 overflow-hidden rounded-full bg-white/[.06]"><div className="intelz-agent-progress h-full rounded-full bg-gradient-to-r from-[#7c3aed] to-[#c4b5fd] transition-[width] duration-500" style={{ width: `${names.length ? Math.min(100, results.length / names.length * 100) : 0}%` }}/></div></div>
           </div>}
           <div ref={chatEndRef}/>
         </div>
@@ -194,16 +194,16 @@ export function AgentView() {
           <input value={q} onChange={(event) => setQ(event.target.value)}
             placeholder="Try ‘look up username: torvalds’ or paste an @handle…"
             aria-label="Identifier to investigate" spellCheck={false} autoComplete="off"
-            className={cn(inputCls, "h-12 flex-1 rounded-full border-white/[.09] bg-black/25 px-5 placeholder:text-ink-600 focus:border-[#8b5cf6]/60 focus:ring-[#8b5cf6]/15 focus:shadow-[0_0_18px_rgba(139,92,246,0.18)]")} />
-          <Btn kind="solid" className="h-12 rounded-full px-5" disabled={running || responding || !q.trim()}>
-            {running ? <><RefreshCw size={14} className="animate-spin" /> Checking</> : <><Send size={14} /> Send</>}
+            className={cn(inputCls, "h-14 flex-1 rounded-full border-white/[.09] bg-black/25 px-6 text-[15px] placeholder:text-ink-600 focus:border-[#8b5cf6]/60 focus:ring-[#8b5cf6]/15 focus:shadow-[0_0_18px_rgba(139,92,246,0.18)]")} />
+          <Btn kind="solid" className="h-14 rounded-full px-6 text-[14px]" disabled={running || responding || !q.trim()}>
+            {running ? <><RefreshCw size={15} className="animate-spin" /> Checking</> : <><Send size={15} /> Send</>}
           </Btn>
         </form>
         {!meta && <div className="flex flex-wrap items-center gap-2 px-5 pb-3" aria-label="Try an example request">
-          <span className="mr-1 font-mono text-[8px] uppercase tracking-wider text-ink-600">Try</span>
-          {["Could you look into github.com?", "Check whether 8.8.8.8 has profiles", "What can you find about @torvalds?"].map((suggestion) => <button key={suggestion} type="button" onClick={() => setQ(suggestion)} className="intelz-agent-suggestion focusable rounded-full border border-white/[.08] bg-white/[.025] px-3 py-1.5 text-[9px] text-ink-400 transition-colors hover:border-zinc-200/25 hover:bg-zinc-300/[.07] hover:text-zinc-100">{suggestion}</button>)}
+          <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-ink-600">Try</span>
+          {["Could you look into github.com?", "Check whether 8.8.8.8 has profiles", "What can you find about @torvalds?"].map((suggestion) => <button key={suggestion} type="button" onClick={() => setQ(suggestion)} className="intelz-agent-suggestion focusable rounded-full border border-white/[.08] bg-white/[.025] px-3.5 py-2 text-[12px] text-ink-400 transition-colors hover:border-[#8b5cf6]/40 hover:bg-[#8b5cf6]/[.10] hover:text-zinc-100">{suggestion}</button>)}
         </div>}
-        <p className="px-5 pb-4 text-[10px] leading-relaxed text-ink-600">Username lookups use InfoSight only and show the profile or corpus records it returns. Other lookup types use their enabled public sources. Matches are leads to review, not verified identity.</p>
+        <p className="px-5 pb-4 text-[12px] leading-relaxed text-ink-600">Username lookups use InfoSight only and show the profile or corpus records it returns. Other lookup types use their enabled public sources. Matches are leads to review, not verified identity.</p>
       </section>
 
       {meta && (

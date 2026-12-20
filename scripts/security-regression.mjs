@@ -80,7 +80,7 @@ try {
   assert.equal(loadIntelZProxy(), DEFAULT_KRYPTONITE_PROXY, 'custom browser proxy settings are ignored');
   assert.equal(legacyBrowserSettings.has('seeing_eye_kryp_proxy_v1'), false, 'legacy custom proxy settings are removed');
   assert.ok(KRYPTONITE_MODULES.some(({ id }) => id === 'email') && KRYPTONITE_MODULES.some(({ id }) => id === 'discord')
-    && KRYPTONITE_MODULES.some(({ id }) => id === 'roblox') && KRYPTONITE_MODULES.some(({ id }) => id === 'fivem')
+    && KRYPTONITE_MODULES.some(({ id }) => id === 'roblox') && !KRYPTONITE_MODULES.some(({ id }) => id === 'fivem')
     && KRYPTONITE_MODULES.some(({ id }) => id === 'domain')
     && !KRYPTONITE_MODULES.some(({ id }) => id === 'password'),
     'the Intel Agent mode list stays metadata-focused; password checks keep their dedicated InfoSight tab');
@@ -114,8 +114,6 @@ try {
     ['trace email@example.org', 'footprint', 'footprint'],
     ['trace @northstar', 'username', 'username'],
     ['find this email address: sample@example.org', 'email', 'email'],
-    ['license:0123456789abcdef0123456789abcdef0123', 'fivem', 'auto'],
-    ['https://forum.cfx.re/u/trace_sample', 'fivem', 'auto'],
   ]) {
     const routed = routeTraceQuery(input, mode);
     assert.equal(routed.module, expected, `${input} routes to the selected supported module`);
@@ -436,28 +434,12 @@ try {
     assert.equal(goodRoblox.code, 502, 'a well-formed Roblox username is forwarded upstream');
     assert.equal(headerlessUpstream, beforeRoblox + 1, 'roblox reaches InfoSight like other metadata modules');
     const beforeFivem = headerlessUpstream;
-    const badFivem = await call({ module: 'fivem', q: '!!' });
-    assert.equal(badFivem.code, 400, 'FiveM handles are validated before forwarding');
-    assert.ok(/FiveM handle/.test(badFivem.body.error), 'the FiveM rejection states the handle rule');
-    assert.equal(headerlessUpstream, beforeFivem, 'an invalid FiveM query never reaches the upstream');
-    const goodFivem = await call({ module: 'fivem', q: 'cfx-re-1a2b3c' });
-    assert.equal(goodFivem.code, 502, 'a well-formed FiveM handle is forwarded upstream');
-    assert.equal(headerlessUpstream, beforeFivem + 1, 'FiveM reaches the upstream like other metadata modules');
-    const idFivem = await call({ module: 'fivem', q: 'license:0123456789abcdef0123456789abcdef0123' });
-    assert.equal(idFivem.code, 502, 'a FiveM license identifier is forwarded instead of rejected by shape');
-    assert.equal(headerlessUpstream, beforeFivem + 2, 'identifiers reach the upstream like handles');
-    // The upstream's own rejection reason must reach the UI: the UI shows
-    // error_description first, so the quote has to live there — otherwise
-    // "unknown module" was buried behind our generic shape advice.
-    const fetchBeforeReject = globalThis.fetch;
-    try {
-      globalThis.fetch = async () => ({ ok: false, status: 400, json: async () => ({ error: 'unknown module: fivem' }) });
-      const upstreamReject = await call({ module: 'fivem', q: 'someone' });
-      assert.equal(upstreamReject.code, 400);
-      assert.ok(/unknown module/.test(upstreamReject.body.error_description ?? ''), 'the upstream reason is quoted in the description the UI shows');
-    } finally {
-      globalThis.fetch = async () => { headerlessUpstream++; throw new Error('stop'); };
-    }
+    const fivemOff = await call({ module: 'fivem', q: 'someone' });
+    assert.equal(fivemOff.code, 400, 'FiveM is not an enabled module on this deployment');
+    assert.ok(/not enabled/.test(fivemOff.body.error), 'the FiveM refusal states the module is not enabled');
+    const fivemShape = await call({ module: 'fivem', q: 'cfx-re-1a2b3c' });
+    assert.equal(fivemShape.code, 400, 'even a well-formed FiveM handle never leaves this deployment');
+    assert.equal(headerlessUpstream, beforeFivem, 'no FiveM query reaches the upstream');
     const badDomain = await call({ module: 'domain', q: 'not a domain' });
     assert.equal(badDomain.code, 400, 'domains are validated before forwarding');
     assert.ok(/domain looks like/.test(badDomain.body.error), 'the domain rejection states the shape');
@@ -792,7 +774,7 @@ try {
   }
   assert.deepEqual(keyFiles, [], 'no InfoSight licence-shaped value may be committed in tracked files');
   const krypClient = await readFile('src/lib/kryptonite.ts', 'utf8');
-  assert.ok(/module === "roblox" \|\| module === "fivem"/.test(krypClient), 'slow FiveM searches use the slow browser cap that matches the proxy budget');
+  assert.ok(!/fivem/i.test(krypClient), 'the client module surface carries no FiveM anywhere');
   assert.ok(!/KRYP-[A-Z0-9]{10,}/.test(krypClient), 'no licence key hardcoded in the client module');
   assert.ok(krypClient.includes('api/kryptonite') || krypClient.includes('/api/'), 'client goes through the proxy');
   const kyProx = await readFile('api/kryptonite.ts', 'utf8');
@@ -935,10 +917,10 @@ try {
   assert.equal(isAgentConfirmation('hindi'), 'no');
   assert.equal(isAgentConfirmation('はい'), 'yes');
   const usernamePlan = planModules('sample', 'username', DEFAULT_OPTS);
-  assert.deepEqual(usernamePlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase', 'InfoSight · Username', 'InfoSight · Roblox', 'InfoSight · FiveM'],
-    'username lookups include source-backed platform checks plus username, Roblox and FiveM breach sources');
+  assert.deepEqual(usernamePlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase', 'InfoSight · Username', 'InfoSight · Roblox'],
+    'username lookups include source-backed platform checks plus username and Roblox breach sources');
   const accountPlan = planModules('sample', 'accounts', DEFAULT_OPTS);
-  assert.deepEqual(accountPlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase', 'InfoSight · Username', 'InfoSight · FiveM'],
+  assert.deepEqual(accountPlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase', 'InfoSight · Username'],
     'social-account mode checks real public profile sources including TikTok and the InfoSight breach source');
   assert.ok(accountPlan.some((module) => /infosight/i.test(module.name)), 'account lookups surface breach/credentials instead of staying corpus-free');
   assert.equal(normalize('@sample', 'accounts'), 'sample', 'account mode normalizes the @ prefix');
@@ -1055,9 +1037,9 @@ try {
   assert.ok(plannedEmailSources.some((name) => /infosight/i.test(name)), 'email Tracer includes InfoSight');
   assert.ok(!plannedEmailSources.some((name) => /hibp|xposedornot/i.test(name)), 'email lookups do not query HIBP or XposedOrNot');
   assert.ok(KRYPTONITE_MODULES.some(({ id }) => id === 'email') && KRYPTONITE_MODULES.some(({ id }) => id === 'discord')
-    && KRYPTONITE_MODULES.some(({ id }) => id === 'roblox') && KRYPTONITE_MODULES.some(({ id }) => id === 'fivem')
+    && KRYPTONITE_MODULES.some(({ id }) => id === 'roblox') && !KRYPTONITE_MODULES.some(({ id }) => id === 'fivem')
     && KRYPTONITE_MODULES.some(({ id }) => id === 'domain'),
-    'breach-capable modes cover email, Discord, Roblox, FiveM and domain lookups');
+    'breach-capable modes cover email, Discord, Roblox and domain lookups — the FiveM mode is gone');
   globalThis.fetch = originalFetch;
   delete globalThis.localStorage;
   assert.equal(planModules('sample', 'username', { ...DEFAULT_OPTS, live: false }).length, 0,
@@ -1423,38 +1405,35 @@ try {
 
   /* Focused platform rows: on-demand adapters scheduled only by their `only`
      filter, sidebar rows present, and routes wired for every new view. */
-  assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['Twitch']).map((m) => m.name), ['Twitch'],
-    'the Twitch row schedules only its adapter');
-  assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['YouTube']).map((m) => m.name), ['YouTube channel'],
-    'the YouTube channel row schedules only its adapter');
-  assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['Telegram']).map((m) => m.name), ['Telegram']);
-  assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['Linktree']).map((m) => m.name), ['Linktree']);
-  assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['SoundCloud']).map((m) => m.name), ['SoundCloud']);
-  assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['FiveM', 'Username']).map((m) => m.name), ['InfoSight · Username', 'InfoSight · FiveM'],
-    'a FiveM handle search also runs the general username breach corpus, where credential rows for a handle come from');
-  assert.deepEqual(planModules('discord:175928847299117063', 'username', DEFAULT_OPTS, ['FiveM', 'Username']).map((m) => m.name), ['InfoSight · FiveM', 'InfoSight · Discord'],
-    'a discord: identifier searches the Discord breach corpus alongside the FiveM corpus');
-  assert.deepEqual(planModules('license:0123456789abcdef0123456789abcdef0123', 'username', DEFAULT_OPTS, ['FiveM', 'Username']).map((m) => m.name), ['InfoSight · FiveM'],
-    'identifier shapes keep the FiveM corpus alone — the username corpus would only reject them');
-  assert.deepEqual(planModules('https://forum.cfx.re/u/someone', 'username', DEFAULT_OPTS, ['FiveM', 'Username']).map((m) => m.name), ['InfoSight · FiveM'],
-    'cfx.re links are FiveM-corpus queries, not handle queries');
+  /* The focused platform rows (FiveM, Twitch, YouTube channel, Telegram,
+     Linktree, SoundCloud) were removed with their pages and APIs: no
+     adapter remains to schedule for them. */
+  for (const removed of ['Twitch', 'YouTube', 'Telegram', 'Linktree', 'SoundCloud', 'FiveM']) {
+    assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, [removed]).map((m) => m.name), [],
+      `the removed ${removed} row schedules nothing`);
+  }
+  assert.ok(!planModules('sample', 'username', DEFAULT_OPTS).some((m) => /FiveM/.test(m.name)),
+    'no FiveM breach source survives in the default username plan');
   assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['Bluesky']).map((m) => m.name), ['Bluesky'],
     'the Bluesky row runs the existing account check only');
   const defaultUsername = planModules('sample', 'username', DEFAULT_OPTS).map((m) => m.name);
   for (const adapter of ['Twitch', 'Telegram', 'Linktree', 'SoundCloud'])
     assert.ok(!defaultUsername.includes(adapter), `${adapter} stays out of default username lookups`);
   const shellSrc = await readFile('src/components/console/Shell.tsx', 'utf8');
-  for (const id of ['phone', 'fivem', 'bluesky', 'twitch', 'ytchannel', 'telegram', 'linktree', 'soundcloud'])
-    assert.ok(shellSrc.includes(`id: "${id}"`), `sidebar row for ${id}`);
+  assert.ok(shellSrc.includes('id: "phone"'), 'sidebar row for phone');
+  for (const id of ['fivem', 'bluesky', 'twitch', 'ytchannel', 'telegram', 'linktree', 'soundcloud'])
+    assert.ok(!shellSrc.includes(`id: "${id}"`), `sidebar row for ${id} is gone`);
   const consoleSrc = await readFile('src/components/console/Console.tsx', 'utf8');
-  for (const id of ['phone', 'fivem', 'bluesky', 'twitch', 'ytchannel', 'telegram', 'linktree', 'soundcloud'])
-    assert.ok(consoleSrc.includes(`view === "${id}"`), `route for ${id}`);
+  assert.ok(consoleSrc.includes('view === "phone"'), 'route for phone');
+  for (const id of ['fivem', 'bluesky', 'twitch', 'ytchannel', 'telegram', 'linktree', 'soundcloud'])
+    assert.ok(!consoleSrc.includes(`view === "${id}"`), `route for ${id} is gone`);
   const searchSrc = await readFile('src/components/console/SearchView.tsx', 'utf8');
   assert.ok(searchSrc.includes('createPortal'), 'type menu portals out of the clipping scroll container');
   assert.ok(searchSrc.includes('window.innerHeight - h - 8'), 'type menu clamps inside the viewport');
   const platformViewsSrc = await readFile('src/components/console/PlatformViews.tsx', 'utf8');
-  assert.ok(platformViewsSrc.includes('FiveM lookups are disabled') && platformViewsSrc.includes('unknown module'),
-    'the FiveM row stays honestly retired while the provider publishes no FiveM module');
+  for (const removedView of ['FiveMView', 'TwitchView', 'BlueskyView', 'YoutubeChannelView', 'TelegramView', 'LinktreeView', 'SoundcloudView']) {
+    assert.ok(!platformViewsSrc.includes(`export function ${removedView}`), `${removedView} is fully removed`);
+  }
   const storeDefaultSrc = await readFile('src/lib/store.tsx', 'utf8');
   assert.ok(storeDefaultSrc.includes('useState("home")'), 'the workspace opens on the dashboard home');
   assert.ok(consoleSrc.includes('view === "home"') && consoleSrc.includes('HomeView'), 'home routes to the dashboard view');
@@ -1510,7 +1489,7 @@ try {
       assert.ok(tabsSrc.includes(label), `workspace tab ${label}`);
     }
     assert.ok(/tabOf/.test(tabsSrc), 'tabs classify modules through the shared helper');
-    assert.ok(searchSrc.includes('Find anyone behind any account') && searchSrc.includes('Autonomous identity resolution'),
+    assert.ok(searchSrc.includes('See through every alias') && searchSrc.includes('Autonomous identity resolution'),
       'landing hero states the headline and mission line');
     assert.ok(searchSrc.includes('Authorized research workspace'),
       'the hero keeps its accessible workspace label');
@@ -1742,11 +1721,23 @@ try {
     const styles = await readFile('src/index.css', 'utf8');
     assert.ok(/intelz-panel/.test(ui) && /intelz-control/.test(ui) && /\.anim-card/.test(styles) && /prefers-reduced-motion/.test(styles), 'shared UI motion stays consistent and honors reduced-motion preferences');
     const landing = await readFile('src/components/Landing.tsx', 'utf8');
-    assert.ok(/ArcGlow/.test(landing) && /font-serif/.test(landing) && /Access workspace/.test(landing), 'the landing is the pixel-arc serif hero with a single workspace CTA');
+    assert.ok(/ArcGlow/.test(landing) && /font-serif/.test(landing) && /See through/.test(landing) && /Inside/.test(landing), 'the landing is the animated pixel-arc serif hero with the Inside CTA');
     assert.ok(/Breach lookup/.test(landing) && /go\("breach"\)/.test(landing) && !/bg-emerald-300|animate-ping|shadow-\[0_0_12px/.test(landing), 'home links directly to breach lookup and has no glowing status indicators');
-    assert.ok(/60 lookups\/day/.test(landing) && /10\/day/.test(landing), 'home presents the regular daily lookup limits');
-    assert.ok(/ownership access is unlimited/.test(landing) && !/guestPreview|free redacted email lookup|No account required/.test(landing), 'landing page describes licensed access without anonymous previews');
+    assert.ok(!/60 lookups/.test(landing) && !/Access workspace/.test(landing), 'the landing carries no limits caption and no retired CTA label');
+    assert.ok(!/Contact/.test(landing) && !/guestPreview|free redacted email lookup|No account required/.test(landing), 'the landing has no Contact affordance and no anonymous previews');
     assert.ok(landing.includes('go("home")') && !/Email preview/.test(landing), 'landing CTAs enter the licensed workspace dashboard');
+    assert.ok(/requestAnimationFrame/.test(landing), 'the horizon ring animates');
+    const indexSrc = await readFile('index.html', 'utf8');
+    assert.ok(indexSrc.includes('./infosight-mark.png') && !indexSrc.includes('intelz-guardian'), 'the favicon is the new InfoSight mark');
+    const uiSrc = await readFile('src/components/ui.tsx', 'utf8');
+    assert.ok(uiSrc.includes('infosight-mark.png') && !uiSrc.includes('intelz-guardian'), 'the workspace wordmark renders the new mark');
+    const enginePlan = await readFile('src/lib/engine.ts', 'utf8');
+    assert.ok(!enginePlan.includes('InfoSight · FiveM'), 'no FiveM breach source remains in the engine');
+    const traceRouteSrc = await readFile('src/lib/trace-routing.ts', 'utf8');
+    assert.ok(!/fivem/.test(traceRouteSrc), 'natural-language routing carries no FiveM branch');
+    const shellBrandSrc = await readFile('src/components/console/Shell.tsx', 'utf8');
+    assert.ok(shellBrandSrc.includes('v2.45'), 'the changelog ships the mark and platform-retirement entry');
+    assert.ok(shellBrandSrc.includes('bg-[#8b5cf6]/[.16]') && shellBrandSrc.includes('border-[#8b5cf6]/45'), 'sidebar active row and breadcrumb carry the violet accent');
     assert.ok(/<form className="flex flex-col gap-2 sm:flex-row" onSubmit=/.test(view) && /<Btn type="submit" kind="solid"/.test(view) && !/onClick=\{runEmail\}/.test(view), 'email exposure check is a real submit button and works on click or Enter');
     const dropdownStyles = await readFile('src/index.css', 'utf8');
     const graphParts = await readFile('src/components/console/ExposureGraphParts.tsx', 'utf8');
@@ -1778,6 +1769,9 @@ try {
     const agentLanguage = await readFile('src/lib/agent-language.ts', 'utf8');
     assert.ok(/reserveLookup\(\"agent\"\)/.test(agentOnly), 'Intel Agent consumes its dedicated daily quota');
     assert.ok(/10 \/ day/.test(agentOnly), 'Intel Agent displays its daily quota');
+    assert.ok(!agentView.includes('Tell me what to check'), 'the removed Intel Agent sub line stays gone');
+    assert.ok(agentOnly.includes('Good day — I am Intel Agent'), 'the agent opens with the sharper brief');
+    assert.ok(agentOnly.includes('text-[15px]'), 'agent messages use the roomier type scale');
     const authScreen = await readFile('src/components/LicenseGate.tsx', 'utf8');
     assert.ok(/ownership-key/.test(authScreen) && /required=\{!ownershipKey.trim\(\)\}/.test(authScreen) && /animate-\[intelz-enter_/.test(authScreen) && /radial-gradient/.test(authScreen), 'authorization supports an optional owner key with matching glow and entrance motion');
     assert.ok(/Ownership key<\/label>/.test(authScreen) && !/unlimited access/i.test(authScreen), 'ownership label does not include the removed unlimited-access text');
