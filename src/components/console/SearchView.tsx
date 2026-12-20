@@ -124,9 +124,9 @@ function HomeStats({ history }: { history: HistoryRow[] }) {
     });
   };
   const cBuckets = creditBuckets();
-  const cMax = Math.max(1, ...cBuckets.map((b) => b.n));
+  const cMax = Math.max(3, ...cBuckets.map((b) => b.n));
   const cTicks = [...new Set([cMax, Math.round(cMax * 2 / 3), Math.round(cMax / 3), 0])];
-  const todayLabel = new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  const todayLabel = `${new Date().toLocaleDateString(undefined, { weekday: "short" })} ${new Date().getDate()} ${new Date().toLocaleDateString(undefined, { month: "short" })}`;
 
   /* ---- card C: scans line over the selected span ---- */
   const scanSeries = (): Array<{ label: string; n: number }> => {
@@ -146,8 +146,8 @@ function HomeStats({ history }: { history: HistoryRow[] }) {
     });
   };
   const sPoints = scanSeries();
-  const sMax = Math.max(1, ...sPoints.map((p) => p.n));
-  const sTicks = [...new Set([sMax, Math.round(sMax / 2), 0])];
+  const sMax = Math.max(3, ...sPoints.map((p) => p.n));
+  const sTicks = [...new Set([sMax, Math.round(sMax * 2 / 3), Math.round(sMax / 3), 0])];
   const sCount = within(SPANS[scanRange]).length;
   const scanTitle = scanRange === "weekly" ? "Scans last 7 days" : scanRange === "monthly" ? "Scans last 30 days" : "Scans this year";
   const sTickIdx = sPoints.length <= 7
@@ -204,11 +204,11 @@ function HomeStats({ history }: { history: HistoryRow[] }) {
   const card = "rounded-2xl border border-ink-800 bg-ink-900 p-5";
 
   return (
-    <section aria-label="Usage overview" className="mt-8 grid gap-3 md:grid-cols-2">
+    <section aria-label="Usage overview" className="mt-8 grid gap-3 md:grid-cols-5">
       {/* A — search types */}
-      <div className={`${card} flex min-h-[280px] flex-col`}>
+      <div className={`${card} flex min-h-[320px] flex-col md:col-span-2`}>
         <div className="flex items-start justify-between gap-3">
-          <div className="text-[12.5px] font-medium text-ink-200">Search types</div>
+          <div className="text-[13px] font-medium text-ink-200">Search types</div>
           {pills(typeRange, setTypeRange)}
         </div>
         <div className="flex flex-1 items-center justify-between gap-6 pt-4">
@@ -237,9 +237,9 @@ function HomeStats({ history }: { history: HistoryRow[] }) {
       </div>
 
       {/* B — credits spent */}
-      <div className={`${card} flex min-h-[280px] flex-col`}>
+      <div className={`${card} flex min-h-[320px] flex-col md:col-span-3`}>
         <div className="flex items-start justify-between gap-3">
-          <div className="text-[12.5px] font-medium text-ink-200">Credits spent</div>
+          <div className="text-[13px] font-medium text-ink-200">Credits spent</div>
           {pills(creditRange, setCreditRange)}
         </div>
         <div className="mt-3 flex items-baseline gap-2">
@@ -247,20 +247,20 @@ function HomeStats({ history }: { history: HistoryRow[] }) {
           <span className="text-[11px] text-ink-500">{todayLabel}</span>
         </div>
         <div className="relative mt-4 flex h-[150px] flex-1 gap-2">
-          <div className="flex w-4 flex-col justify-between pb-5 text-right font-mono text-[9px] text-ink-600">
+          <div className="flex w-5 flex-col justify-between pb-5 text-right font-mono text-[10.5px] text-ink-600">
             {cTicks.map((t) => <span key={t}>{t}</span>)}
           </div>
-          <div className="flex flex-1 gap-2">
+          <div className="flex flex-1 gap-[7.5%]">
             {cBuckets.map((b, i) => (
               <div key={i} className="flex h-full flex-1 flex-col items-center gap-1.5">
-                <div className="relative w-full flex-1 overflow-hidden rounded-md bg-white/[0.04]">
+                <div className="relative w-full flex-1 overflow-hidden rounded-[10px] bg-white/[0.04]">
                   <div
-                    className="absolute inset-x-0 bottom-0 rounded-md bg-[#8b5cf6]/85"
+                    className="absolute inset-x-0 bottom-0 rounded-[10px] bg-[#8b5cf6]/85"
                     style={{ height: b.n ? `${Math.max(6, (b.n / cMax) * 100)}%` : "0%" }}
                     title={`${b.n}`}
                   />
                 </div>
-                <span className="text-[9px] leading-none text-ink-600">{b.label}</span>
+                <span className="text-[10.5px] leading-none text-ink-600">{b.label}</span>
               </div>
             ))}
           </div>
@@ -271,21 +271,21 @@ function HomeStats({ history }: { history: HistoryRow[] }) {
       </div>
 
       {/* C — scans line */}
-      <div className={`${card} flex min-h-[280px] flex-col`}>
+      <div className={`${card} flex min-h-[320px] flex-col md:col-span-3`}>
         <div className="flex items-start justify-between gap-3">
-          <div className="text-[12.5px] font-medium text-ink-200">{scanTitle}</div>
+          <div className="text-[13px] font-medium text-ink-200">{scanTitle}</div>
           {pills(scanRange, setScanRange)}
         </div>
         <div className="mt-3 font-disp text-[34px] font-semibold leading-none text-white">{sCount}</div>
         <div className="relative mt-4 flex h-[150px] flex-1 gap-2">
-          <div className="flex w-4 flex-col justify-between pb-5 text-right font-mono text-[9px] text-ink-600">
+          <div className="flex w-5 flex-col justify-between pb-5 text-right font-mono text-[10.5px] text-ink-600">
             {sTicks.map((t) => <span key={t}>{t}</span>)}
           </div>
           <div className="relative flex-1 pb-5">
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-x-0 top-0 h-[calc(100%-20px)] w-full" aria-hidden="true">
               <polyline points={linePts} fill="none" stroke="#8b5cf6" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
             </svg>
-            <div className="absolute inset-x-0 bottom-0 flex justify-between font-mono text-[9px] text-ink-600">
+            <div className="absolute inset-x-0 bottom-0 flex justify-between font-mono text-[10.5px] text-ink-600">
               {sTickIdx.map((i) => <span key={i}>{sPoints[i]?.label}</span>)}
             </div>
             {sCount === 0 && (
@@ -296,8 +296,8 @@ function HomeStats({ history }: { history: HistoryRow[] }) {
       </div>
 
       {/* D — searches this year */}
-      <div className={`${card} flex min-h-[280px] flex-col`}>
-        <div className="text-[12.5px] font-medium text-ink-200">Searches this year</div>
+      <div className={`${card} flex min-h-[320px] flex-col md:col-span-2`}>
+        <div className="text-[13px] font-medium text-ink-200">Searches this year</div>
         <div className="mt-3 font-disp text-[34px] font-semibold leading-none text-white">{yearHistory.length}</div>
         <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
           {yearChips.map(({ value, label }) => (

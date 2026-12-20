@@ -1789,6 +1789,18 @@ try {
     assert.ok(!homeLeanSrc.includes('Expand for details') && !homeLeanSrc.includes('Research tools'),
       'the tool list drops the eyebrow and hint row');
     assert.ok(shellBrandSrc.includes('v2.48'), 'the changelog ships the minimal-mark and declutter entry');
+
+    // --- zorela-fidelity round: checkerboard grid, slim airy columns,
+    // four-tick axes and the reference date line on the usage cards. ---
+    assert.ok(homeLeanSrc.includes('md:grid-cols-5') && homeLeanSrc.includes('md:col-span-2') && homeLeanSrc.includes('md:col-span-3'),
+      'the usage grid is the reference checkerboard (narrow|wide, wide|narrow)');
+    assert.ok(homeLeanSrc.includes('gap-[7.5%]') && homeLeanSrc.includes('rounded-[10px]'),
+      'chart columns are slim and airy with the reference radius');
+    assert.ok((homeLeanSrc.match(/Math\.max\(3,/g) || []).length >= 2,
+      'both chart axes floor at a four-tick scale');
+    assert.ok(homeLeanSrc.includes('min-h-[320px]') && homeLeanSrc.includes('${new Date().getDate()}'),
+      'cards carry the reference height and the day-first date line');
+    assert.ok(shellBrandSrc.includes('v2.49'), 'the changelog ships the zorela-fidelity entry');
     assert.ok(shellBrandSrc.includes('bg-[#8b5cf6]/[.16]') && shellBrandSrc.includes('border-[#8b5cf6]/45'), 'sidebar active row and breadcrumb carry the violet accent');
     assert.ok(/<form className="flex flex-col gap-2 sm:flex-row" onSubmit=/.test(view) && /<Btn type="submit" kind="solid"/.test(view) && !/onClick=\{runEmail\}/.test(view), 'email exposure check is a real submit button and works on click or Enter');
     const dropdownStyles = await readFile('src/index.css', 'utf8');
