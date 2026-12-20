@@ -1453,8 +1453,8 @@ try {
   assert.ok(searchSrc.includes('createPortal'), 'type menu portals out of the clipping scroll container');
   assert.ok(searchSrc.includes('window.innerHeight - h - 8'), 'type menu clamps inside the viewport');
   const platformViewsSrc = await readFile('src/components/console/PlatformViews.tsx', 'utf8');
-  assert.ok(platformViewsSrc.includes('only={["FiveM", "Username"]}'),
-    'the FiveM row requests the username breach corpus alongside its own');
+  assert.ok(platformViewsSrc.includes('FiveM lookups are disabled') && platformViewsSrc.includes('unknown module'),
+    'the FiveM row stays honestly retired while the provider publishes no FiveM module');
 
   /* Profile-page reads: the page-meta reader must accept the HTML head it
      parses, and the first-party relay must allowlist the platform hosts the

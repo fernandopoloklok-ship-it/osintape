@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Gamepad2, Bird, MonitorPlay, Play, Send, Cloud, Leaf, Phone } from "lucide-react";
+import { Gamepad2, Bird, MonitorPlay, Play, Send, Cloud, Leaf, Phone, AlertTriangle } from "lucide-react";
 import { Seg } from "../ui";
 import { DiscordGlyph, RobloxGlyph, TikTokGlyph, GithubGlyph, RedditGlyph } from "../ui";
 import { ViewHead } from "./Shell";
@@ -84,16 +84,36 @@ export function PhoneView() {
 }
 
 export function FiveMView() {
-  /* "Username" joins the filter so a plain handle also runs the general
-     username breach corpus — that is where credential rows for a handle come
-     from. planModules drops it again for identifier/link shapes it would only
-     reject; discord: IDs additionally get the Discord corpus. */
+  /* Retired: the lookup provider's API has no FiveM module. Their published
+     catalogue is 20 ids (me…register) and their docs never mention
+     fivem/cfx/gta — every FiveM query died on their own quoted
+     "unknown module" 400. The proxy keeps its catalogue self-heal
+     (api/kryptonite.ts); re-enable this row the day they publish a FiveM id. */
   return (
     <div>
-      <Head icon={<Gamepad2 size={18} />} title="FiveM" sub="Handle, license / discord / steam identifiers, cfx.re profile links · source-labeled corpus rows" />
-      <Runner type="username" only={["FiveM", "Username"]} label="handle"
-        placeholder="FiveM handle, identifier, or cfx.re profile link"
-        examples={["license:0123456789abcdef0123456789abcdef0123", "discord:175928847299117063", "https://forum.cfx.re/u/username"]} />
+      <Head icon={<Gamepad2 size={18} />} title="FiveM" sub="Not offered by the lookup provider · tool retired" />
+      <div className="mx-auto max-w-[720px]">
+        <div className="zore-card relative overflow-hidden rounded-2xl border border-ink-700 bg-ink-900 p-5">
+          <div className="flex items-start gap-3">
+            <AlertTriangle size={16} className="text-amberish mt-0.5 shrink-0" />
+            <div className="min-w-0 space-y-3 text-[13px] leading-relaxed text-ink-300">
+              <p>
+                <span className="text-ink-100 font-medium">FiveM lookups are disabled.</span>{" "}
+                The lookup provider&rsquo;s API publishes 20 modules — username, email,
+                phone, ip, domain, roblox, minecraft, telegram and more — and none of
+                them cover FiveM. Their documentation never mentions fivem, cfx, or gta,
+                so every query would come back rejected with their own reason:
+                <span className="font-mono text-amberish"> unknown module</span>.
+              </p>
+              <p className="text-ink-500 text-[12px]">
+                Nothing runs from this page, so no lookup quota is spent here. If the
+                provider ever adds a FiveM module, this tool re-enables with no further
+                change.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
