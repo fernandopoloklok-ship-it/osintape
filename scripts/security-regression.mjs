@@ -83,7 +83,7 @@ try {
     && KRYPTONITE_MODULES.some(({ id }) => id === 'roblox') && KRYPTONITE_MODULES.some(({ id }) => id === 'fivem')
     && KRYPTONITE_MODULES.some(({ id }) => id === 'domain')
     && !KRYPTONITE_MODULES.some(({ id }) => id === 'password'),
-    'the Intel Agent mode list stays metadata-focused; password checks keep their dedicated IntelZ tab');
+    'the Intel Agent mode list stays metadata-focused; password checks keep their dedicated InfoSight tab');
   let emailLookupUrl = '';
   globalThis.fetch = async url => {
     emailLookupUrl = String(url);
@@ -354,7 +354,7 @@ try {
 
     process.env.KRYP_API_KEY = 'KRYP-' + 'TESTFIXTUREONLY'.repeat(2) + 'ABCDEFGHIJ';
     const noLicense = await call({ module: 'email', q: 'a@b.co' }, { headers: { authorization: undefined } });
-    assert.equal(noLicense.code, 401, 'IntelZ lookups require a valid license session');
+    assert.equal(noLicense.code, 401, 'InfoSight lookups require a valid license session');
     assert.equal(upstreamCalls, 0, 'unauthenticated lookups never reach the provider');
     process.env.KRYP_API_BASE = 'https://www.kryptonite.wtf/api/v1';
 
@@ -382,7 +382,7 @@ try {
       'no CORS grant is emitted for a header-less call');
     assert.equal(headerlessUpstream, 1);
 
-    // Password search is validated locally, then forwarded to IntelZ — the
+    // Password search is validated locally, then forwarded to InfoSight — the
     // password lookup's only corpus. Minecraft stays refused outright.
     const beforePassword = headerlessUpstream;
     const badPassword = await call({ module: 'password', q: 'a' });
@@ -390,10 +390,10 @@ try {
     assert.ok(/at least 2 characters/.test(badPassword.body.error), 'the password rejection states the length rule');
     const refusedMinecraft = await call({ module: 'minecraft', q: 'example' });
     assert.equal(refusedMinecraft.code, 400, 'minecraft must be refused by the proxy');
-    assert.equal(headerlessUpstream, beforePassword, 'invalid or refused modules must not reach IntelZ');
+    assert.equal(headerlessUpstream, beforePassword, 'invalid or refused modules must not reach InfoSight');
     const goodPassword = await call({ module: 'password', q: 'example' });
     assert.equal(goodPassword.code, 502, 'a well-formed password is forwarded upstream');
-    assert.equal(headerlessUpstream, beforePassword + 1, 'password reaches IntelZ like every other enabled module');
+    assert.equal(headerlessUpstream, beforePassword + 1, 'password reaches InfoSight like every other enabled module');
 
     // Phone is a metadata module: validated locally, then forwarded upstream.
     const badPhone = await call({ module: 'phone', q: 'abc' });
@@ -402,7 +402,7 @@ try {
     const forwardedBefore = headerlessUpstream;
     const goodPhone = await call({ module: 'phone', q: '+639171234567' });
     assert.equal(goodPhone.code, 502, 'a well-formed phone number is forwarded upstream');
-    assert.equal(headerlessUpstream, forwardedBefore + 1, 'phone reaches IntelZ like other metadata modules');
+    assert.equal(headerlessUpstream, forwardedBefore + 1, 'phone reaches InfoSight like other metadata modules');
 
     // Validation per module — and the rejection must say what to fix, not just
     // "invalid query", which reads like a broken module.
@@ -427,14 +427,14 @@ try {
     const beforeDiscord = headerlessUpstream;
     const goodDiscord = await call({ module: 'discord', q: '175928847299117063' });
     assert.equal(goodDiscord.code, 502, 'a well-formed Discord ID is forwarded upstream');
-    assert.equal(headerlessUpstream, beforeDiscord + 1, 'discord reaches IntelZ like other metadata modules');
+    assert.equal(headerlessUpstream, beforeDiscord + 1, 'discord reaches InfoSight like other metadata modules');
     const badRoblox = await call({ module: 'roblox', q: '!!' });
     assert.equal(badRoblox.code, 400, 'roblox usernames are validated before forwarding');
     assert.ok(/Roblox username/.test(badRoblox.body.error), 'the roblox rejection states the handle rule');
     const beforeRoblox = headerlessUpstream;
     const goodRoblox = await call({ module: 'roblox', q: 'builderman' });
     assert.equal(goodRoblox.code, 502, 'a well-formed Roblox username is forwarded upstream');
-    assert.equal(headerlessUpstream, beforeRoblox + 1, 'roblox reaches IntelZ like other metadata modules');
+    assert.equal(headerlessUpstream, beforeRoblox + 1, 'roblox reaches InfoSight like other metadata modules');
     const beforeFivem = headerlessUpstream;
     const badFivem = await call({ module: 'fivem', q: '!!' });
     assert.equal(badFivem.code, 400, 'FiveM handles are validated before forwarding');
@@ -464,7 +464,7 @@ try {
     const beforeDomain = headerlessUpstream;
     const goodDomain = await call({ module: 'domain', q: 'example.com' });
     assert.equal(goodDomain.code, 502, 'a well-formed domain is forwarded upstream');
-    assert.equal(headerlessUpstream, beforeDomain + 1, 'domain reaches IntelZ like other metadata modules');
+    assert.equal(headerlessUpstream, beforeDomain + 1, 'domain reaches InfoSight like other metadata modules');
     // An out-of-range octet is called out.
     const badIp = await call({ module: 'ip', q: '999.1.1.1' });
     assert.equal(badIp.code, 400);
@@ -500,7 +500,7 @@ try {
     }
 
     // An upstream 400 relayed with no help is the "invalid username query"
-    // the operator saw. The relay must quote IntelZ and say what the
+    // the operator saw. The relay must quote InfoSight and say what the
     // module accepts, so the message names the fix.
     const savedFetch = globalThis.fetch;
     globalThis.fetch = async () => ({ ok: false, status: 400, json: async () => ({ error: 'invalid query' }) });
@@ -510,7 +510,7 @@ try {
       'an upstream 400 explains the accepted shape instead of being relayed bare');
     assert.ok(!/^invalid query$/.test(relayed400.body.error), 'the bare upstream string is not the whole message');
 
-    // Our own give-up must not be attributed to IntelZ: a 504 with no
+    // Our own give-up must not be attributed to InfoSight: a 504 with no
     // upstream body means this proxy hit its own attempt cap after retrying.
     globalThis.fetch = async () => ({ ok: false, status: 504, json: async () => ({}) });
     const gaveUp = await call({ module: 'username', q: 'abcdef' });
@@ -790,7 +790,7 @@ try {
     const source = await readFile(new URL(`../${path}`, import.meta.url), 'utf8').catch(() => '');
     if (keyPattern.test(source)) keyFiles.push(path);
   }
-  assert.deepEqual(keyFiles, [], 'no IntelZ licence-shaped value may be committed in tracked files');
+  assert.deepEqual(keyFiles, [], 'no InfoSight licence-shaped value may be committed in tracked files');
   const krypClient = await readFile('src/lib/kryptonite.ts', 'utf8');
   assert.ok(/module === "roblox" \|\| module === "fivem"/.test(krypClient), 'slow FiveM searches use the slow browser cap that matches the proxy budget');
   assert.ok(!/KRYP-[A-Z0-9]{10,}/.test(krypClient), 'no licence key hardcoded in the client module');
@@ -935,12 +935,12 @@ try {
   assert.equal(isAgentConfirmation('hindi'), 'no');
   assert.equal(isAgentConfirmation('はい'), 'yes');
   const usernamePlan = planModules('sample', 'username', DEFAULT_OPTS);
-  assert.deepEqual(usernamePlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase', 'IntelZ · Username', 'IntelZ · Roblox', 'IntelZ · FiveM'],
+  assert.deepEqual(usernamePlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase', 'InfoSight · Username', 'InfoSight · Roblox', 'InfoSight · FiveM'],
     'username lookups include source-backed platform checks plus username, Roblox and FiveM breach sources');
   const accountPlan = planModules('sample', 'accounts', DEFAULT_OPTS);
-  assert.deepEqual(accountPlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase', 'IntelZ · Username', 'IntelZ · FiveM'],
-    'social-account mode checks real public profile sources including TikTok and the IntelZ breach source');
-  assert.ok(accountPlan.some((module) => /intelz/i.test(module.name)), 'account lookups surface breach/credentials instead of staying corpus-free');
+  assert.deepEqual(accountPlan.map((module) => module.name), ['GitHub', 'GitLab', 'Reddit', 'Bluesky', 'TikTok', 'Roblox', 'Keybase', 'InfoSight · Username', 'InfoSight · FiveM'],
+    'social-account mode checks real public profile sources including TikTok and the InfoSight breach source');
+  assert.ok(accountPlan.some((module) => /infosight/i.test(module.name)), 'account lookups surface breach/credentials instead of staying corpus-free');
   assert.equal(normalize('@sample', 'accounts'), 'sample', 'account mode normalizes the @ prefix');
   assert.equal(normalize('@sample', 'username'), 'sample', 'automatic username mode accepts the @ prefix');
   assert.equal(normalize('https://www.tiktok.com/@sample?lang=en', 'accounts'), 'sample', 'account mode extracts handles from profile URLs');
@@ -950,20 +950,20 @@ try {
   assert.notEqual(detectType('175928847299117063'), 'phone', 'long digit strings like Discord snowflakes are not mistaken for phone numbers');
   assert.equal(normalize('+63 917 123 4567', 'phone'), '+639171234567', 'phone normalize canonicalizes to E.164');
   const phonePlanNames = planModules('+639171234567', 'phone', DEFAULT_OPTS).map((module) => module.name);
-  assert.deepEqual(phonePlanNames, ['number intel', 'IntelZ · Phone', 'exposure pivots', 'dorks'],
-    'phone trace runs offline intel, the IntelZ phone module, and hand-off pivots');
+  assert.deepEqual(phonePlanNames, ['number intel', 'InfoSight · Phone', 'exposure pivots', 'dorks'],
+    'phone trace runs offline intel, the InfoSight phone module, and hand-off pivots');
   const phoneNoBreach = planModules('+639171234567', 'phone', { ...DEFAULT_OPTS, breach: false }).map((module) => module.name);
-  assert.ok(!phoneNoBreach.some((name) => /intelz/i.test(name)), 'breach toggle disables the IntelZ phone branch');
+  assert.ok(!phoneNoBreach.some((name) => /infosight/i.test(name)), 'breach toggle disables the InfoSight phone branch');
   assert.ok(phoneNoBreach.includes('number intel'), 'offline number intel is not a breach source');
   const phoneIntel = await planModules('+639171234567', 'phone', DEFAULT_OPTS, ['number intel'])[0].run();
   assert.equal(phoneIntel.status, 'ok', 'offline number intel parses a valid E.164 number');
   assert.ok(phoneIntel.rows.some((row) => /Philippines/.test(String(row.v))), 'number intel names the region from numbering-plan metadata');
   // Every remaining lookup plan surfaces breach/credentials through its
-  // dedicated IntelZ module — including IP, Discord and domain.
+  // dedicated InfoSight module — including IP, Discord and domain.
   for (const [query, type, module] of [
-    ['8.8.8.8', 'ip', 'IntelZ · IP'],
-    ['123456789012345678', 'discord', 'IntelZ · Discord'],
-    ['google.com', 'domain', 'IntelZ · Domain'],
+    ['8.8.8.8', 'ip', 'InfoSight · IP'],
+    ['123456789012345678', 'discord', 'InfoSight · Discord'],
+    ['google.com', 'domain', 'InfoSight · Domain'],
   ]) {
     assert.ok(planModules(query, type, DEFAULT_OPTS).some((m) => m.name === module),
       `${type} lookups include ${module}`);
@@ -974,10 +974,10 @@ try {
   assert.equal(detectType('torvalds'), 'username', 'a single handle still detects as a username');
   assert.equal(normalize('  Ada   Lovelace ', 'name'), 'Ada Lovelace', 'name normalize collapses spacing');
   const namePlan = planModules('Ada Lovelace', 'name', DEFAULT_OPTS).map((module) => module.name);
-  assert.deepEqual(namePlan, ['IntelZ · Name', 'IntelZ · Profiles', 'dorks'],
-    'full-name identity lookup runs the IntelZ name module, the social profile fan-out, and site dorks');
+  assert.deepEqual(namePlan, ['InfoSight · Name', 'InfoSight · Profiles', 'dorks'],
+    'full-name identity lookup runs the InfoSight name module, the social profile fan-out, and site dorks');
   const nameNoBreach = planModules('Ada Lovelace', 'name', { ...DEFAULT_OPTS, breach: false }).map((module) => module.name);
-  assert.deepEqual(nameNoBreach, ['dorks'], 'breach toggle disables the IntelZ name branch');
+  assert.deepEqual(nameNoBreach, ['dorks'], 'breach toggle disables the InfoSight name branch');
   const nameDorks = await planModules('Ada Lovelace', 'name', DEFAULT_OPTS, ['dorks'])[0].run();
   assert.ok(nameDorks.rows.some((row) => /site:facebook\.com/.test(String(row.v))), 'name dorks target Facebook directly');
   assert.ok(nameDorks.rows.some((row) => /site:instagram\.com/.test(String(row.v))), 'name dorks target Instagram directly');
@@ -1052,7 +1052,7 @@ try {
   const profilePivots = await planModules('sample@example.org', 'email', DEFAULT_OPTS, ['handle sweep'])[0].run();
   assert.equal(profilePivots.title, 'Profile pivots');
   assert.ok(!/probable|no signal|presence/i.test(JSON.stringify(profilePivots)), 'manual profile links do not invent account-presence evidence');
-  assert.ok(plannedEmailSources.some((name) => /intelz/i.test(name)), 'email Tracer includes IntelZ');
+  assert.ok(plannedEmailSources.some((name) => /infosight/i.test(name)), 'email Tracer includes InfoSight');
   assert.ok(!plannedEmailSources.some((name) => /hibp|xposedornot/i.test(name)), 'email lookups do not query HIBP or XposedOrNot');
   assert.ok(KRYPTONITE_MODULES.some(({ id }) => id === 'email') && KRYPTONITE_MODULES.some(({ id }) => id === 'discord')
     && KRYPTONITE_MODULES.some(({ id }) => id === 'roblox') && KRYPTONITE_MODULES.some(({ id }) => id === 'fivem')
@@ -1071,19 +1071,19 @@ try {
       profile: { username: 'sample', display_name: 'Sample profile' },
     }) };
   };
-  const usernameResult = await usernamePlan.find((module) => module.name === 'IntelZ · Username').run();
+  const usernameResult = await usernamePlan.find((module) => module.name === 'InfoSight · Username').run();
   assert.ok(usernameRequest.includes('module=username') && usernameRequest.includes('q=sample'),
-    'username lookup makes a single request to the IntelZ username module');
-  assert.equal(usernameResult.title, 'IntelZ · Username');
-  assert.equal(usernameResult.source, 'IntelZ');
+    'username lookup makes a single request to the InfoSight username module');
+  assert.equal(usernameResult.title, 'InfoSight · Username');
+  assert.equal(usernameResult.source, 'InfoSight');
   assert.equal(usernameResult.list.length, 0, 'username evidence avoids dumping raw JSON strings into the generic list renderer');
   const leakEvidence = usernameResult.kryptoniteEvidence.groups.find((group) => group.name === 'Leak corpus');
   assert.ok(leakEvidence?.records[0].fields.some((field) => field.label === 'Email' && field.value === 'sample@example.org'),
-    'IntelZ leak/corpus records are rendered as readable fields');
+    'InfoSight leak/corpus records are rendered as readable fields');
   assert.deepEqual(leakEvidence?.records[0].fields.map((field) => field.label).slice(0, 2), ['Username', 'Email'],
     'record fields are normalized, deduplicated, and sorted for scanning');
   assert.ok(usernameResult.kryptoniteEvidence.profiles.some((profile) => profile.fields.some((field) => field.value === 'Sample profile')),
-    'IntelZ profile objects are rendered as structured profile details');
+    'InfoSight profile objects are rendered as structured profile details');
   // Email searches must produce the same sectioned evidence, never raw JSON rows.
   let emailIntelZRequest = '';
   globalThis.fetch = async (url) => {
@@ -1098,9 +1098,9 @@ try {
     }) };
   };
   const emailPlan = planModules('a@b.co', 'email', DEFAULT_OPTS);
-  const emailIntelZ = await emailPlan.find((module) => module.name === 'IntelZ · Email').run();
+  const emailIntelZ = await emailPlan.find((module) => module.name === 'InfoSight · Email').run();
   assert.ok(emailIntelZRequest.includes('module=email') && emailIntelZRequest.includes('q=a%40b.co'),
-    'email lookup requests the IntelZ email module');
+    'email lookup requests the InfoSight email module');
   assert.equal(emailIntelZ.list.length, 0, 'email evidence avoids dumping raw JSON strings into the generic list renderer');
   assert.ok(emailIntelZ.kryptoniteEvidence, 'email results carry structured sectioned evidence');
   const stealerGroup = emailIntelZ.kryptoniteEvidence.groups.find((group) => group.name === 'Stealer Logs');
@@ -1122,7 +1122,7 @@ try {
     ],
     platforms: [{ site: 'github', url: 'https://github.com/ada' }, { site: 'linkedin', url: 'https://linkedin.com/in/ada' }],
   }) });
-  const nameEvidenceResult = await planModules('Ada Lovelace', 'name', DEFAULT_OPTS).find((module) => module.name === 'IntelZ · Name').run();
+  const nameEvidenceResult = await planModules('Ada Lovelace', 'name', DEFAULT_OPTS).find((module) => module.name === 'InfoSight · Name').run();
   globalThis.fetch = priorAccountFetch;
   const foundAccounts = nameEvidenceResult.kryptoniteEvidence.accounts;
   assert.equal(foundAccounts.length, 3, 'account-shaped hits are extracted as dedicated account cards');
@@ -1143,25 +1143,25 @@ try {
 
   // Advanced email trace: profile fan-out, chained name lookup, derived-handle probe.
   const emailTraceNames = emailPlan.map((module) => module.name);
-  assert.ok(emailTraceNames.includes('IntelZ · Profiles') && emailTraceNames.includes('IntelZ · Name'),
+  assert.ok(emailTraceNames.includes('InfoSight · Profiles') && emailTraceNames.includes('InfoSight · Name'),
     'email trace fans out to profile and name branches');
   assert.ok(emailTraceNames.some((name) => /TikTok/.test(name)), 'email trace includes a derived-handle TikTok probe');
   const chainRequests = [];
   const mockFetch = globalThis.fetch;
   globalThis.fetch = async (url) => { chainRequests.push(String(url)); return mockFetch(url); };
-  const nameTrace = await emailPlan.find((module) => module.name === 'IntelZ · Name').run();
-  assert.equal(nameTrace.title, 'IntelZ · Name', 'name branch runs after the email response captured a name');
+  const nameTrace = await emailPlan.find((module) => module.name === 'InfoSight · Name').run();
+  assert.equal(nameTrace.title, 'InfoSight · Name', 'name branch runs after the email response captured a name');
   assert.ok(chainRequests.some((url) => url.includes('module=name') && url.includes('q=Sample')),
-    'name trace queries the IntelZ name module with the name found in the email response');
+    'name trace queries the InfoSight name module with the name found in the email response');
   const profilePlan = planModules('sample@example.org', 'email', DEFAULT_OPTS);
-  const profileTrace = await profilePlan.find((module) => module.name === 'IntelZ · Profiles').run();
+  const profileTrace = await profilePlan.find((module) => module.name === 'InfoSight · Profiles').run();
   assert.ok(chainRequests.some((url) => url.includes('module=social') && url.includes('q=sample')),
     'profile fan-out queries the social module with the handle derived from the email local part');
   assert.ok((profileTrace.note ?? '').includes('derived'), 'profile fan-out labels its query as a derived candidate');
   const tiktokTrace = await profilePlan.find((module) => module.name === 'TikTok · derived').run();
   assert.ok((tiktokTrace.note ?? '').includes('derived'), 'derived-handle probes state that the handle was derived');
   const skipPlan = planModules('a@b.co', 'email', DEFAULT_OPTS);
-  const skippedName = await skipPlan.find((module) => module.name === 'IntelZ · Name').run();
+  const skippedName = await skipPlan.find((module) => module.name === 'InfoSight · Name').run();
   assert.equal(skippedName.status, 'warn', 'name trace skips honestly when no name was captured');
   globalThis.fetch = originalFetch;
   assert.deepEqual(discordBadgeLabels({ badges: [{ id: 'premium', description: 'Nitro' }, { name: 'Server Booster' }] }), ['Nitro', 'Server Booster']);
@@ -1229,7 +1229,7 @@ try {
   // and username site dorks directly off the resolved profile handle.
   {
     const planNames = planModules('1493732069170479196', 'discord', DEFAULT_OPTS).map((m) => m.name);
-    assert.deepEqual(planNames, ['snowflake', 'discord profile', 'Possible identity', 'dorks', 'connected accounts', 'IntelZ · Discord', 'guild dorks'],
+    assert.deepEqual(planNames, ['snowflake', 'discord profile', 'Possible identity', 'dorks', 'connected accounts', 'InfoSight · Discord', 'guild dorks'],
       'discord plan runs identity and dorks right after the profile, alongside breach and connections');
     const chain = planModules('1493732069170479196', 'discord', DEFAULT_OPTS, ['discord profile', 'Possible identity']);
     assert.deepEqual(chain.map((m) => m.name), ['discord profile', 'Possible identity'], 'identity runs directly after the profile');
@@ -1376,7 +1376,7 @@ try {
   await import(breachFile.href);
   assert.equal(legacyBrowserSettings.has('seeing_eye_hibp_v1'), false, 'legacy browser-stored HIBP keys and proxy URLs are removed');
 
-  // Password lookups query the IntelZ proxy only — no third-party password
+  // Password lookups query the InfoSight proxy only — no third-party password
   // corpus, no hash prefixes. Returned records display values plainly.
   const passwordUrls = [];
   globalThis.fetch = async url => {
@@ -1395,7 +1395,7 @@ try {
   assert.ok(pwned.groups?.some(g => g.records.some(r => r.password === 'hunter2')),
     'returned password records display the value plainly');
   assert.ok(passwordUrls.length > 0 && passwordUrls.every(u => u.includes('/api/kryptonite') && u.includes('module=password')),
-    'password checks go through the IntelZ proxy only');
+    'password checks go through the InfoSight proxy only');
   assert.ok(!passwordUrls.some(u => /xposedornot|haveibeenpwned/i.test(u)),
     'no third-party password corpus is contacted');
 
@@ -1406,9 +1406,9 @@ try {
   assert.ok(/enter a password of at least 2 characters/.test(shortPw.result.rows[0].v),
     'the rejection states the length rule');
 
-  // Email source wiring: IntelZ remains enabled, legacy email breach checks are absent.
+  // Email source wiring: InfoSight remains enabled, legacy email breach checks are absent.
   const emailMods = planModules('a@b.co', 'email', DEFAULT_OPTS).map(m => m.name);
-  assert.ok(emailMods.some(name => /intelz/i.test(name)));
+  assert.ok(emailMods.some(name => /infosight/i.test(name)));
   assert.ok(!emailMods.some(name => /hibp|xposedornot/i.test(name)));
   const noBreach = planModules('a@b.co', 'email', { ...DEFAULT_OPTS, breach: false }).map(m => m.name);
   assert.ok(!noBreach.some(name => /kryptonite|hibp|xposedornot/i.test(name)));
@@ -1430,13 +1430,13 @@ try {
   assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['Telegram']).map((m) => m.name), ['Telegram']);
   assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['Linktree']).map((m) => m.name), ['Linktree']);
   assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['SoundCloud']).map((m) => m.name), ['SoundCloud']);
-  assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['FiveM', 'Username']).map((m) => m.name), ['IntelZ · Username', 'IntelZ · FiveM'],
+  assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['FiveM', 'Username']).map((m) => m.name), ['InfoSight · Username', 'InfoSight · FiveM'],
     'a FiveM handle search also runs the general username breach corpus, where credential rows for a handle come from');
-  assert.deepEqual(planModules('discord:175928847299117063', 'username', DEFAULT_OPTS, ['FiveM', 'Username']).map((m) => m.name), ['IntelZ · FiveM', 'IntelZ · Discord'],
+  assert.deepEqual(planModules('discord:175928847299117063', 'username', DEFAULT_OPTS, ['FiveM', 'Username']).map((m) => m.name), ['InfoSight · FiveM', 'InfoSight · Discord'],
     'a discord: identifier searches the Discord breach corpus alongside the FiveM corpus');
-  assert.deepEqual(planModules('license:0123456789abcdef0123456789abcdef0123', 'username', DEFAULT_OPTS, ['FiveM', 'Username']).map((m) => m.name), ['IntelZ · FiveM'],
+  assert.deepEqual(planModules('license:0123456789abcdef0123456789abcdef0123', 'username', DEFAULT_OPTS, ['FiveM', 'Username']).map((m) => m.name), ['InfoSight · FiveM'],
     'identifier shapes keep the FiveM corpus alone — the username corpus would only reject them');
-  assert.deepEqual(planModules('https://forum.cfx.re/u/someone', 'username', DEFAULT_OPTS, ['FiveM', 'Username']).map((m) => m.name), ['IntelZ · FiveM'],
+  assert.deepEqual(planModules('https://forum.cfx.re/u/someone', 'username', DEFAULT_OPTS, ['FiveM', 'Username']).map((m) => m.name), ['InfoSight · FiveM'],
     'cfx.re links are FiveM-corpus queries, not handle queries');
   assert.deepEqual(planModules('sample', 'username', DEFAULT_OPTS, ['Bluesky']).map((m) => m.name), ['Bluesky'],
     'the Bluesky row runs the existing account check only');
@@ -1516,7 +1516,7 @@ try {
       'the hero keeps its accessible workspace label');
 
     /* Shell chrome: grouped sidebar, quick search, license row, pill
-       breadcrumb — the reference layout, IntelZ's own palette. */
+       breadcrumb — the reference layout, InfoSight's own palette. */
     const sidebarRegion = shellSrcAi.slice(shellSrcAi.indexOf('export function Sidebar'), shellSrcAi.indexOf('/* ============================= changelog'));
     assert.ok(sidebarRegion.includes('nav("home")'), 'the sidebar carries the Home row above the sections');
     assert.ok(sidebarRegion.includes('ff-focus-search'), 'the sidebar quick-search reuses the focus-search mechanism');
@@ -1534,15 +1534,15 @@ try {
     const appSrc = await readFile('src/App.tsx', 'utf8');
     assert.ok(appSrc.includes('CursorLight'), 'the pointer light mounts app-wide');
     const cssSrc = await readFile('src/index.css', 'utf8');
-    assert.ok(cssSrc.includes('.zore-cursor-light') && cssSrc.includes('rgba(59, 130, 246'), 'cursor light styles exist');
-    assert.ok(cssSrc.includes('rgba(59,130,246,.55)'), 'search surfaces focus to the reference blue');
+    assert.ok(cssSrc.includes('.zore-cursor-light') && cssSrc.includes('rgba(139, 92, 246'), 'cursor light styles exist');
+    assert.ok(cssSrc.includes('rgba(139,92,246,.55)'), 'search surfaces focus to the reference blue');
     const runnerSrc = await readFile('src/components/console/Runner.tsx', 'utf8');
     assert.ok(runnerSrc.includes('zore-card') && runnerSrc.includes('sources'), 'the runner card carries the glow and a sources footer');
     const platformSrc = await readFile('src/components/console/PlatformViews.tsx', 'utf8');
     assert.ok(/center[\s\S]{0,80}ViewHead|ViewHead[\s\S]{0,40}center/.test(platformSrc), 'platform pages use the centered tool header');
     assert.ok(searchSrc.includes('HomeStats') && searchSrc.includes('Usage overview'), 'search home renders the dashboard grid');
     const landingSrc = await readFile('src/components/Landing.tsx', 'utf8');
-    assert.ok(landingSrc.includes('© 2026 IntelZ') && landingSrc.includes('tracking-[-0.045em]'),
+    assert.ok(landingSrc.includes('© 2026 InfoSight') && landingSrc.includes('tracking-[-0.045em]'),
       'landing gets the full-width wordmark header and footer');
 
     /* Classifier + stat-row unit tests (transpiled: type-only engine import
@@ -1554,7 +1554,7 @@ try {
     }).outputText);
     const { tabOf, resultStats } = await import(resultTabsFile.href);
     const tabFixture = (title, extra = {}) => ({ id: 'm1', title, source: 'test', status: 'ok', rows: [], ...extra });
-    assert.equal(tabOf(tabFixture('IntelZ · Username')), 'exposure', 'corpus lookups are exposure data');
+    assert.equal(tabOf(tabFixture('InfoSight · Username')), 'exposure', 'corpus lookups are exposure data');
     assert.equal(tabOf(tabFixture('exposure pivots')), 'exposure', 'exposure wins over the pivot rule');
     assert.equal(tabOf(tabFixture('guild dorks')), 'activity', 'dork modules are activity');
     assert.equal(tabOf(tabFixture('GitHub', { accounts: [{ platform: 'GitHub', name: 'x' }] })), 'profiles', 'account cards are profiles');
@@ -1562,7 +1562,7 @@ try {
     assert.equal(tabOf(tabFixture('wayback captures')), null, 'unclassified modules stay Overview-only');
     const workspaceStats = resultStats([
       tabFixture('GitHub', { accounts: [{ platform: 'GitHub', name: 'a' }, { platform: 'GitLab', name: 'b' }] }),
-      tabFixture('IntelZ · Username', { kryptoniteEvidence: { profiles: [], accounts: [], groups: [
+      tabFixture('InfoSight · Username', { kryptoniteEvidence: { profiles: [], accounts: [], groups: [
         { name: '2019 collection breach', count: 5, returned: 2, records: [{ fields: [{ label: 'Email', value: 'x@y.co' }] }] },
         { name: 'RedLine stealer logs', count: 3, returned: 1, records: [{ fields: [{ label: 'Password', value: 'nope' }] }] },
         { name: 'telegram hits', count: 9, returned: 4, records: [{ fields: [{ label: 'Phone', value: '+1' }] }] },
@@ -1625,7 +1625,7 @@ try {
       const aiOk = await aiCall({ body: {
         target: 'ninja', selector: 'Username',
         modules: [{
-          title: 'IntelZ · Username', status: 'ok', source: 'kryptonite',
+          title: 'InfoSight · Username', status: 'ok', source: 'kryptonite',
           rows: [{ k: 'password', v: 'hunter2-must-not-leave' }, { k: 'found', v: 'yes' }],
           groups: [{ name: 'stealer', count: 2, returned: 2, records: [{ fields: [
             { label: 'Password', value: 's3cret-must-not-leave' },
@@ -1742,20 +1742,20 @@ try {
     const styles = await readFile('src/index.css', 'utf8');
     assert.ok(/intelz-panel/.test(ui) && /intelz-control/.test(ui) && /\.anim-card/.test(styles) && /prefers-reduced-motion/.test(styles), 'shared UI motion stays consistent and honors reduced-motion preferences');
     const landing = await readFile('src/components/Landing.tsx', 'utf8');
-    assert.ok(/oath-inspired-home/.test(landing) && /oath-orbit/.test(landing) && /oath-search/.test(landing) && /requestSearch\(target\)/.test(landing), 'the landing page uses the compact starfield hero and functional quick-search layout');
+    assert.ok(/ArcGlow/.test(landing) && /font-serif/.test(landing) && /Access workspace/.test(landing), 'the landing is the pixel-arc serif hero with a single workspace CTA');
     assert.ok(/Breach lookup/.test(landing) && /go\("breach"\)/.test(landing) && !/bg-emerald-300|animate-ping|shadow-\[0_0_12px/.test(landing), 'home links directly to breach lookup and has no glowing status indicators');
     assert.ok(/60 lookups\/day/.test(landing) && /10\/day/.test(landing), 'home presents the regular daily lookup limits');
     assert.ok(/ownership access is unlimited/.test(landing) && !/guestPreview|free redacted email lookup|No account required/.test(landing), 'landing page describes licensed access without anonymous previews');
-    assert.ok(/onSubmit=\{openSearch\}/.test(landing) && /requestSearch\(target\)/.test(landing) && !/Email preview/.test(landing), 'landing search routes into the license-protected workspace');
+    assert.ok(landing.includes('go("home")') && !/Email preview/.test(landing), 'landing CTAs enter the licensed workspace dashboard');
     assert.ok(/<form className="flex flex-col gap-2 sm:flex-row" onSubmit=/.test(view) && /<Btn type="submit" kind="solid"/.test(view) && !/onClick=\{runEmail\}/.test(view), 'email exposure check is a real submit button and works on click or Enter');
     const dropdownStyles = await readFile('src/index.css', 'utf8');
     const graphParts = await readFile('src/components/console/ExposureGraphParts.tsx', 'utf8');
     assert.ok(/@keyframes intelz-dropdown-in/.test(dropdownStyles) && /prefers-reduced-motion: reduce/.test(dropdownStyles) && /intelz-dropdown-in/.test(view) && /intelz-dropdown-in/.test(graphParts), 'credential detail dropdowns animate down and honor reduced-motion preferences');
-    assert.ok(!/Using IntelZ|Querying IntelZ|Searching IntelZ|IntelZ email query/i.test(view + landing), 'user-facing lookup UI avoids prohibited provider progress wording');
+    assert.ok(!/Using InfoSight|Querying InfoSight|Searching InfoSight|InfoSight email query/i.test(view + landing), 'user-facing lookup UI avoids prohibited provider progress wording');
     const licensedProxy = await readFile('api/kryptonite.ts', 'utf8');
     assert.ok(/new Set\(\[/.test(licensedProxy) && /process\.env\.BREACH_ALLOWED_ORIGINS/.test(licensedProxy) && /allowedOrigins\.has\(origin\)/.test(licensedProxy), 'deployment origins extend rather than override the known app origins');
     const apiDiagnostics = await readFile('api/diag.ts', 'utf8');
-    assert.ok(/kryptonitePreflight/.test(apiDiagnostics) && /module=minecraft&q=diag/.test(apiDiagnostics) && /expectedOrigin: BROWSER_ORIGIN/.test(apiDiagnostics), 'API diagnostic checks IntelZ route presence and the published origin CORS path without making a provider lookup');
+    assert.ok(/kryptonitePreflight/.test(apiDiagnostics) && /module=minecraft&q=diag/.test(apiDiagnostics) && /expectedOrigin: BROWSER_ORIGIN/.test(apiDiagnostics), 'API diagnostic checks InfoSight route presence and the published origin CORS path without making a provider lookup');
     assert.ok(/const MIRROR = "https:\/\/osintape-api-fernandopoloklok-5962s-projects\.vercel\.app"/.test(apiDiagnostics) && /mirrorPreflight/.test(apiDiagnostics) && !/authspy\.vercel\.app/.test(apiDiagnostics), 'sign-in diagnostics probe the owned stable fallback instead of a third-party service');
     const deploymentSmoke = await readFile('scripts/check-api-deployment.mjs', 'utf8');
     assert.ok(!/removed legacy email breach endpoint/.test(deploymentSmoke), 'production smoke only checks supported API routes, not an intentionally removed endpoint');
@@ -1768,7 +1768,7 @@ try {
       const source = await readFile(file, 'utf8');
       assert.ok(/from "\.\/_security\.js"/.test(source), `${file} uses Node-ESM-resolvable shared API imports`);
     }
-    assert.ok(/hasValidLicense\(req\)/.test(licensedProxy) && /A valid license key session is required/.test(licensedProxy) && !/guestPreview/.test(licensedProxy), 'IntelZ requests require a signed license session with no guest bypass');
+    assert.ok(/hasValidLicense\(req\)/.test(licensedProxy) && /A valid license key session is required/.test(licensedProxy) && !/guestPreview/.test(licensedProxy), 'InfoSight requests require a signed license session with no guest bypass');
     assert.ok(/reserveLookup\(\)/.test(await readFile('src/components/console/Runner.tsx', 'utf8')) && /reserveLookup\(\)/.test(view), 'main search and breach requests pass through lookup reservation');
     assert.ok(!/Research modes|A grounded workflow|Find a research mode|intelz-capability-extra/.test(landing), 'removed home-page feature cards and module directory do not return');
     const searchHome = await readFile('src/components/console/SearchView.tsx', 'utf8');
@@ -1801,7 +1801,7 @@ try {
     assert.ok(/Recent lookups/.test(searchHome) && /setReplay\(record\)/.test(searchHome), 'Search home can replay real recent lookups instead of relying only on promotional panels');
     assert.ok(/function ExpandableGraphRecord/.test(view) && /setSelectedSource/.test(view), 'Tracer graph source nodes open individual returned rows');
     assert.ok(/<ExpandableGraphRecord/.test(await readFile('src/components/console/EmailExposureDashboard.tsx', 'utf8')), 'selected email graph nodes reveal returned row details');
-    assert.ok(/publicDiscordProfileLookup/.test(view) && /planModules\(id, "discord"/.test(view), 'Discord trace uses the existing public-profile module instead of IntelZ leak search');
+    assert.ok(/publicDiscordProfileLookup/.test(view) && /planModules\(id, "discord"/.test(view), 'Discord trace uses the existing public-profile module instead of InfoSight leak search');
     assert.ok(/traceModuleLabel \|\| "Intel Agent"/.test(view) && /EmailExposureDashboard/.test(view) && /Password exposure lookup graph/.test(view), 'Intel Agent, email, and password results each expose a graph');
     assert.ok(/const GREETINGS = \[/.test(view) && /pick\(GREETINGS\)/.test(view), 'Tracer uses varied conversational greetings');
     assert.ok(/openCorpora\[key\] !== false/.test(view), 'all returned corpus rows are expanded by default');
@@ -1817,7 +1817,7 @@ try {
     assert.ok(!/r\.list\.slice\(0,\s*[36]\)/.test(results), 'result record lists are not capped to a preview');
     assert.ok(!/More details/.test(results), 'credential records do not require opening a details disclosure');
     assert.ok(/Discord evidence/.test(results), 'Discord results use a dedicated evidence-first card');
-    assert.ok(/IntelZEvidenceCard/.test(results) && /Found accounts/.test(results) && /Name, bio and profile/.test(results) && /Profile details/.test(results) && /Leak & corpus records/.test(results), 'IntelZ results use found-account cards, readable profile sections and sectioned record cards instead of raw JSON dumps');
+    assert.ok(/IntelZEvidenceCard/.test(results) && /Found accounts/.test(results) && /Name, bio and profile/.test(results) && /Profile details/.test(results) && /Leak & corpus records/.test(results), 'InfoSight results use found-account cards, readable profile sections and sectioned record cards instead of raw JSON dumps');
     assert.ok(/groupSection\(/.test(results) && /Stealer logs/.test(results) && /Breach records/.test(results), 'email and username search results are organized into the same sections as breach lookup');
     assert.ok(/group\.records\.map/.test(results) && /group\.count > group\.returned/.test(results), 'all returned source rows are rendered and unreturned counts are disclosed');
     assert.ok(/organizeResults/.test(results), 'shared result ordering keeps primary evidence ahead of search pivots');

@@ -220,7 +220,7 @@ function PossibleIdentityCard({ r }: { r: ModuleResult }) {
   </Panel>;
 }
 
-/* ---------- readable IntelZ evidence, sectioned like breach lookup ---------- */
+/* ---------- readable InfoSight evidence, sectioned like breach lookup ---------- */
 const KRYPTONITE_SECTIONS = [
   { id: "stealer", title: "Stealer logs", dot: "bg-danger" },
   { id: "breach", title: "Breach records", dot: "bg-amberish" },
@@ -234,7 +234,7 @@ const KRYPTONITE_SECTIONS = [
 
 function IntelZEvidenceCard({ r }: { r: ModuleResult }) {
   const evidence = r.kryptoniteEvidence!;
-  const moduleLabel = r.title.replace(/^IntelZ · /, "").toLowerCase() || "lookup";
+  const moduleLabel = r.title.replace(/^InfoSight · /, "").toLowerCase() || "lookup";
   const summaries = r.rows.filter((row) => row.k !== "module");
   const renderFields = (fields: NonNullable<ModuleResult["kryptoniteEvidence"]>["profiles"][number]["fields"]) => (
     <dl className="grid grid-cols-1 gap-x-5 sm:grid-cols-2">
@@ -251,7 +251,7 @@ function IntelZEvidenceCard({ r }: { r: ModuleResult }) {
   );
   return <Panel pad={false} className="md:col-span-2 overflow-hidden">
     <header className="flex items-center gap-2 border-b border-ink-800 px-3.5 py-2.5">
-      <h3 className="flex-1 text-[13px] font-semibold text-ink-100">IntelZ {moduleLabel} results</h3>
+      <h3 className="flex-1 text-[13px] font-semibold text-ink-100">InfoSight {moduleLabel} results</h3>
       <span className={cn("font-mono text-[9px] uppercase", r.status === "err" ? "text-danger" : r.status === "warn" ? "text-amberish" : "text-signal")}>
         {r.status === "err" ? "Unavailable" : r.status === "warn" ? "Review" : "Returned"}
       </span>
@@ -297,7 +297,7 @@ function IntelZEvidenceCard({ r }: { r: ModuleResult }) {
       {evidence.profiles.length > 0 && <section aria-label="Returned profile details" className="overflow-hidden rounded-xl border border-zinc-200/10 bg-zinc-300/[.025]">
         <header className="border-b border-zinc-200/[.08] px-3 py-2">
           <h4 className="text-[11px] font-semibold text-zinc-100">Profile details</h4>
-          <p className="mt-0.5 text-[9px] text-ink-500">Fields returned by IntelZ; these are not verified identity matches.</p>
+          <p className="mt-0.5 text-[9px] text-ink-500">Fields returned by InfoSight; these are not verified identity matches.</p>
         </header>
         <div className="divide-y divide-white/[.05]">
           {evidence.profiles.map((profile, index) => <article key={`${profile.name}-${index}`} className="px-3 py-2.5">
@@ -340,9 +340,9 @@ function IntelZEvidenceCard({ r }: { r: ModuleResult }) {
           </div>;
         })}
       </section>}
-      {!evidence.profiles.length && !evidence.accounts.length && !evidence.groups.some((group) => group.count > 0 || group.returned > 0) && <p className="rounded-lg border border-white/[.055] px-3 py-3 text-[10px] leading-relaxed text-ink-500">IntelZ returned no profile or corpus details for this {moduleLabel} query. That is not proof the information is absent elsewhere.</p>}
+      {!evidence.profiles.length && !evidence.accounts.length && !evidence.groups.some((group) => group.count > 0 || group.returned > 0) && <p className="rounded-lg border border-white/[.055] px-3 py-3 text-[10px] leading-relaxed text-ink-500">InfoSight returned no profile or corpus details for this {moduleLabel} query. That is not proof the information is absent elsewhere.</p>}
     </div>
-    <footer className="border-t border-ink-800 px-3.5 py-2 font-mono text-[9px] text-ink-600">Source: IntelZ · {moduleLabel} module · candidate data only</footer>
+    <footer className="border-t border-ink-800 px-3.5 py-2 font-mono text-[9px] text-ink-600">Source: InfoSight · {moduleLabel} module · candidate data only</footer>
   </Panel>;
 }
 

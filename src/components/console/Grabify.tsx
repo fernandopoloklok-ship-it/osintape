@@ -165,7 +165,7 @@ export function GrabifyView() {
       {/* builder */}
       <Panel>
         <PanelTitle right={live ? <Tag tone="green">live sync</Tag> : <Tag tone="dim">local</Tag>}>create a link</PanelTitle>
-        {/* IntelZ header strip */}
+        {/* InfoSight header strip */}
         <div className="mb-4 flex items-center gap-2 border-b border-ink-700 pb-3">
           <ShieldCheck size={14} className="text-blood" />
           <span className="font-mono text-[10px] uppercase tracking-[0.2em] text-ink-400">intelz · link intelligence</span>
@@ -382,7 +382,7 @@ export function CaptureScreen({ payload }: { payload: GrabPayload }) {
             </div>
           </div>
         )}
-        <div className="mt-4 text-center font-mono text-[9px] tracking-[0.2em] text-ink-600 uppercase">IntelZ · link intelligence</div>
+        <div className="mt-4 text-center font-mono text-[9px] tracking-[0.2em] text-ink-600 uppercase">InfoSight · link intelligence</div>
       </div>
     </div>
   );

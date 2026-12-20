@@ -169,7 +169,7 @@ export function AgentView() {
             </div>
           ))}
           {pendingUsername && <div className="intelz-agent-message ml-10 flex flex-wrap items-center gap-2 rounded-2xl border border-zinc-200/10 bg-zinc-300/[.035] px-3.5 py-3" role="group" aria-label={`Confirm username lookup for ${pendingUsername}`}>
-            <span className="mr-auto text-[11px] text-ink-400">Search <span className="font-mono text-zinc-100">@{pendingUsername}</span> with IntelZ?</span>
+            <span className="mr-auto text-[11px] text-ink-400">Search <span className="font-mono text-zinc-100">@{pendingUsername}</span> with InfoSight?</span>
             <Btn kind="solid" className="h-8 px-3 text-[10px]" onClick={() => {
               const target = pendingUsername;
               setPendingUsername(null);
@@ -194,7 +194,7 @@ export function AgentView() {
           <input value={q} onChange={(event) => setQ(event.target.value)}
             placeholder="Try ‘look up username: torvalds’ or paste an @handle…"
             aria-label="Identifier to investigate" spellCheck={false} autoComplete="off"
-            className={cn(inputCls, "h-12 flex-1 rounded-full border-white/[.09] bg-black/25 px-5 placeholder:text-ink-600 focus:border-[#3b82f6]/60 focus:ring-[#3b82f6]/15 focus:shadow-[0_0_18px_rgba(59,130,246,0.18)]")} />
+            className={cn(inputCls, "h-12 flex-1 rounded-full border-white/[.09] bg-black/25 px-5 placeholder:text-ink-600 focus:border-[#8b5cf6]/60 focus:ring-[#8b5cf6]/15 focus:shadow-[0_0_18px_rgba(139,92,246,0.18)]")} />
           <Btn kind="solid" className="h-12 rounded-full px-5" disabled={running || responding || !q.trim()}>
             {running ? <><RefreshCw size={14} className="animate-spin" /> Checking</> : <><Send size={14} /> Send</>}
           </Btn>
@@ -203,7 +203,7 @@ export function AgentView() {
           <span className="mr-1 font-mono text-[8px] uppercase tracking-wider text-ink-600">Try</span>
           {["Could you look into github.com?", "Check whether 8.8.8.8 has profiles", "What can you find about @torvalds?"].map((suggestion) => <button key={suggestion} type="button" onClick={() => setQ(suggestion)} className="intelz-agent-suggestion focusable rounded-full border border-white/[.08] bg-white/[.025] px-3 py-1.5 text-[9px] text-ink-400 transition-colors hover:border-zinc-200/25 hover:bg-zinc-300/[.07] hover:text-zinc-100">{suggestion}</button>)}
         </div>}
-        <p className="px-5 pb-4 text-[10px] leading-relaxed text-ink-600">Username lookups use IntelZ only and show the profile or corpus records it returns. Other lookup types use their enabled public sources. Matches are leads to review, not verified identity.</p>
+        <p className="px-5 pb-4 text-[10px] leading-relaxed text-ink-600">Username lookups use InfoSight only and show the profile or corpus records it returns. Other lookup types use their enabled public sources. Matches are leads to review, not verified identity.</p>
       </section>
 
       {meta && (
