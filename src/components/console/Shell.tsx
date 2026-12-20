@@ -4,7 +4,7 @@ import {
   Search, Bot, Cpu, Eye, Radar, Mail, Globe, MapPin, UserSearch, Split, Bitcoin, ShieldAlert,
   Network, FolderOpen, History, Bell, Megaphone, CircleHelp, ChevronRight,
   ChevronDown, Menu, Link2, FileSearch, ImageDown, Clapperboard, KeyRound,
-  Phone, Home,
+  Phone, Home, Skull, Server, ScanFace,
 } from "lucide-react";
 import { cn } from "../../utils/cn";
 import { useStore } from "../../lib/store";
@@ -29,6 +29,7 @@ export const NAV: NavSection[] = [
       { id: "email", label: "Email", icon: Mail },
       { id: "phone", label: "Phone", icon: Phone },
       { id: "breach", label: "Breach", icon: ShieldAlert },
+      { id: "darkweb", label: "Darkweb", icon: Skull },
       { id: "domain", label: "Domain", icon: Globe },
     ],
   },
@@ -50,8 +51,10 @@ export const NAV: NavSection[] = [
       { id: "doublecounter", label: "Double Counter", icon: Split },
       { id: "grabify", label: "Grabify", icon: Link2 },
       { id: "metadata", label: "Metadata", icon: FileSearch },
+      { id: "proxy", label: "Proxy", icon: Server },
       { id: "converter", label: "Converter", icon: ImageDown },
       { id: "youtube", label: "YouTube", icon: Clapperboard },
+      { id: "face", label: "Face Match", icon: ScanFace },
       { id: "crypto", label: "Crypto", icon: Bitcoin },
       { id: "network", label: "Network", icon: Network, children: [{ id: "network:subnet", label: "Subnet" }, { id: "network:ports", label: "Ports" }, { id: "network:oui", label: "MAC / OUI" }] },
     ],
@@ -205,6 +208,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.47", date: "2026-12-20", items: ["Darkweb monitoring — watch emails, usernames or keywords for onion mentions across public dark-web search endpoints", "Proxy view — relay pool health probes, operator egress routes that race first on every scrape, and fresh public proxy lists", "Geolocation from a photo — EXIF GPS fix with camera, altitude and accuracy, read locally", "Face Match — local 128-d descriptor compare; photos never leave the device"] },
   { v: "v2.46", date: "2026-12-11", items: ["Lookup credits counter in the top bar — dotted balance of today's allowance", "Dashboard rebuilt on the minimal reference: Search types, Credits spent, Scans and Searches this year with streak chips and the pixel calendar", "Ambient layer removed — no pointer light, no card glow; flat surfaces and a flat focus ring"] },
   { v: "v2.45", date: "2026-12-11", items: ["New InfoSight mark — the violet all-seeing eye replaces the old emblem across header, license gate and favicon", "Landing headline rewritten as See through every alias, the ring now breathes and sweeps, and the CTA reads Inside", "FiveM, Twitch, Bluesky, YouTube channel, Telegram, Linktree and SoundCloud pages removed — provider APIs for them are unavailable", "Intel Agent roomier type and a sharper opening brief; violet accents across sidebar, breadcrumbs and primary actions"] },
   { v: "v2.43", date: "2026-12-20", items: ["Home opens on the dashboard — welcome line, usage charts and recent lookups first", "The statement hero search moved to its own Search view, reached from the sidebar or ⌘K", "Top bar stops crowding on small screens: the license pill collapses to its key icon"] },

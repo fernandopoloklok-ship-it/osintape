@@ -250,6 +250,50 @@ const JSON_RELAYS: RelayDef[] = [
   { wrap: (u) => `https://api.allorigins.win/get?url=${encodeURIComponent(u)}`, unwrap: (b) => JSON.parse(b).contents },
 ];
 
+/* Operator-supplied egress routes: custom relay templates saved in
+   localStorage race ahead of the built-in pool for every text and JSON read,
+   so the whole scrape path can be pinned to an operator-chosen proxy. */
+export interface CustomRelay { name: string; url: string }
+export const CUSTOM_RELAYS_KEY = "custom_relays_v1";
+export function loadCustomRelays(): CustomRelay[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_RELAYS_KEY);
+    if (!raw) return [];
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter((r) => r && typeof r.name === "string" && typeof r.url === "string" && r.url.includes("{url}"))
+      .slice(0, 12);
+  } catch { return []; }
+}
+function relayFrom(c: CustomRelay): RelayDef {
+  return { wrap: (u) => c.url.replace("{url}", encodeURIComponent(u)) };
+}
+function textRelays(): RelayDef[] {
+  return [...loadCustomRelays().map(relayFrom), ...TEXT_RELAYS];
+}
+function jsonRelays(): RelayDef[] {
+  return [...loadCustomRelays().map(relayFrom), ...JSON_RELAYS];
+}
+const BUILTIN_RELAY_NAMES = ["server relay", "server relay mirror", "jina reader", "allorigins raw", "codetabs", "cors.lol", "everyorigin"];
+export function relayPool(): Array<{ name: string; custom: boolean; wrap: (u: string) => string }> {
+  const builtins = TEXT_RELAYS.map((r, i) => ({
+    name: BUILTIN_RELAY_NAMES[i] ?? `route ${i + 1}`,
+    custom: false,
+    wrap: r.wrap,
+  }));
+  return [...loadCustomRelays().map((c) => ({ name: c.name, custom: true, wrap: relayFrom(c).wrap })), ...builtins];
+}
+export async function probeRelay(wrap: (u: string) => string, ms = 6000): Promise<{ ms: number; ip: string } | null> {
+  try {
+    const t0 = performance.now();
+    const txt = await jtext(wrap("https://api.ipify.org?format=json"), ms);
+    const ip = JSON.parse(txt)?.ip;
+    if (!ip) return null;
+    return { ms: Math.round(performance.now() - t0), ip: String(ip) };
+  } catch { return null; }
+}
+
 function raceFirst<T>(jobs: Array<() => Promise<T>>): Promise<T> {
   return new Promise((resolve, reject) => {
     let pending = jobs.length;
@@ -287,11 +331,11 @@ function cacheWrite(key: string, v: unknown) {
   } catch { /* quota / private mode */ }
 }
 
-async function relayedText(url: string, ms = 6500, accept?: (text: string) => boolean): Promise<string> {
+export async function relayedText(url: string, ms = 6500, accept?: (text: string) => boolean): Promise<string> {
   const ck = "t:" + url;
   const cached = cacheRead<string>(ck);
   if (cached !== null && (!accept || accept(cached))) return cached;
-  const out = await raceFirst(TEXT_RELAYS.map((r) => async () => {
+  const out = await raceFirst(textRelays().map((r) => async () => {
     const txt = await jtext(r.wrap(url), ms, r.headers);
     const body = r.unwrap ? r.unwrap(txt) : txt;
     if (accept ? !accept(body) : /^\s*(<!doctype html|<html)/i.test(body)) throw new Error("Unusable relay response");
@@ -306,7 +350,7 @@ export async function relayedJson(url: string, ms = 6500, skipCache = false, acc
     const cached = cacheRead<any>(ck);
     if (cached !== null && (!accept || accept(cached))) return cached;
   }
-  const out = await raceFirst(JSON_RELAYS.map((r) => async () => {
+  const out = await raceFirst(jsonRelays().map((r) => async () => {
     const txt = await jtext(r.wrap(url), ms, r.headers);
     const value = JSON.parse(r.unwrap ? r.unwrap(txt) : txt);
     if (accept && !accept(value)) throw new Error("Unusable relay payload");
