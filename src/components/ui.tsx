@@ -270,12 +270,12 @@ export function GoogleGlyph({ size = 14, className }: { size?: number; className
   );
 }
 
-/* ---------- IntelZ wordmark ---------- */
+/* ---------- InfoSight wordmark ---------- */
 export function Wordmark({ className, compact }: { className?: string; compact?: boolean }) {
   return (
     <div className={cn("flex items-center gap-2.5 select-none", className)}>
       <img src={intelzGuardianUrl} alt="" aria-hidden="true" className="intelz-mark-image size-9 shrink-0 rounded-lg object-cover" />
-      {!compact && <span className="font-disp font-semibold tracking-tight text-[15px] text-ink-100">IntelZ</span>}
+      {!compact && <span className="font-disp font-semibold tracking-tight text-[15px] text-ink-100">InfoSight</span>}
     </div>
   );
 }

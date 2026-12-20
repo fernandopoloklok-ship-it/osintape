@@ -372,7 +372,7 @@ export default function SearchView() {
 
         {!hasSession && (
           /* Statement hero: mark, headline, one-liner — same structure as
-             the reference landing, IntelZ's own palette and globe. */
+             the reference landing, InfoSight's own palette and globe. */
           <section className="anim-rise mb-4 flex flex-col items-center text-center" aria-label="Authorized research workspace">
             <figure className="relative mx-auto aspect-square w-[150px] sm:w-[176px]">
               <LiveSignalGlobe className="absolute inset-0 size-full" scanning={Boolean(q.trim())} />
@@ -486,7 +486,7 @@ export default function SearchView() {
                   <Toggle on={opts.live} onChange={(b) => setOpts({ ...opts, live: b })} label="Live public sources" />
                   <Toggle on={opts.index} onChange={(b) => setOpts({ ...opts, index: b })} label="Manual profile pivots (not probed)" />
                   <Toggle on={opts.pivots} onChange={(b) => setOpts({ ...opts, pivots: b })} label="Dorks & pivot hand-offs" />
-                  <Toggle on={opts.breach !== false} onChange={(b) => setOpts({ ...opts, breach: b })} label="IntelZ email source" />
+                  <Toggle on={opts.breach !== false} onChange={(b) => setOpts({ ...opts, breach: b })} label="InfoSight email source" />
                 </div>
                 <div className="mt-4 pt-3 border-t border-ink-750 flex items-center justify-between">
                   <span className="font-mono text-[9.5px] text-ink-500">zero-contact enforced</span>

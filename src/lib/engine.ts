@@ -836,7 +836,7 @@ function emailPivotMod(email: string): ModuleResult {
   return {
     id: uid(), title: "Exposure pivots", source: "external", status: "ok",
     rows: [
-      { k: "breach corpora", v: "IntelZ · IntelX · DeHashed" },
+      { k: "breach corpora", v: "InfoSight · IntelX · DeHashed" },
       { k: "account probing", v: "Epieos (Google / Skype / Spotify)" },
     ],
     links: [
@@ -1081,21 +1081,21 @@ function kryptoniteEvidence(data: Awaited<ReturnType<typeof kryptoniteLookup>>):
 }
 
 function kryptoniteModuleMod(query: string, module: IntelZModule, label?: string): Mod {
-  const title = `IntelZ · ${label ?? `${module[0].toUpperCase()}${module.slice(1)}`}`;
+  const title = `InfoSight · ${label ?? `${module[0].toUpperCase()}${module.slice(1)}`}`;
   return async () => {
     try {
       const data = await kryptoniteLookup(DEFAULT_KRYPTONITE_PROXY, module, query);
       const rows = data.result.rows.map(({ k, v, mono }) => ({ k, v, ...(mono ? { mono } : {}) }));
-      // Every IntelZ module renders through the sectioned evidence card:
+      // Every InfoSight module renders through the sectioned evidence card:
       // profile details plus source-grouped records, never raw JSON in rows/list.
       return {
-        id: uid(), title, source: "IntelZ", status: data.result.status,
+        id: uid(), title, source: "InfoSight", status: data.result.status,
         rows, list: [], note: data.result.note, tags: data.result.tags,
         kryptoniteEvidence: kryptoniteEvidence(data),
       };
     } catch (error) {
-      return { id: uid(), title, source: "IntelZ", status: "err",
-        rows: [{ k: "status", v: error instanceof Error ? error.message : "IntelZ lookup failed." }] };
+      return { id: uid(), title, source: "InfoSight", status: "err",
+        rows: [{ k: "status", v: error instanceof Error ? error.message : "InfoSight lookup failed." }] };
     }
   };
 }
@@ -2490,7 +2490,7 @@ function passiveInfrastructureMod(ip: string, provider: "internetdb" | "ripe"): 
 }
 
 // Retain these existing provider adapters as dormant implementations while
-// username mode is narrowed to IntelZ-only. They are not scheduled or run.
+// username mode is narrowed to InfoSight-only. They are not scheduled or run.
 void [
   githubMod, hnMod, redditMod, robloxLookup, gitlabMod, keybaseMod, chessMod,
   lichessMod, minecraftMod, steamMod, blueskyMod, twitchMod, youtubeChannelMod,
@@ -2585,19 +2585,19 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       // confirm only the specific platform account, never cross-platform identity.
       accountChecks();
       if (opts.breach !== false) {
-        live("IntelZ · Username", kryptoniteModuleMod(q, "username"));
+        live("InfoSight · Username", kryptoniteModuleMod(q, "username"));
         // Roblox corpus rows for the same handle — this is the breach source
         // the dedicated Roblox view surfaces next to its account check.
-        live("IntelZ · Roblox", kryptoniteModuleMod(q, "roblox"));
+        live("InfoSight · Roblox", kryptoniteModuleMod(q, "roblox"));
         // FiveM corpus rows for the same handle — same shape as Roblox.
-        live("IntelZ · FiveM", kryptoniteModuleMod(q, "fivem"));
+        live("InfoSight · FiveM", kryptoniteModuleMod(q, "fivem"));
       }
       break;
     case "accounts":
       accountChecks();
       if (opts.breach !== false) {
-        live("IntelZ · Username", kryptoniteModuleMod(q, "username"));
-        live("IntelZ · FiveM", kryptoniteModuleMod(q, "fivem"));
+        live("InfoSight · Username", kryptoniteModuleMod(q, "username"));
+        live("InfoSight · FiveM", kryptoniteModuleMod(q, "fivem"));
       }
       break;
     case "email": {
@@ -2607,21 +2607,21 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       // primary email response actually carried — never a guessed name.
       const trace: { name: string | null } = { name: null };
       if (opts.breach !== false) {
-        live("IntelZ · Email", async () => {
+        live("InfoSight · Email", async () => {
           const result = await kryptoniteEmailMod(q)();
           trace.name = nameFromEmailResult(result);
           return result;
         });
         // Possibility profiles: the social fan-out probes the derived handle
         // across the vendor's platforms (Facebook, TikTok, Instagram, …).
-        live("IntelZ · Profiles", async () => {
-          if (handle.length < 3) return skippedTrace("IntelZ · Profiles", "IntelZ", `handle "${handle}" is too short to probe`);
+        live("InfoSight · Profiles", async () => {
+          if (handle.length < 3) return skippedTrace("InfoSight · Profiles", "InfoSight", `handle "${handle}" is too short to probe`);
           const result = await kryptoniteModuleMod(handle, "social", "Profiles")();
           return withCandidateNote(result, handle, "derived from the email local part");
         });
         // Name: chained on the name found in the email response, skipped honestly otherwise.
-        live("IntelZ · Name", async () => {
-          if (!trace.name) return skippedTrace("IntelZ · Name", "IntelZ", "no name field in the returned email records");
+        live("InfoSight · Name", async () => {
+          if (!trace.name) return skippedTrace("InfoSight · Name", "InfoSight", "no name field in the returned email records");
           const result = await kryptoniteModuleMod(trace.name, "name")();
           return withCandidateNote(result, trace.name, "found in the email response");
         });
@@ -2641,7 +2641,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
     }
     case "phone":
       live("number intel", phoneIntelMod(q));
-      if (opts.breach !== false) live("IntelZ · Phone", kryptoniteModuleMod(q, "phone"));
+      if (opts.breach !== false) live("InfoSight · Phone", kryptoniteModuleMod(q, "phone"));
       pivot("exposure pivots", () => phonePivotMod(q));
       pivot("dorks", () => dorkModule(q, "phone"));
       break;
@@ -2649,8 +2649,8 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       // Full-name identity lookup: the name corpus plus the social fan-out
       // probe (Facebook, Instagram, TikTok, …), then site-targeted dorks.
       if (opts.breach !== false) {
-        live("IntelZ · Name", kryptoniteModuleMod(q, "name"));
-        live("IntelZ · Profiles", kryptoniteModuleMod(q, "social", "Profiles"));
+        live("InfoSight · Name", kryptoniteModuleMod(q, "name"));
+        live("InfoSight · Profiles", kryptoniteModuleMod(q, "social", "Profiles"));
       }
       pivot("dorks", () => dorkModule(q, "name"));
       break;
@@ -2660,7 +2660,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       live("routing ownership", passiveInfrastructureMod(q, "ripe"));
       live("reverse dns", ipPtrMod(q));
       live("reverse ip", revIpMod(q));
-      if (opts.breach !== false) live("IntelZ · IP", kryptoniteModuleMod(q, "ip"));
+      if (opts.breach !== false) live("InfoSight · IP", kryptoniteModuleMod(q, "ip"));
       pivot("reputation", () => repPivotMod(q, "ip"));
       pivot("dorks", () => dorkModule(q, "ip"));
       break;
@@ -2669,7 +2669,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       live("dns", dnsMod(q));
       live("certificates", certMod(q));
       live("wayback", waybackMod(q));
-      if (opts.breach !== false) live("IntelZ · Domain", kryptoniteModuleMod(q, "domain"));
+      if (opts.breach !== false) live("InfoSight · Domain", kryptoniteModuleMod(q, "domain"));
       pivot("reputation", () => repPivotMod(q, "domain"));
       pivot("dorks", () => dorkModule(q, "domain"));
       break;
@@ -2688,7 +2688,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
           rows: [{ k: "status", v: "skipped — Discord profile handle unavailable" }],
         }));
       live("connected accounts", connectionsMod(q));
-      if (opts.breach !== false) live("IntelZ · Discord", kryptoniteModuleMod(q, "discord"));
+      if (opts.breach !== false) live("InfoSight · Discord", kryptoniteModuleMod(q, "discord"));
       pivot("guild dorks", () => dorkModule(q, "discord"));
       break;
     }
@@ -2711,13 +2711,13 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
        where credential rows for that ID actually live. */
     if (opts.breach !== false && only.some((name) => name.trim().toLowerCase() === "fivem")) {
       const discordId = /^discord[:\-](\d{17,20})$/i.exec(q)?.[1];
-      if (discordId && !mods.some((m) => m.name === "IntelZ · Discord")) {
-        live("IntelZ · Discord", kryptoniteModuleMod(discordId, "discord"));
+      if (discordId && !mods.some((m) => m.name === "InfoSight · Discord")) {
+        live("InfoSight · Discord", kryptoniteModuleMod(discordId, "discord"));
       }
     }
   }
   // Filters match by substring so a platform view (`only: ["roblox"]`) also
-  // receives its dedicated IntelZ module (`IntelZ · Roblox`).
+  // receives its dedicated InfoSight module (`InfoSight · Roblox`).
   if (!only) return mods;
   const fiveMPage = only.some((name) => name.trim().toLowerCase() === "fivem");
   /* A plain handle is what operators actually type into the FiveM row; the
@@ -2728,10 +2728,10 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
   const handleShaped = /^@?[\p{L}\p{N}_.\-]{2,64}$/u.test(q);
   return mods.filter((m) => {
     if (only.some((name) => m.name.toLowerCase().includes(name.toLowerCase()))) {
-      if (fiveMPage && m.name === "IntelZ · Username" && !handleShaped) return false;
+      if (fiveMPage && m.name === "InfoSight · Username" && !handleShaped) return false;
       return true;
     }
-    return fiveMPage && m.name === "IntelZ · Discord";
+    return fiveMPage && m.name === "InfoSight · Discord";
   });
 }
 

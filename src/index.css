@@ -4,6 +4,7 @@
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-disp: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-serif: "Instrument Serif", Georgia, "Times New Roman", serif;
 
   --radius-xs: 0.375rem;
   --radius-sm: 0.625rem;
@@ -250,7 +251,7 @@ a[href] { transition: color 150ms ease, filter 150ms ease; }
 .intelz-landing::before { content:none; }
 
 /* Compact, starfield search landing inspired by the supplied OathNet reference;
-   IntelZ branding and original illustrations/content remain distinct. */
+   InfoSight branding and original illustrations/content remain distinct. */
 .oath-inspired-home { position:relative; isolation:isolate; min-height:100svh; background:radial-gradient(ellipse at 50% 112%,#5a5a5a25 0%,transparent 40%),radial-gradient(ellipse at 72% 34%,#28282825 0%,transparent 40%),linear-gradient(180deg,#070707 0%,#080808 55%,#080808 100%); }
 .oath-inspired-home::before { content:""; position:absolute; inset:0; z-index:-1; pointer-events:none; opacity:.2; background-image:linear-gradient(#ffffff05 1px,transparent 1px),linear-gradient(90deg,#ffffff05 1px,transparent 1px); background-size:54px 54px; mask-image:linear-gradient(to bottom,#000000,transparent 83%); }
 .oath-stars { position:absolute; inset:0 0 auto; height:100%; overflow:hidden; pointer-events:none; z-index:0; }
@@ -283,7 +284,7 @@ a[href] { transition: color 150ms ease, filter 150ms ease; }
   .oath-search,.oath-nav { transition:none !important; }
 }
 .intelz-home-search { border-radius:1.5rem; border-color:#a8a8a824; background-image:radial-gradient(ellipse at 50% 0%,#a8a8a80c,transparent 65%),linear-gradient(145deg,rgba(21,21,21,.9),rgba(11,11,11,.88)); box-shadow:inset 0 1px #ffffff0a,0 18px 60px -46px #a8a8a860; transition:border-color 240ms ease,box-shadow 300ms ease; }
-.intelz-home-search:focus-within { border-color:rgba(59,130,246,.55); box-shadow:inset 0 1px #ffffff12,0 0 0 1px rgba(59,130,246,.22),0 0 30px rgba(59,130,246,.20),0 18px 60px -36px #a8a8a870; }
+.intelz-home-search:focus-within { border-color:rgba(139,92,246,.55); box-shadow:inset 0 1px #ffffff12,0 0 0 1px rgba(139,92,246,.22),0 0 30px rgba(139,92,246,.20),0 18px 60px -36px #a8a8a870; }
 .intelz-home-scroll-reveal { transform:translate3d(0,-25px,0) scale(.988); }
 .intelz-home-feature { position:relative; isolation:isolate; border-radius:1.45rem !important; border-color:#ffffff0d !important; background:radial-gradient(ellipse at 10% 0%,#a8a8a808,transparent 56%),linear-gradient(125deg,rgba(21,21,21,.76),rgba(12,12,12,.68)) !important; box-shadow:inset 0 1px #ffffff08,0 15px 38px -38px #a8a8a835 !important; transition:transform 320ms cubic-bezier(.2,.7,.2,1),border-color 280ms ease,box-shadow 300ms ease,background-color 280ms ease !important; }
 .intelz-home-feature::before { position:absolute; z-index:-1; content:""; left:0; top:18px; bottom:18px; width:2px; border-radius:999px; background:linear-gradient(180deg,transparent,#a8a8a8,#d1d1d1,transparent); opacity:.36; transform:scaleY(.32); transform-origin:center; transition:opacity 280ms ease,transform 380ms cubic-bezier(.2,.7,.2,1); }
@@ -393,15 +394,15 @@ html { scroll-behavior:smooth; scroll-padding-top:5.5rem; }
 
 /* ============ reference-layout glow layer (supersedes no-glow) ============ */
 @theme {
-  --color-beam: #3b82f6;
-  --color-beam-deep: #2563eb;
+  --color-beam: #8b5cf6;
+  --color-beam-deep: #7c3aed;
 }
 
 /* cursor-following blue light, as shown in the reference captures */
 .zore-cursor-light {
   background: radial-gradient(260px circle at var(--cx, -400px) var(--cy, -400px),
-    rgba(59, 130, 246, 0.14),
-    rgba(59, 130, 246, 0.055) 42%,
+    rgba(139, 92, 246, 0.14),
+    rgba(139, 92, 246, 0.055) 42%,
     transparent 66%);
   mix-blend-mode: screen;
 }
@@ -411,10 +412,10 @@ html { scroll-behavior:smooth; scroll-padding-top:5.5rem; }
 /* blue focus glow for search surfaces */
 .zore-card { transition: border-color 200ms ease, box-shadow 240ms ease; }
 .zore-card:focus-within {
-  border-color: rgba(59, 130, 246, 0.55) !important;
+  border-color: rgba(139, 92, 246, 0.55) !important;
   box-shadow:
-    0 0 0 1px rgba(59, 130, 246, 0.22),
-    0 0 28px rgba(59, 130, 246, 0.18),
+    0 0 0 1px rgba(139, 92, 246, 0.22),
+    0 0 28px rgba(139, 92, 246, 0.18),
     inset 0 1px rgba(255, 255, 255, 0.05);
 }
 .zore-card::before {
@@ -423,7 +424,7 @@ html { scroll-behavior:smooth; scroll-padding-top:5.5rem; }
   inset: 0 0 auto 0;
   height: 42%;
   border-radius: inherit;
-  background: radial-gradient(90% 100% at 50% 0%, rgba(59, 130, 246, 0.16), transparent 72%);
+  background: radial-gradient(90% 100% at 50% 0%, rgba(139, 92, 246, 0.16), transparent 72%);
   opacity: 0;
   transition: opacity 240ms ease;
   pointer-events: none;
