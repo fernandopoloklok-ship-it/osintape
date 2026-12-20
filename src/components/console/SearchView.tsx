@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUp, ArrowRight, AtSign, FolderClosed, SlidersHorizontal, Crosshair, User, ChevronDown, Globe, Server, MessageCircle, Bitcoin, Link2, Bot, Network, Fingerprint, Phone, Search, LayoutGrid, Database, CalendarDays, Zap } from "lucide-react";
+import { ArrowUp, ArrowRight, AtSign, FolderClosed, SlidersHorizontal, Crosshair, User, ChevronDown, Globe, Server, MessageCircle, Bitcoin, Link2, Bot, Network, Fingerprint, Phone, Search, LayoutGrid } from "lucide-react";
 import type { ModuleResult, SelType } from "../../lib/engine";
 import { DEFAULT_OPTS, TYPE_LABEL, planModules, runLookup, detectType, normalize } from "../../lib/engine";
 import { useStore } from "../../lib/store";
@@ -49,136 +49,286 @@ const RANGE_OPTIONS = [
   { v: "yearly" as const, label: "Yearly" },
 ];
 const SPANS = { weekly: 7 * 864e5, monthly: 30 * 864e5, yearly: 365 * 864e5 };
-const DAY_LABELS = ["S", "M", "T", "W", "T", "F", "S"];
 const WEEKDAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/* Dashboard grid in the reference layout: two chart cards over four stat
-   tiles, every number computed from this device's own lookup history. */
+/* Dashboard grid on the reference layout: Search types, Credits spent,
+   Scans and Searches this year — every number computed from this device's
+   own lookup history. Flat surfaces, flat pills, no ambient glow. */
+type RangeKey = "weekly" | "monthly" | "yearly";
+const MONTH_LETTERS = ["J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D"];
+
 function HomeStats({ history }: { history: HistoryRow[] }) {
-  const [range, setRange] = useState<"weekly" | "monthly" | "yearly">("weekly");
+  const [typeRange, setTypeRange] = useState<RangeKey>("monthly");
+  const [creditRange, setCreditRange] = useState<RangeKey>("weekly");
+  const [scanRange, setScanRange] = useState<RangeKey>("monthly");
   const now = Date.now();
-  const inRange = history.filter((h) => now - h.ts <= SPANS[range]);
-  const recordsInRange = inRange.reduce((n, h) => n + h.results.length, 0);
+  const dayStartOf = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
+  const within = (span: number) => history.filter((h) => now - h.ts <= span);
 
-  const bucket = (value: (h: HistoryRow) => number) =>
-    Array.from({ length: 7 }, (_, i) => {
-      const start = new Date();
-      start.setHours(0, 0, 0, 0);
-      start.setDate(start.getDate() - (6 - i));
-      const t0 = start.getTime();
-      return {
-        label: DAY_LABELS[start.getDay()],
-        n: history.filter((h) => h.ts >= t0 && h.ts < t0 + 864e5).reduce((acc, h) => acc + value(h), 0),
-      };
-    });
-
-  const lookupDays = bucket(() => 1);
-  const recordDays = bucket((h) => h.results.length);
-  const maxLookups = Math.max(1, ...lookupDays.map((d) => d.n));
-  const maxRecords = Math.max(1, ...recordDays.map((d) => d.n));
-
-  const weekdayHits = Array<number>(7).fill(0);
-  for (const h of history) weekdayHits[new Date(h.ts).getDay()] += 1;
-  const busiest = history.length ? WEEKDAY_NAMES[weekdayHits.indexOf(Math.max(...weekdayHits))] : "\u2014";
-
-  const tiles = [
-    { icon: Search, label: "Lookups total", value: String(history.length) },
-    { icon: LayoutGrid, label: "Last 7 days", value: String(history.filter((h) => now - h.ts <= SPANS.weekly).length) },
-    { icon: Database, label: "Sources hit", value: String(history.reduce((n, h) => n + h.results.length, 0)) },
-    { icon: CalendarDays, label: "Busiest day", value: busiest },
-  ];
-
-  const rangePills = (
+  const pills = (value: RangeKey, set: (r: RangeKey) => void) => (
     <div className="flex shrink-0 items-center gap-0.5 rounded-full border border-ink-800 bg-ink-950 p-0.5">
       {RANGE_OPTIONS.map(({ v, label }) => (
         <button
           key={v}
-          onClick={() => setRange(v)}
+          onClick={() => set(v)}
           className={cn(
             "focusable rounded-full px-2.5 py-1 text-[10.5px] font-medium transition-colors cursor-pointer",
-            range === v ? "bg-[#8b5cf6] text-white shadow-[0_0_14px_rgba(139,92,246,0.35)]" : "text-ink-400 hover:text-ink-200",
+            value === v ? "bg-ink-100 text-ink-950" : "text-ink-400 hover:text-ink-200",
           )}
         >{label}</button>
       ))}
     </div>
   );
 
-  const chart = (days: Array<{ label: string; n: number }>, max: number, tone: "gray" | "beam") => (
-    <div className="mt-4 flex h-[112px] items-end gap-2">
-      {days.map((d, i) => (
-        <div key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
-          <div className="flex w-full flex-1 items-end">
-            <div
-              className={cn(
-                "w-full rounded-t transition-[height]",
-                d.n
-                  ? tone === "beam" ? "bg-beam/75 hover:bg-beam" : "bg-ink-600 hover:bg-ink-500"
-                  : "bg-white/[0.03]",
-              )}
-              style={{ height: d.n ? `${Math.max(12, (d.n / max) * 100)}%` : "100%" }}
-              title={`${d.n}`}
-            />
-          </div>
-          <span className="text-[9px] leading-none text-ink-600">{d.label}</span>
-        </div>
-      ))}
+  const empty = (text: string) => (
+    <div className="flex items-center justify-center gap-2 text-[12px] text-ink-500">
+      <LayoutGrid size={13} className="text-ink-600" /> {text}
     </div>
   );
 
-  const rangeWord = range === "weekly" ? "this week" : range === "monthly" ? "this month" : "this year";
+  /* ---- card A: search types ---- */
+  const searches = within(SPANS[typeRange]);
+  const byType = new Map<string, number>();
+  for (const h of searches) {
+    const k = TYPE_LABEL[h.type] ?? h.type;
+    byType.set(k, (byType.get(k) ?? 0) + 1);
+  }
+  const typeBreakdown = [...byType.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+  const maxType = Math.max(1, ...typeBreakdown.map(([, n]) => n));
+
+  /* ---- card B: credits spent (lookup count in range) ---- */
+  const creditsSpent = within(SPANS[creditRange]).length;
+  const creditBuckets = (): Array<{ label: string; n: number }> => {
+    if (creditRange === "weekly") {
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const mondayOffset = (today.getDay() + 6) % 7;
+      const monday = new Date(today); monday.setDate(today.getDate() - mondayOffset);
+      return Array.from({ length: 7 }, (_, i) => {
+        const d = new Date(monday); d.setDate(monday.getDate() + i);
+        const t0 = d.getTime();
+        return { label: WEEKDAY_NAMES[d.getDay()], n: history.filter((h) => h.ts >= t0 && h.ts < t0 + 864e5).length };
+      });
+    }
+    if (creditRange === "monthly") {
+      return Array.from({ length: 6 }, (_, i) => {
+        const start = new Date(); start.setHours(0, 0, 0, 0); start.setDate(start.getDate() - (5 - i) * 5);
+        const t0 = start.getTime();
+        return { label: String(start.getDate()), n: history.filter((h) => h.ts >= t0 && h.ts < t0 + 5 * 864e5).length };
+      });
+    }
+    const year = new Date().getFullYear();
+    return Array.from({ length: 12 }, (_, m) => {
+      const t0 = new Date(year, m, 1).getTime();
+      const t1 = new Date(year, m + 1, 1).getTime();
+      return { label: MONTH_LETTERS[m], n: history.filter((h) => h.ts >= t0 && h.ts < t1).length };
+    });
+  };
+  const cBuckets = creditBuckets();
+  const cMax = Math.max(1, ...cBuckets.map((b) => b.n));
+  const cTicks = [...new Set([cMax, Math.round(cMax * 2 / 3), Math.round(cMax / 3), 0])];
+  const todayLabel = new Date().toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+
+  /* ---- card C: scans line over the selected span ---- */
+  const scanSeries = (): Array<{ label: string; n: number }> => {
+    if (scanRange === "weekly" || scanRange === "monthly") {
+      const days = scanRange === "weekly" ? 7 : 30;
+      return Array.from({ length: days }, (_, i) => {
+        const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - (days - 1 - i));
+        const t0 = d.getTime();
+        return { label: String(d.getDate()), n: history.filter((h) => h.ts >= t0 && h.ts < t0 + 864e5).length };
+      });
+    }
+    const year = new Date().getFullYear();
+    return Array.from({ length: 12 }, (_, m) => {
+      const t0 = new Date(year, m, 1).getTime();
+      const t1 = new Date(year, m + 1, 1).getTime();
+      return { label: MONTH_LETTERS[m], n: history.filter((h) => h.ts >= t0 && h.ts < t1).length };
+    });
+  };
+  const sPoints = scanSeries();
+  const sMax = Math.max(1, ...sPoints.map((p) => p.n));
+  const sTicks = [...new Set([sMax, Math.round(sMax / 2), 0])];
+  const sCount = within(SPANS[scanRange]).length;
+  const scanTitle = scanRange === "weekly" ? "Scans last 7 days" : scanRange === "monthly" ? "Scans last 30 days" : "Scans this year";
+  const sTickIdx = sPoints.length <= 7
+    ? sPoints.map((_, i) => i)
+    : [0, 0.2, 0.4, 0.6, 0.8, 1].map((f) => Math.round(f * (sPoints.length - 1)));
+  const linePts = sPoints
+    .map((p, i) => `${sPoints.length === 1 ? 50 : (i / (sPoints.length - 1)) * 100},${96 - (p.n / sMax) * 88}`)
+    .join(" ");
+
+  /* ---- card D: searches this year + streaks + pixel calendar ---- */
+  const yearStart = new Date(new Date().getFullYear(), 0, 1).getTime();
+  const yearHistory = history.filter((h) => h.ts >= yearStart);
+  const activeDays = new Set(history.map((h) => dayStartOf(new Date(h.ts))));
+  let currentStreak = 0;
+  const cursor = new Date(); cursor.setHours(0, 0, 0, 0);
+  if (!activeDays.has(cursor.getTime())) cursor.setDate(cursor.getDate() - 1);
+  while (activeDays.has(cursor.getTime())) { currentStreak++; cursor.setDate(cursor.getDate() - 1); }
+  const sortedDays = [...activeDays].sort((a, b) => a - b);
+  let topStreak = 0;
+  let run = 0;
+  let prev = 0;
+  for (const d of sortedDays) {
+    run = prev && Math.round((d - prev) / 864e5) === 1 ? run + 1 : 1;
+    topStreak = Math.max(topStreak, run);
+    prev = d;
+  }
+  const dayCounts = new Map<number, number>();
+  for (const h of history) {
+    const k = dayStartOf(new Date(h.ts));
+    dayCounts.set(k, (dayCounts.get(k) ?? 0) + 1);
+  }
+  let busiest = "None yet";
+  if (dayCounts.size) {
+    const [best] = [...dayCounts.entries()].sort((a, b) => b[1] - a[1]);
+    busiest = new Date(best[0]).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  }
+  const yearChips = [
+    { value: String(yearHistory.length), label: "Credits spent" },
+    { value: `${currentStreak} days`, label: "Current streak" },
+    { value: `${topStreak} days`, label: "Top streak" },
+    { value: busiest, label: "Busiest day" },
+  ];
+  // pixel calendar: Monday on/before Jan 1 through Dec 31, Mon..Sun columns
+  const gridStart = new Date(yearStart);
+  gridStart.setDate(gridStart.getDate() - ((gridStart.getDay() + 6) % 7));
+  const gridEnd = new Date(new Date().getFullYear(), 11, 31).getTime();
+  const pixelWeeks: number[][] = [];
+  for (let t = gridStart.getTime(); t <= gridEnd;) {
+    const week: number[] = [];
+    for (let i = 0; i < 7; i++) { week.push(t); t += 864e5; }
+    pixelWeeks.push(week);
+  }
+
+  const card = "rounded-2xl border border-ink-800 bg-ink-900 p-5";
 
   return (
-    <section aria-label="Usage overview" className="mt-10 grid gap-3 md:grid-cols-2">
-      <div className="rounded-2xl border border-ink-800 bg-ink-900 p-5">
+    <section aria-label="Usage overview" className="mt-8 grid gap-3 md:grid-cols-2">
+      {/* A — search types */}
+      <div className={`${card} flex min-h-[280px] flex-col`}>
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-[12.5px] font-medium text-ink-200">Lookups</div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="font-disp text-[34px] font-semibold leading-none text-white">{inRange.length}</span>
-              <span className="text-[11px] text-ink-500">{rangeWord}</span>
-            </div>
-          </div>
-          {rangePills}
+          <div className="text-[12.5px] font-medium text-ink-200">Search types</div>
+          {pills(typeRange, setTypeRange)}
         </div>
-        {inRange.length === 0 && (
-          <div className="mt-4 flex items-center justify-center gap-2 text-[12px] text-ink-500">
-            <LayoutGrid size={13} className="text-ink-600" /> No lookups in this range
+        <div className="flex flex-1 items-center justify-between gap-6 pt-4">
+          <div className="shrink-0">
+            <div className="font-disp text-[34px] font-semibold leading-none text-white">{searches.length}</div>
+            <div className="mt-1.5 text-[11px] text-ink-500">searches</div>
           </div>
-        )}
-        {chart(lookupDays, maxLookups, "gray")}
+          <div className="min-w-0 flex-1">
+            {typeBreakdown.length === 0 ? (
+              empty("No searches in this range")
+            ) : (
+              <div className="space-y-2">
+                {typeBreakdown.map(([label, n]) => (
+                  <div key={label} className="flex items-center gap-2.5">
+                    <span className="w-20 shrink-0 truncate text-right text-[10.5px] text-ink-500">{label}</span>
+                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.05]">
+                      <span className="block h-full rounded-full bg-[#8b5cf6]/80" style={{ width: `${(n / maxType) * 100}%` }} />
+                    </span>
+                    <span className="w-6 shrink-0 font-mono text-[10px] tabular-nums text-ink-400">{n}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
-      <div className="rounded-2xl border border-ink-800 bg-ink-900 p-5">
+      {/* B — credits spent */}
+      <div className={`${card} flex min-h-[280px] flex-col`}>
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="text-[12.5px] font-medium text-ink-200">Sources hit</div>
-            <div className="mt-2 flex items-baseline gap-2">
-              <span className="font-disp text-[34px] font-semibold leading-none text-white">{recordsInRange}</span>
-              <span className="text-[11px] text-ink-500">{rangeWord}</span>
-            </div>
-          </div>
-          <span className="flex shrink-0 items-center gap-1.5 rounded-full border border-ink-800 bg-ink-950 px-2.5 py-1 font-mono text-[9.5px] text-ink-500">
-            <Zap size={10} className="text-beam" /> modules returned
-          </span>
+          <div className="text-[12.5px] font-medium text-ink-200">Credits spent</div>
+          {pills(creditRange, setCreditRange)}
         </div>
-        {recordsInRange === 0 && (
-          <div className="mt-4 flex items-center justify-center gap-2 text-[12px] text-ink-500">
-            <LayoutGrid size={13} className="text-ink-600" /> No sources answered in this range
+        <div className="mt-3 flex items-baseline gap-2">
+          <span className="font-disp text-[34px] font-semibold leading-none text-white">{creditsSpent}</span>
+          <span className="text-[11px] text-ink-500">{todayLabel}</span>
+        </div>
+        <div className="relative mt-4 flex h-[150px] flex-1 gap-2">
+          <div className="flex w-4 flex-col justify-between pb-5 text-right font-mono text-[9px] text-ink-600">
+            {cTicks.map((t) => <span key={t}>{t}</span>)}
           </div>
-        )}
-        {chart(recordDays, maxRecords, "beam")}
+          <div className="flex flex-1 gap-2">
+            {cBuckets.map((b, i) => (
+              <div key={i} className="flex h-full flex-1 flex-col items-center gap-1.5">
+                <div className="relative w-full flex-1 overflow-hidden rounded-md bg-white/[0.04]">
+                  <div
+                    className="absolute inset-x-0 bottom-0 rounded-md bg-[#8b5cf6]/85"
+                    style={{ height: b.n ? `${Math.max(6, (b.n / cMax) * 100)}%` : "0%" }}
+                    title={`${b.n}`}
+                  />
+                </div>
+                <span className="text-[9px] leading-none text-ink-600">{b.label}</span>
+              </div>
+            ))}
+          </div>
+          {creditsSpent === 0 && (
+            <div className="absolute inset-0 flex items-center justify-center">{empty("No credits spent yet")}</div>
+          )}
+        </div>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 md:col-span-2 lg:grid-cols-4">
-        {tiles.map(({ icon: Icon, label, value }) => (
-          <div key={label} className="rounded-2xl border border-ink-800 bg-ink-900 p-4">
-            <span className="grid size-8 place-items-center rounded-lg border border-ink-700 bg-ink-850 text-ink-300">
-              <Icon size={14} />
-            </span>
-            <div className="mt-3 text-[11px] text-ink-500">{label}</div>
-            <div className="mt-1 font-disp text-[24px] font-semibold leading-none text-white">{value}</div>
+      {/* C — scans line */}
+      <div className={`${card} flex min-h-[280px] flex-col`}>
+        <div className="flex items-start justify-between gap-3">
+          <div className="text-[12.5px] font-medium text-ink-200">{scanTitle}</div>
+          {pills(scanRange, setScanRange)}
+        </div>
+        <div className="mt-3 font-disp text-[34px] font-semibold leading-none text-white">{sCount}</div>
+        <div className="relative mt-4 flex h-[150px] flex-1 gap-2">
+          <div className="flex w-4 flex-col justify-between pb-5 text-right font-mono text-[9px] text-ink-600">
+            {sTicks.map((t) => <span key={t}>{t}</span>)}
           </div>
-        ))}
+          <div className="relative flex-1 pb-5">
+            <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-x-0 top-0 h-[calc(100%-20px)] w-full" aria-hidden="true">
+              <polyline points={linePts} fill="none" stroke="#8b5cf6" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            </svg>
+            <div className="absolute inset-x-0 bottom-0 flex justify-between font-mono text-[9px] text-ink-600">
+              {sTickIdx.map((i) => <span key={i}>{sPoints[i]?.label}</span>)}
+            </div>
+            {sCount === 0 && (
+              <div className="absolute inset-x-0 top-0 flex h-[calc(100%-20px)] items-center justify-center">{empty("No scans in this range")}</div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* D — searches this year */}
+      <div className={`${card} flex min-h-[280px] flex-col`}>
+        <div className="text-[12.5px] font-medium text-ink-200">Searches this year</div>
+        <div className="mt-3 font-disp text-[34px] font-semibold leading-none text-white">{yearHistory.length}</div>
+        <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {yearChips.map(({ value, label }) => (
+            <div key={label} className="rounded-lg border border-ink-800 bg-ink-950 px-3 py-2.5">
+              <div className="text-[13px] font-semibold leading-none text-white">{value}</div>
+              <div className="mt-1.5 text-[9.5px] leading-none text-ink-500">{label}</div>
+            </div>
+          ))}
+        </div>
+        <div className="relative mt-5 flex-1">
+          <div className="flex gap-[3px] overflow-hidden" aria-hidden={yearHistory.length > 0 ? undefined : "true"}>
+            {pixelWeeks.map((week, wi) => (
+              <div key={wi} className="flex flex-col gap-[3px]">
+                {week.map((t) => (
+                  <span
+                    key={t}
+                    className={cn(
+                      "size-[5px] rounded-[1px]",
+                      activeDays.has(t) && t >= yearStart ? "bg-[#8b5cf6]" : "bg-white/[0.05]",
+                    )}
+                  />
+                ))}
+              </div>
+            ))}
+          </div>
+          {yearHistory.length === 0 && (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <span className="rounded-md bg-ink-900/85 px-3 py-1.5 text-[12px] text-ink-500">Each day you search lights a pixel here</span>
+            </div>
+          )}
+        </div>
       </div>
     </section>
   );
