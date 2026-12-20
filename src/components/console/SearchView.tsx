@@ -96,7 +96,7 @@ function HomeStats({ history }: { history: HistoryRow[] }) {
           onClick={() => setRange(v)}
           className={cn(
             "focusable rounded-full px-2.5 py-1 text-[10.5px] font-medium transition-colors cursor-pointer",
-            range === v ? "bg-ink-200 text-ink-950" : "text-ink-400 hover:text-ink-200",
+            range === v ? "bg-[#8b5cf6] text-white shadow-[0_0_14px_rgba(139,92,246,0.35)]" : "text-ink-400 hover:text-ink-200",
           )}
         >{label}</button>
       ))}
@@ -378,7 +378,7 @@ export default function SearchView() {
               <LiveSignalGlobe className="absolute inset-0 size-full" scanning={Boolean(q.trim())} />
             </figure>
             <h1 className="font-disp text-balance text-[clamp(1.7rem,4vw,2.6rem)] font-semibold leading-[1.05] tracking-tight text-white">
-              Find anyone behind any account
+              See through every alias
             </h1>
             <p className="mx-auto mt-3 max-w-[520px] text-[12.5px] leading-5 text-ink-400">
               Autonomous identity resolution for open-source investigations.

@@ -6,7 +6,7 @@ import SearchView, { HomeView } from "./SearchView";
 import { AgentView, MachineView, MonitorView, DeepSearchView, EmailView, DomainView } from "./IntelligenceViews";
 import {
   DiscordView, RobloxView, TikTokView, GithubView, RedditView,
-  PhoneView, FiveMView, BlueskyView, TwitchView, YoutubeChannelView, TelegramView, LinktreeView, SoundcloudView,
+  PhoneView,
 } from "./PlatformViews";
 import { GeolocationView, PersonView, DoubleCounterView, CryptoView, NetworkView } from "./ToolViews";
 import { GrabifyView } from "./Grabify";
@@ -31,13 +31,6 @@ function ViewRouter() {
   if (view === "github") return <GithubView />;
   if (view === "reddit") return <RedditView />;
   if (view === "phone") return <PhoneView />;
-  if (view === "fivem") return <FiveMView />;
-  if (view === "bluesky") return <BlueskyView />;
-  if (view === "twitch") return <TwitchView />;
-  if (view === "ytchannel") return <YoutubeChannelView />;
-  if (view === "telegram") return <TelegramView />;
-  if (view === "linktree") return <LinktreeView />;
-  if (view === "soundcloud") return <SoundcloudView />;
   if (view === "geolocation") return <GeolocationView />;
   if (view === "person") return <PersonView />;
   if (view === "doublecounter") return <DoubleCounterView />;

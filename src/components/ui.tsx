@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 import { Check, Copy, X } from "lucide-react";
 import { cn } from "../utils/cn";
 import { seedRand } from "../lib/engine";
-import intelzGuardianUrl from "../assets/intelz-guardian.png";
+import infosightMarkUrl from "../assets/infosight-mark.png";
 
-export const seeingEyeLogoUrl = intelzGuardianUrl;
+export const seeingEyeLogoUrl = infosightMarkUrl;
 
 /* ---------- flat button, cut corners ---------- */
 export function Btn({ children, onClick, kind = "ghost", className, disabled, title, type }: {
@@ -19,8 +19,8 @@ export function Btn({ children, onClick, kind = "ghost", className, disabled, ti
       className={cn(
         "intelz-control focusable inline-flex items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-medium transition-colors duration-150 select-none",
         "disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer",
-        kind === "solid" && "bg-ink-100 text-ink-950 hover:bg-blood hover:text-ink-100 px-3.5 h-8",
-        kind === "fed" && "bg-blood text-ink-100 hover:bg-blood-deep px-3.5 h-8 shadow-[0_0_0_1px_rgba(103,103,103,0.34)]",
+        kind === "solid" && "bg-[#8b5cf6] text-white hover:bg-[#7c3aed] px-3.5 h-8",
+        kind === "fed" && "bg-[#8b5cf6] text-white hover:bg-[#7c3aed] px-3.5 h-8 shadow-[0_0_0_1px_rgba(139,92,246,0.45)]",
         kind === "ghost" && "text-ink-300 hover:text-ink-100 hover:bg-ink-750 px-2.5 h-8",
         kind === "line" && "border border-ink-600 text-ink-200 hover:border-ink-500 hover:text-ink-100 bg-ink-850/60 px-3.5 h-8",
         kind === "danger" && "border border-danger/30 text-danger hover:bg-danger/10 px-3.5 h-8",
@@ -274,7 +274,7 @@ export function GoogleGlyph({ size = 14, className }: { size?: number; className
 export function Wordmark({ className, compact }: { className?: string; compact?: boolean }) {
   return (
     <div className={cn("flex items-center gap-2.5 select-none", className)}>
-      <img src={intelzGuardianUrl} alt="" aria-hidden="true" className="intelz-mark-image size-9 shrink-0 rounded-lg object-cover" />
+      <img src={infosightMarkUrl} alt="" aria-hidden="true" className="intelz-mark-image size-9 shrink-0 rounded-lg object-cover" />
       {!compact && <span className="font-disp font-semibold tracking-tight text-[15px] text-ink-100">InfoSight</span>}
     </div>
   );

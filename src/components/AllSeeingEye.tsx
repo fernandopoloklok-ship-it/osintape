@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import emblemUrl from "../assets/intelz-guardian.png";
+import emblemUrl from "../assets/infosight-mark.png";
 
 /** Shared InfoSight emblem used throughout the landing page and workspace. */
 export default function AllSeeingEye({ size = 300, className, style }: {
