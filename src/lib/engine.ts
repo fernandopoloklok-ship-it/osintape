@@ -880,7 +880,7 @@ function emailPivotMod(email: string): ModuleResult {
   return {
     id: uid(), title: "Exposure pivots", source: "external", status: "ok",
     rows: [
-      { k: "breach corpora", v: "InfoSight · IntelX · DeHashed" },
+      { k: "breach corpora", v: "ArchiveHunt · IntelX · DeHashed" },
       { k: "account probing", v: "Epieos (Google / Skype / Spotify)" },
     ],
     links: [
@@ -1125,21 +1125,21 @@ function kryptoniteEvidence(data: Awaited<ReturnType<typeof kryptoniteLookup>>):
 }
 
 function kryptoniteModuleMod(query: string, module: IntelZModule, label?: string): Mod {
-  const title = `InfoSight · ${label ?? `${module[0].toUpperCase()}${module.slice(1)}`}`;
+  const title = `ArchiveHunt · ${label ?? `${module[0].toUpperCase()}${module.slice(1)}`}`;
   return async () => {
     try {
       const data = await kryptoniteLookup(DEFAULT_KRYPTONITE_PROXY, module, query);
       const rows = data.result.rows.map(({ k, v, mono }) => ({ k, v, ...(mono ? { mono } : {}) }));
-      // Every InfoSight module renders through the sectioned evidence card:
+      // Every ArchiveHunt module renders through the sectioned evidence card:
       // profile details plus source-grouped records, never raw JSON in rows/list.
       return {
-        id: uid(), title, source: "InfoSight", status: data.result.status,
+        id: uid(), title, source: "ArchiveHunt", status: data.result.status,
         rows, list: [], note: data.result.note, tags: data.result.tags,
         kryptoniteEvidence: kryptoniteEvidence(data),
       };
     } catch (error) {
-      return { id: uid(), title, source: "InfoSight", status: "err",
-        rows: [{ k: "status", v: error instanceof Error ? error.message : "InfoSight lookup failed." }] };
+      return { id: uid(), title, source: "ArchiveHunt", status: "err",
+        rows: [{ k: "status", v: error instanceof Error ? error.message : "ArchiveHunt lookup failed." }] };
     }
   };
 }
@@ -1348,7 +1348,7 @@ function snowflakeMod(id: string): Mod {
   return async () => {
     const rows = snowflakeRows(id);
     if (!rows) {
-      return { id: uid(), title: "Snowflake decode", source: "offline", status: "err", rows: [{ k: "id", v: "not a valid Discord snowflake (17–19 digit ID, created 2015+)" }] };
+      return { id: uid(), title: "Snowflake decode", source: "offline", status: "err", rows: [{ k: "id", v: "not a valid Discord snowflake (17–20 digit ID, created 2015+)" }] };
     }
     return {
       id: uid(), title: "Snowflake decode", source: "offline", status: "ok", conf: 100, rows,
@@ -2534,7 +2534,7 @@ function passiveInfrastructureMod(ip: string, provider: "internetdb" | "ripe"): 
 }
 
 // Retain these existing provider adapters as dormant implementations while
-// username mode is narrowed to InfoSight-only. They are not scheduled or run.
+// username mode is narrowed to ArchiveHunt-only. They are not scheduled or run.
 void [
   githubMod, hnMod, redditMod, robloxLookup, gitlabMod, keybaseMod, chessMod,
   lichessMod, minecraftMod, steamMod, blueskyMod, twitchMod, youtubeChannelMod,
@@ -2621,16 +2621,16 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       // confirm only the specific platform account, never cross-platform identity.
       accountChecks();
       if (opts.breach !== false) {
-        live("InfoSight · Username", kryptoniteModuleMod(q, "username"));
+        live("ArchiveHunt · Username", kryptoniteModuleMod(q, "username"));
         // Roblox corpus rows for the same handle — this is the breach source
         // the dedicated Roblox view surfaces next to its account check.
-        live("InfoSight · Roblox", kryptoniteModuleMod(q, "roblox"));
+        live("ArchiveHunt · Roblox", kryptoniteModuleMod(q, "roblox"));
       }
       break;
     case "accounts":
       accountChecks();
       if (opts.breach !== false) {
-        live("InfoSight · Username", kryptoniteModuleMod(q, "username"));
+        live("ArchiveHunt · Username", kryptoniteModuleMod(q, "username"));
       }
       break;
     case "email": {
@@ -2640,21 +2640,21 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       // primary email response actually carried — never a guessed name.
       const trace: { name: string | null } = { name: null };
       if (opts.breach !== false) {
-        live("InfoSight · Email", async () => {
+        live("ArchiveHunt · Email", async () => {
           const result = await kryptoniteEmailMod(q)();
           trace.name = nameFromEmailResult(result);
           return result;
         });
         // Possibility profiles: the social fan-out probes the derived handle
         // across the vendor's platforms (Facebook, TikTok, Instagram, …).
-        live("InfoSight · Profiles", async () => {
-          if (handle.length < 3) return skippedTrace("InfoSight · Profiles", "InfoSight", `handle "${handle}" is too short to probe`);
+        live("ArchiveHunt · Profiles", async () => {
+          if (handle.length < 3) return skippedTrace("ArchiveHunt · Profiles", "ArchiveHunt", `handle "${handle}" is too short to probe`);
           const result = await kryptoniteModuleMod(handle, "social", "Profiles")();
           return withCandidateNote(result, handle, "derived from the email local part");
         });
         // Name: chained on the name found in the email response, skipped honestly otherwise.
-        live("InfoSight · Name", async () => {
-          if (!trace.name) return skippedTrace("InfoSight · Name", "InfoSight", "no name field in the returned email records");
+        live("ArchiveHunt · Name", async () => {
+          if (!trace.name) return skippedTrace("ArchiveHunt · Name", "ArchiveHunt", "no name field in the returned email records");
           const result = await kryptoniteModuleMod(trace.name, "name")();
           return withCandidateNote(result, trace.name, "found in the email response");
         });
@@ -2674,7 +2674,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
     }
     case "phone":
       live("number intel", phoneIntelMod(q));
-      if (opts.breach !== false) live("InfoSight · Phone", kryptoniteModuleMod(q, "phone"));
+      if (opts.breach !== false) live("ArchiveHunt · Phone", kryptoniteModuleMod(q, "phone"));
       pivot("exposure pivots", () => phonePivotMod(q));
       pivot("dorks", () => dorkModule(q, "phone"));
       break;
@@ -2682,8 +2682,8 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       // Full-name identity lookup: the name corpus plus the social fan-out
       // probe (Facebook, Instagram, TikTok, …), then site-targeted dorks.
       if (opts.breach !== false) {
-        live("InfoSight · Name", kryptoniteModuleMod(q, "name"));
-        live("InfoSight · Profiles", kryptoniteModuleMod(q, "social", "Profiles"));
+        live("ArchiveHunt · Name", kryptoniteModuleMod(q, "name"));
+        live("ArchiveHunt · Profiles", kryptoniteModuleMod(q, "social", "Profiles"));
       }
       pivot("dorks", () => dorkModule(q, "name"));
       break;
@@ -2693,7 +2693,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       live("routing ownership", passiveInfrastructureMod(q, "ripe"));
       live("reverse dns", ipPtrMod(q));
       live("reverse ip", revIpMod(q));
-      if (opts.breach !== false) live("InfoSight · IP", kryptoniteModuleMod(q, "ip"));
+      if (opts.breach !== false) live("ArchiveHunt · IP", kryptoniteModuleMod(q, "ip"));
       pivot("reputation", () => repPivotMod(q, "ip"));
       pivot("dorks", () => dorkModule(q, "ip"));
       break;
@@ -2702,7 +2702,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       live("dns", dnsMod(q));
       live("certificates", certMod(q));
       live("wayback", waybackMod(q));
-      if (opts.breach !== false) live("InfoSight · Domain", kryptoniteModuleMod(q, "domain"));
+      if (opts.breach !== false) live("ArchiveHunt · Domain", kryptoniteModuleMod(q, "domain"));
       pivot("reputation", () => repPivotMod(q, "domain"));
       pivot("dorks", () => dorkModule(q, "domain"));
       break;
@@ -2721,7 +2721,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
           rows: [{ k: "status", v: "skipped — Discord profile handle unavailable" }],
         }));
       live("connected accounts", connectionsMod(q));
-      if (opts.breach !== false) live("InfoSight · Discord", kryptoniteModuleMod(q, "discord"));
+      if (opts.breach !== false) live("ArchiveHunt · Discord", kryptoniteModuleMod(q, "discord"));
       pivot("guild dorks", () => dorkModule(q, "discord"));
       break;
     }
@@ -2733,7 +2733,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       break;
   }
   // Filters match by substring so a platform view (`only: ["roblox"]`) also
-  // receives its dedicated InfoSight module (`InfoSight · Roblox`).
+  // receives its dedicated ArchiveHunt module (`ArchiveHunt · Roblox`).
   if (!only) return mods;
   return mods.filter((m) => only.some((name) => m.name.toLowerCase().includes(name.toLowerCase())));
 }

@@ -3,7 +3,7 @@ import { ArrowUp, Zap } from "lucide-react";
 import type { ModuleResult, SelType } from "../../lib/engine";
 import { detectType, extractDiscordId, inviteCode, normalize, planModules, runLookup } from "../../lib/engine";
 import { useStore } from "../../lib/store";
-import { ModuleCard, PendingCard, ResultsHeader, organizeResults } from "./Results";
+import { DiscordDossier, ModuleCard, PendingCard, ResultsHeader, organizeResults } from "./Results";
 import { ResultTabs } from "./AnalysisPanel";
 import { cn } from "../../utils/cn";
 import LookupTraceGraph from "./LookupTraceGraph";
@@ -33,7 +33,7 @@ export default function Runner({ type, placeholder, examples, only, label }: {
   const invalidHint =
     !q.trim() ? null
     : type === "discord" && !extractDiscordId(q)
-      ? "not a valid Discord ID — use 17–19 digits, <@mention>, or a profile link"
+      ? "not a valid Discord ID — use a 17–20 digit snowflake, <@mention>, or profile link"
       : type === "invite" && !inviteCode(q)
         ? "not a valid Discord invite — use discord.gg/code or a bare code"
         : null;
@@ -129,6 +129,7 @@ export default function Runner({ type, placeholder, examples, only, label }: {
             onRerun={() => run(meta.q)}
           />
           <ResultTabs q={meta.q} type={meta.type as SelType} results={results} running={running}>
+            {meta.type === "discord" && <DiscordDossier results={results} />}
             <LookupTraceGraph target={meta.q} names={planNames} results={results} running={running} />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
               {organizeResults(results).map((r, i) => <ModuleCard key={r.id} r={r} index={i} />)}

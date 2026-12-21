@@ -220,7 +220,7 @@ function PossibleIdentityCard({ r }: { r: ModuleResult }) {
   </Panel>;
 }
 
-/* ---------- readable InfoSight evidence, sectioned like breach lookup ---------- */
+/* ---------- readable ArchiveHunt evidence, sectioned like breach lookup ---------- */
 const KRYPTONITE_SECTIONS = [
   { id: "stealer", title: "Stealer logs", dot: "bg-danger" },
   { id: "breach", title: "Breach records", dot: "bg-amberish" },
@@ -234,7 +234,7 @@ const KRYPTONITE_SECTIONS = [
 
 function IntelZEvidenceCard({ r }: { r: ModuleResult }) {
   const evidence = r.kryptoniteEvidence!;
-  const moduleLabel = r.title.replace(/^InfoSight · /, "").toLowerCase() || "lookup";
+  const moduleLabel = r.title.replace(/^ArchiveHunt · /, "").toLowerCase() || "lookup";
   const summaries = r.rows.filter((row) => row.k !== "module");
   const renderFields = (fields: NonNullable<ModuleResult["kryptoniteEvidence"]>["profiles"][number]["fields"]) => (
     <dl className="grid grid-cols-1 gap-x-5 sm:grid-cols-2">
@@ -251,7 +251,7 @@ function IntelZEvidenceCard({ r }: { r: ModuleResult }) {
   );
   return <Panel pad={false} className="md:col-span-2 overflow-hidden">
     <header className="flex items-center gap-2 border-b border-ink-800 px-3.5 py-2.5">
-      <h3 className="flex-1 text-[13px] font-semibold text-ink-100">InfoSight {moduleLabel} results</h3>
+      <h3 className="flex-1 text-[13px] font-semibold text-ink-100">ArchiveHunt {moduleLabel} results</h3>
       <span className={cn("font-mono text-[9px] uppercase", r.status === "err" ? "text-danger" : r.status === "warn" ? "text-amberish" : "text-signal")}>
         {r.status === "err" ? "Unavailable" : r.status === "warn" ? "Review" : "Returned"}
       </span>
@@ -297,7 +297,7 @@ function IntelZEvidenceCard({ r }: { r: ModuleResult }) {
       {evidence.profiles.length > 0 && <section aria-label="Returned profile details" className="overflow-hidden rounded-xl border border-zinc-200/10 bg-zinc-300/[.025]">
         <header className="border-b border-zinc-200/[.08] px-3 py-2">
           <h4 className="text-[11px] font-semibold text-zinc-100">Profile details</h4>
-          <p className="mt-0.5 text-[9px] text-ink-500">Fields returned by InfoSight; these are not verified identity matches.</p>
+          <p className="mt-0.5 text-[9px] text-ink-500">Fields returned by ArchiveHunt; these are not verified identity matches.</p>
         </header>
         <div className="divide-y divide-white/[.05]">
           {evidence.profiles.map((profile, index) => <article key={`${profile.name}-${index}`} className="px-3 py-2.5">
@@ -340,9 +340,53 @@ function IntelZEvidenceCard({ r }: { r: ModuleResult }) {
           </div>;
         })}
       </section>}
-      {!evidence.profiles.length && !evidence.accounts.length && !evidence.groups.some((group) => group.count > 0 || group.returned > 0) && <p className="rounded-lg border border-white/[.055] px-3 py-3 text-[10px] leading-relaxed text-ink-500">InfoSight returned no profile or corpus details for this {moduleLabel} query. That is not proof the information is absent elsewhere.</p>}
+      {!evidence.profiles.length && !evidence.accounts.length && !evidence.groups.some((group) => group.count > 0 || group.returned > 0) && <p className="rounded-lg border border-white/[.055] px-3 py-3 text-[10px] leading-relaxed text-ink-500">ArchiveHunt returned no profile or corpus details for this {moduleLabel} query. That is not proof the information is absent elsewhere.</p>}
     </div>
-    <footer className="border-t border-ink-800 px-3.5 py-2 font-mono text-[9px] text-ink-600">Source: InfoSight · {moduleLabel} module · candidate data only</footer>
+    <footer className="border-t border-ink-800 px-3.5 py-2 font-mono text-[9px] text-ink-600">Source: ArchiveHunt · {moduleLabel} module · candidate data only</footer>
+  </Panel>;
+}
+
+/* ---------- consolidated Discord Lens dossier ---------- */
+export function DiscordDossier({ results }: { results: ModuleResult[] }) {
+  const sections = results.filter((result) => result.title !== "Search pivots");
+  const profile = sections.find((result) => result.title === "Discord profile");
+  const avatar = profile?.images?.find((image) => /avatar/i.test(image.label));
+  const labelFor = (result: ModuleResult) => {
+    if (/snowflake/i.test(result.title)) return "Account timeline";
+    if (/discord profile/i.test(result.title)) return "Profile";
+    if (/connected accounts/i.test(result.title)) return "Connected accounts";
+    if (/possible identity/i.test(result.title)) return "Same-handle candidates";
+    if (/discord/i.test(result.title) || result.kryptoniteEvidence) return "Public corpus";
+    return result.title;
+  };
+  return <Panel pad={false} className="md:col-span-2 overflow-hidden border-beam/30">
+    <header className="flex items-center gap-3 border-b border-ink-800 bg-beam/[.06] px-3 py-3">
+      {avatar && safeExternalUrl(avatar.url) && <img src={safeExternalUrl(avatar.url)} alt="Discord avatar" className="size-12 rounded-full border border-ink-700 object-cover" />}
+      <div className="min-w-0 flex-1">
+        <p className="font-mono text-[9px] uppercase tracking-[.18em] text-beam">Discord Lens</p>
+        <h2 className="truncate font-disp text-[16px] font-semibold text-ink-100">User dossier</h2>
+        <p className="text-[10px] text-ink-400">{sections.length} lookup modules · only public information returned by the sources below</p>
+      </div>
+      <span className="rounded-full border border-ink-700 px-2 py-1 font-mono text-[9px] uppercase text-ink-400">source-labeled</span>
+    </header>
+    {sections.length ? <div className="grid grid-cols-1 gap-2 p-2 md:grid-cols-2">
+      {sections.map((result) => <section key={result.id} className="min-w-0 overflow-hidden rounded-lg border border-ink-800 bg-ink-900/55">
+        <header className="flex items-center gap-2 border-b border-ink-800 px-2.5 py-2">
+          <h3 className="min-w-0 flex-1 truncate text-[11px] font-semibold text-ink-100">{labelFor(result)}</h3>
+          <span className={cn("font-mono text-[8px] uppercase", result.status === "ok" ? "text-signal" : result.status === "warn" ? "text-amberish" : "text-ink-500")}>{result.status === "ok" ? "returned" : result.status === "warn" ? "partial" : result.status === "run" ? "checking" : "unavailable"}</span>
+        </header>
+        {result.kryptoniteEvidence && <div className="p-2"><IntelZEvidenceCard r={result} /></div>}
+        {!result.kryptoniteEvidence && !!result.rows.length && <div className="px-2.5 divide-y divide-ink-850">{result.rows.map((row, index) => <div key={`${row.k}-${index}`} className="grid grid-cols-[minmax(82px,.4fr)_1fr] gap-2 py-1.5">
+          <span className="break-words text-[9px] uppercase tracking-wide text-ink-500">{row.k}</span><span className={cn("break-words text-[10px] leading-snug text-ink-200", row.mono && "font-mono")}>{row.v}</span>
+        </div>)}</div>}
+        {!!result.accounts?.length && <div className="flex flex-wrap gap-1.5 border-t border-ink-800 px-2.5 py-2">{result.accounts.map((account, index) => <span key={`${account.platform}-${index}`} className="rounded-md bg-ink-800 px-2 py-1 text-[9px] text-ink-200">{account.platform}: {account.name}</span>)}</div>}
+        {!!result.list?.length && <div className="space-y-1 border-t border-ink-800 px-2.5 py-2">{result.list.map((item, index) => <p key={index} className="break-words text-[9px] text-ink-300">{item.a}{item.b && <span className="text-ink-500"> · {item.b}</span>}</p>)}</div>}
+        {!!result.links?.length && <div className="flex flex-wrap gap-x-3 gap-y-1 border-t border-ink-800 px-2.5 py-2">{result.links.filter((link) => safeExternalUrl(link.url)).map((link, index) => <a key={`${link.label}-${index}`} href={safeExternalUrl(link.url)} target="_blank" rel="noreferrer" className="focusable inline-flex items-center gap-1 text-[9px] text-ink-300 hover:text-white">{link.label}<ExternalLink size={9}/></a>)}</div>}
+        {result.note && <p className="border-t border-ink-800 px-2.5 py-2 text-[9px] leading-relaxed text-ink-500">{result.note}</p>}
+        <footer className="border-t border-ink-800 px-2.5 py-1.5 font-mono text-[8px] text-ink-600">Source: {result.source}</footer>
+      </section>)}
+    </div> : <p className="p-3 text-[10px] text-ink-400">Discord lookup is starting. Results appear here as sources respond.</p>}
+    <footer className="border-t border-ink-800 px-3 py-2 text-[9px] text-ink-500">A public-source snapshot, not a complete or verified picture of a person. Private account data and messages are not available through this dossier.</footer>
   </Panel>;
 }
 

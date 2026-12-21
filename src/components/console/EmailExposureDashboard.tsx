@@ -55,7 +55,7 @@ export default function EmailExposureDashboard({ data, summary, target }: {
     })),
   ], [groups, extras]);
   const graphNodes: SourceNode[] = nodes.length ? nodes : [{
-    id: "empty-kryptonite", name: "InfoSight email index", records: [], reported: 0, section: "other",
+    id: "empty-kryptonite", name: "ArchiveHunt email index", records: [], reported: 0, section: "other",
   }];
   const [selectedId, setSelectedId] = useState(graphNodes[0].id);
   const [filter, setFilter] = useState("");

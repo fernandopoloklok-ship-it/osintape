@@ -165,7 +165,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
       <footer className="relative z-20 border-t border-white/[0.08] px-5 py-5 sm:px-8">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 sm:flex-row">
           <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/40">
-            © 2026 InfoSight · Public-source research · authorized use only
+            © 2026 ArchiveHunt · Public-source research · authorized use only
           </span>
           <nav className="flex items-center gap-5 text-[12px] text-white/55" aria-label="Footer navigation">
             <button type="button" onClick={() => { go("breach"); onEnter(); }} className="transition-colors hover:text-white">Breach lookup</button>

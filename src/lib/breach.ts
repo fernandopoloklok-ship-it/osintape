@@ -2,7 +2,7 @@
  * breach.ts — shared result shapes for breach/exposure cards.
  *
  * Password exposure checks used to live here against a third-party k-anonymity
- * corpus; they now query the InfoSight proxy only (BreachView's password tab
+ * corpus; they now query the ArchiveHunt proxy only (BreachView's password tab
  * → kryptoniteLookup), so no password-request code remains in this module.
  */
 

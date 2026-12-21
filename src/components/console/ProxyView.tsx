@@ -132,7 +132,7 @@ export function ProxyView() {
     const blob = new Blob([allProxies.join("\n") + "\n"], { type: "text/plain" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "infosight-proxies.txt";
+    a.download = "archivehunt-proxies.txt";
     a.click();
     URL.revokeObjectURL(a.href);
     pushEvent("ok", `exported ${allProxies.length} proxies`);

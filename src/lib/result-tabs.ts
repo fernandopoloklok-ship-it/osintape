@@ -34,7 +34,7 @@ export function tabOf(mod: ModuleResult): ResultTab | null {
   const title = mod.title;
   /* Corpus lookups are exposure data — and "exposure pivots" must not fall
      into Activity just because the title contains "pivot". */
-  if (/^InfoSight · /i.test(title) || /exposure|breach|stealer|password/i.test(title)) return "exposure";
+  if (/^ArchiveHunt · /i.test(title) || /exposure|breach|stealer|password/i.test(title)) return "exposure";
   if (/dork|pivot|search links|pattern index/i.test(title)) return "activity";
   /* Account-shaped hits: explicit cards first, then title identity checks
      for modules that returned nothing but still belong to this tab. */

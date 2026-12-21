@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 import { Check, Copy, X } from "lucide-react";
 import { cn } from "../utils/cn";
 import { seedRand } from "../lib/engine";
-import infosightMarkUrl from "../assets/infosight-mark.png";
+import archivehuntMarkUrl from "../assets/archivehunt-mark.png";
 
-export const seeingEyeLogoUrl = infosightMarkUrl;
+export const seeingEyeLogoUrl = archivehuntMarkUrl;
 
 /* ---------- flat button, cut corners ---------- */
 export function Btn({ children, onClick, kind = "ghost", className, disabled, title, type }: {
@@ -270,12 +270,12 @@ export function GoogleGlyph({ size = 14, className }: { size?: number; className
   );
 }
 
-/* ---------- InfoSight wordmark ---------- */
+/* ---------- ArchiveHunt wordmark ---------- */
 export function Wordmark({ className, compact }: { className?: string; compact?: boolean }) {
   return (
     <div className={cn("flex items-center gap-2.5 select-none", className)}>
-      <img src={infosightMarkUrl} alt="" aria-hidden="true" className="intelz-mark-image size-9 shrink-0 rounded-lg object-cover" />
-      {!compact && <span className="font-disp font-semibold tracking-tight text-[15px] text-ink-100">InfoSight</span>}
+      <img src={archivehuntMarkUrl} alt="" aria-hidden="true" className="intelz-mark-image size-9 shrink-0 rounded-lg object-cover" />
+      {!compact && <span className="font-disp font-semibold tracking-tight text-[15px] text-ink-100">ArchiveHunt</span>}
     </div>
   );
 }
