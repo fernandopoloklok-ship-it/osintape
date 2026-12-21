@@ -1211,8 +1211,8 @@ try {
   // and username site dorks directly off the resolved profile handle.
   {
     const planNames = planModules('1493732069170479196', 'discord', DEFAULT_OPTS).map((m) => m.name);
-    assert.deepEqual(planNames, ['snowflake', 'discord profile', 'Possible identity', 'dorks', 'connected accounts', 'ArchiveHunt · Discord', 'guild dorks'],
-      'discord plan runs identity and dorks right after the profile, alongside breach and connections');
+    assert.deepEqual(planNames, ['snowflake', 'discord profile', 'ArchiveHunt · Discord', 'Possible identity', 'dorks', 'connected accounts', 'guild dorks'],
+      'discord ID ArchiveHunt lookup is prioritized immediately after the profile and ahead of slower pivots');
     const chain = planModules('1493732069170479196', 'discord', DEFAULT_OPTS, ['discord profile', 'Possible identity']);
     assert.deepEqual(chain.map((m) => m.name), ['discord profile', 'Possible identity'], 'identity runs directly after the profile');
     let discordArchiveUrl = '';

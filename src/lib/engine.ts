@@ -2727,12 +2727,13 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       pivot("dorks", () => dorkModule(q, "domain"));
       break;
     case "discord": {
-      /* The profile handle drives same-handle recon: the Possible identity
-         candidate card and username site dorks both pivot off the username
-         the profile returns, mixed into the same plan as the breach module. */
+      /* Prioritize the ID-keyed ArchiveHunt lookup immediately after the
+         profile so slower identity and connection pivots cannot leave the
+         requested Discord corpus source queued at the end of the run. */
       const trace: { handle: string | null } = { handle: null };
       mods.push({ name: "snowflake", run: snowflakeMod(q) });
       live("discord profile", discordProfileMod(q, trace));
+      if (opts.breach !== false) live("ArchiveHunt · Discord", kryptoniteModuleMod(q, "discord"));
       live("Possible identity", async () => possibleIdentity(trace.handle ?? ""));
       pivot("dorks", async () => (trace.handle
         ? dorkModule(trace.handle, "username")
@@ -2741,7 +2742,6 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
           rows: [{ k: "status", v: "skipped — Discord profile handle unavailable" }],
         }));
       live("connected accounts", connectionsMod(q));
-      if (opts.breach !== false) live("ArchiveHunt · Discord", kryptoniteModuleMod(q, "discord"));
       pivot("guild dorks", () => dorkModule(q, "discord"));
       break;
     }
