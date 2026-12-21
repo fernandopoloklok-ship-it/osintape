@@ -348,13 +348,20 @@ function IntelZEvidenceCard({ r }: { r: ModuleResult }) {
 }
 
 /* ---------- consolidated Discord Lens dossier ---------- */
-export function DiscordDossier({ results, target }: { results: ModuleResult[]; target: string }) {
+export function DiscordDossier({ results, target, archiveEnabled = true, running = false, onEnableArchiveHunt }: {
+  results: ModuleResult[];
+  target: string;
+  archiveEnabled?: boolean;
+  running?: boolean;
+  onEnableArchiveHunt?: () => void;
+}) {
   const [tab, setTab] = useState<"overview" | "usernames" | "avatars" | "servers" | "accounts" | "corpus">("overview");
   const sections = results.filter((result) => result.title !== "Search pivots");
   const profile = sections.find((result) => result.title === "Discord profile");
   const timeline = sections.find((result) => /snowflake/i.test(result.title));
   const connections = sections.find((result) => /connected accounts/i.test(result.title));
   const identity = sections.find((result) => /possible identity/i.test(result.title));
+  const archiveResult = sections.find((result) => /^ArchiveHunt · Discord$/i.test(result.title));
   const corpus = sections.filter((result) => result.kryptoniteEvidence);
   const avatar = profile?.images?.find((image) => /avatar/i.test(image.label));
   const evidenceFields = corpus.flatMap((result) => [
@@ -385,6 +392,7 @@ export function DiscordDossier({ results, target }: { results: ModuleResult[]; t
   }));
   const accounts = [...new Map([...(connections?.accounts ?? []), ...evidenceAccounts].map((account) => [`${account.platform.toLowerCase()}|${account.name.toLowerCase()}`, account])).values()];
   const corpusRecords = corpus.reduce((sum, result) => sum + (result.kryptoniteEvidence?.groups ?? []).reduce((n, group) => n + group.count, 0), 0);
+  const archiveState = !archiveEnabled ? "off" : archiveResult ? archiveResult.status === "err" ? "error" : archiveResult.status === "run" ? "checking" : "queried" : running ? "queued" : "not run";
   const answered = sections.filter((result) => result.status === "ok").length;
   const tabs = [
     { id: "overview" as const, label: "Profile", count: undefined },
@@ -419,6 +427,7 @@ export function DiscordDossier({ results, target }: { results: ModuleResult[]; t
         <h2 className="truncate font-disp text-[16px] font-semibold text-ink-100">{profile?.rows.find((row) => /^(display name|username)$/i.test(row.k))?.v ?? "User dossier"}</h2>
       </div>
       <span className="rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 font-mono text-[10px] text-ink-300">{corpusRecords.toLocaleString()} corpus results</span>
+      <span className={cn("rounded-lg border px-3 py-2 font-mono text-[10px]", archiveState === "off" ? "border-amberish/30 text-amberish" : archiveState === "error" ? "border-danger/30 text-danger" : "border-ink-700 text-ink-400")}>ArchiveHunt {archiveState}</span>
       <span className="rounded-lg border border-beam/20 bg-beam/[.08] px-3 py-2 font-mono text-[10px] text-beam">{answered}/{sections.length} sources</span>
     </header>
     <nav className="flex flex-wrap items-center gap-1 border-b border-ink-800 bg-black/10 p-2" aria-label="Discord dossier sections">
@@ -436,6 +445,11 @@ export function DiscordDossier({ results, target }: { results: ModuleResult[]; t
           {valueCard("Corpus records", corpusRecords.toLocaleString(), corpus.length ? corpus.map((result) => result.source).join(" · ") : "No corpus result")}
         </div>
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2">{sourceCard(profile, "Profile")}{sourceCard(timeline, "Account timeline")}{sourceCard(identity, "Same-handle candidates")}{sourceCard(connections, "Public connections")}</div>
+        {archiveResult ? <div className="md:col-span-2"><ModuleCard r={archiveResult} /></div> : <section className="rounded-xl border border-ink-800 bg-ink-900/40 px-3 py-3">
+          <p className="text-[10px] font-semibold text-ink-200">ArchiveHunt Discord ID source</p>
+          <p className="mt-1 text-[9px] leading-relaxed text-ink-500">{!archiveEnabled ? "ArchiveHunt corpus lookups are disabled for this account. Enable this source to request Discord-ID history and corpus records." : running ? "The Discord-ID corpus request is queued; its result will appear here when the source responds." : "No ArchiveHunt Discord-ID result was recorded in this run. Retry to check the source directly."}</p>
+          <button type="button" disabled={running || !onEnableArchiveHunt} onClick={onEnableArchiveHunt} className="focusable mt-2 rounded-lg border border-beam/30 bg-beam/[.08] px-3 py-1.5 font-mono text-[9px] text-beam hover:bg-beam/[.14] disabled:opacity-40">{!archiveEnabled ? "Enable & run Discord-ID source" : "Retry Discord-ID source"}</button>
+        </section>}
       </>}
       {tab === "usernames" && (usernames.length ? <section className="overflow-hidden rounded-xl border border-ink-800">
         <header className="border-b border-ink-800 px-3 py-2"><h3 className="text-[11px] font-semibold">Source-reported username history</h3><p className="mt-0.5 text-[9px] text-ink-500">Only fields explicitly labeled as previous or historical usernames are included; corpus mentions are not verified account changes.</p></header>
@@ -453,7 +467,7 @@ export function DiscordDossier({ results, target }: { results: ModuleResult[]; t
         <p className="font-mono text-[8px] uppercase tracking-wider text-ink-500">{account.platform}</p><p className="mt-1 break-words text-[12px] font-semibold text-ink-100">{account.name}</p>
         {account.url && safeExternalUrl(account.url) && <a href={safeExternalUrl(account.url)} target="_blank" rel="noreferrer" className="focusable mt-2 inline-flex items-center gap-1 text-[9px] text-ink-300 hover:text-white">Open public profile <ExternalLink size={9}/></a>}
       </article>)}</div> : empty("No public connected accounts were returned by the sources that responded."))}
-      {tab === "corpus" && (corpus.length ? <div className="grid grid-cols-1 gap-2">{corpus.map((result) => <ModuleCard key={result.id} r={result} />)}</div> : empty("No ArchiveHunt corpus response is available for this Discord ID."))}
+      {tab === "corpus" && (archiveResult ? <div className="grid grid-cols-1 gap-2"><ModuleCard r={archiveResult} /></div> : !archiveEnabled ? <div className="space-y-2">{empty("ArchiveHunt is disabled for this account, so no Discord-ID corpus request ran.")}<button type="button" disabled={!onEnableArchiveHunt} onClick={onEnableArchiveHunt} className="focusable mx-auto block rounded-lg border border-beam/30 bg-beam/[.08] px-3 py-1.5 font-mono text-[9px] text-beam hover:bg-beam/[.14]">Enable & run Discord-ID source</button></div> : running ? empty("ArchiveHunt Discord-ID request is queued; waiting for its response.") : <div className="space-y-2">{empty("No ArchiveHunt Discord-ID result was recorded in this run.")}<button type="button" disabled={!onEnableArchiveHunt} onClick={onEnableArchiveHunt} className="focusable mx-auto block rounded-lg border border-beam/30 bg-beam/[.08] px-3 py-1.5 font-mono text-[9px] text-beam hover:bg-beam/[.14]">Retry Discord-ID source</button></div>)}
     </div>
     <footer className="border-t border-ink-800 px-3 py-2 text-[9px] text-ink-500">Public-source snapshot only. Discord messages, voice sessions, private server activity, and private files are not available in this dossier; absence of a result is not proof of absence.</footer>
   </Panel>;

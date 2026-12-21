@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUp, Zap } from "lucide-react";
-import type { ModuleResult, SelType } from "../../lib/engine";
+import type { EngineOpts, ModuleResult, SelType } from "../../lib/engine";
 import { detectType, extractDiscordId, inviteCode, normalize, planModules, runLookup } from "../../lib/engine";
 import { useStore } from "../../lib/store";
 import { DiscordDossier, ModuleCard, PendingCard, ResultsHeader, organizeResults } from "./Results";
@@ -15,7 +15,7 @@ export default function Runner({ type, placeholder, examples, only, label }: {
   only?: string[];
   label?: string;
 }) {
-  const { opts, pushEvent, addHistory, bumpSession, reserveLookup } = useStore();
+  const { opts, setOpts, pushEvent, addHistory, bumpSession, reserveLookup } = useStore();
   const [q, setQ] = useState("");
   const [results, setResults] = useState<ModuleResult[]>([]);
   const [meta, setMeta] = useState<{ q: string; type: string; ms: number } | null>(null);
@@ -38,7 +38,7 @@ export default function Runner({ type, placeholder, examples, only, label }: {
         ? "not a valid Discord invite — use discord.gg/code or a bare code"
         : null;
 
-  const run = useCallback(async (raw: string) => {
+  const run = useCallback(async (raw: string, runOpts: EngineOpts = opts) => {
     const query = raw.trim();
     if (!query || running) return;
     if (type === "discord" && !extractDiscordId(query)) return;
@@ -47,12 +47,12 @@ export default function Runner({ type, placeholder, examples, only, label }: {
     cancelRef.current = false;
     const t = type === "auto" ? detectType(query) : (type as Exclude<SelType, "auto">);
     const nq = normalize(query, t);
-    setPlanNames(planModules(nq, t, opts, only).map((m) => m.name));
+    setPlanNames(planModules(nq, t, runOpts, only).map((m) => m.name));
     setResults([]);
     setMeta({ q: nq, type: t, ms: 0 });
     setRunning(true);
     bumpSession();
-    const rec = await runLookup(query, type, opts,
+    const rec = await runLookup(query, type, runOpts,
       (r) => { if (mounted.current) setResults((rs) => [...rs, r]); },
       (kind, text) => pushEvent(kind, text),
       () => cancelRef.current || !mounted.current,
@@ -129,7 +129,7 @@ export default function Runner({ type, placeholder, examples, only, label }: {
             onRerun={() => run(meta.q)}
           />
           <ResultTabs q={meta.q} type={meta.type as SelType} results={results} running={running}>
-            {meta.type === "discord" && <DiscordDossier results={results} target={meta.q} />}
+            {meta.type === "discord" && <DiscordDossier results={results} target={meta.q} archiveEnabled={opts.breach !== false} running={running} onEnableArchiveHunt={() => { const nextOpts = { ...opts, breach: true }; setOpts(nextOpts); void run(meta.q, nextOpts); }} />}
             <LookupTraceGraph target={meta.q} names={planNames} results={results} running={running} />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
               {organizeResults(results).map((r, i) => <ModuleCard key={r.id} r={r} index={i} />)}
