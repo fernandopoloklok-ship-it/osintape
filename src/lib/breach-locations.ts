@@ -1,7 +1,7 @@
 import type { IntelZLookupResult } from "./kryptonite";
 
 /**
- * Location extraction for the breach map: the places InfoSight returned inside
+ * Location extraction for the breach map: the places ArchiveHunt returned inside
  * breach records and profile objects (location strings, country fields —
  * spelled as names, ISO-2 codes or ISO-3 codes — coordinate pairs, and raw
  * latitude/longitude numbers, including nested profile/geo objects) resolved

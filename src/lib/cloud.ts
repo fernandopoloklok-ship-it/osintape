@@ -221,7 +221,7 @@ async function putGist(content: string): Promise<void> {
   const g = await gh<GistResp>("/gists", {
     method: "POST",
     body: JSON.stringify({
-      description: "InfoSight · research database",
+      description: "ArchiveHunt · research database",
       public: false,
       files: { [GIST_FILE]: { content } },
     }),
@@ -376,7 +376,7 @@ async function driveUpload(content: string): Promise<void> {
     if (cacheKey) localStorage.removeItem(cacheKey);
   }
   const boundary = "osintape" + Math.random().toString(36).slice(2);
-  const meta = JSON.stringify({ name: GFILE_NAME, description: "InfoSight · research database" });
+  const meta = JSON.stringify({ name: GFILE_NAME, description: "ArchiveHunt · research database" });
   const body =
     `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n` +
     `--${boundary}\r\nContent-Type: text/plain\r\n\r\n${content}\r\n--${boundary}--`;
@@ -693,7 +693,7 @@ export function startGitHubOAuth(dest: string): void {
   const callback = oauthCallbackUrl();
   const manifest = {
     name: `intelz-${Math.random().toString(36).slice(2, 7)}`,
-    description: "InfoSight research console",
+    description: "ArchiveHunt research console",
     url: window.location.origin,
     redirect_url: callback,
     callback_urls: [callback],

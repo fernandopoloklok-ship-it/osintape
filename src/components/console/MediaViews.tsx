@@ -548,7 +548,7 @@ async function invidiousTry(base: string, id: string, mode: "mp4" | "mp3"): Prom
   } catch { return null; }
 }
 
-/* InfoSight converter — the /api/media function on the same Vercel
+/* ArchiveHunt converter — the /api/media function on the same Vercel
    deployment that hosts sign-in. Tried before every community source. */
 const SELF_HOSTED = [
   ...(typeof location !== "undefined" && /\.vercel\.app$/.test(location.hostname)
@@ -579,7 +579,7 @@ async function selfHostedTry(watch: string, mode: "mp4" | "mp3"): Promise<{ hit:
         /* remux path — the function responded with the finished .mp4 itself */
         const blob = await r.blob();
         if (blob.size > 1024) {
-          return { hit: { url: URL.createObjectURL(blob), note: "mp4 · remuxed by InfoSight converter" }, err: null };
+          return { hit: { url: URL.createObjectURL(blob), note: "mp4 · remuxed by ArchiveHunt converter" }, err: null };
         }
       }
       const isJson = ct.includes("json");
@@ -587,8 +587,8 @@ async function selfHostedTry(watch: string, mode: "mp4" | "mp3"): Promise<{ hit:
         const j = await r.json();
         if (j?.url) {
           const note = mode === "mp4"
-            ? `mp4${j.quality ? ` · ${j.quality}` : ""} via InfoSight converter`
-            : `${j.container === "mp4" ? "m4a" : j.container === "webm" ? "webm audio" : "audio"} via InfoSight converter`;
+            ? `mp4${j.quality ? ` · ${j.quality}` : ""} via ArchiveHunt converter`
+            : `${j.container === "mp4" ? "m4a" : j.container === "webm" ? "webm audio" : "audio"} via ArchiveHunt converter`;
           return { hit: { url: String(j.url), note }, err: null };
         }
         /* reachable function answered — carry its honest reason through */
@@ -654,10 +654,10 @@ export function YouTubeView() {
     // live directories load in parallel with the converter call — zero added latency
     const listsP = liveLists();
 
-    // tier 1 — InfoSight converter (no community instances in the path)
+    // tier 1 — ArchiveHunt converter (no community instances in the path)
     const self = await selfHostedTry(watch, mode);
     let hit = self.hit?.url ?? null;
-    let source = "InfoSight";
+    let source = "ArchiveHunt";
     let note = self.hit?.note ?? "";
 
     if (!hit) {
@@ -735,7 +735,7 @@ export function YouTubeView() {
               <div className="font-mono text-[10.5px] text-ink-400 mt-1">
                 {id
                   ? (failDetail
-                    ? `InfoSight converter: ${failDetail} — community cobalt / piped / invidious refused too`
+                    ? `ArchiveHunt converter: ${failDetail} — community cobalt / piped / invidious refused too`
                     : "cobalt, piped and invidious all refused — public instances rotate fast, retry in a minute or try another network")
                   : "paste a watch, youtu.be, shorts or music link"}
               </div>

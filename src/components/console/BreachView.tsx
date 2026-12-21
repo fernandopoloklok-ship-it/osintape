@@ -112,7 +112,7 @@ function PasswordCountGraph({ result }: { result: BreachResult }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h4 className="text-xs font-semibold text-ink-100">Password corpus frequency</h4>
-          <p className="mt-1 text-[10px] text-ink-500">Logarithmic view · InfoSight breach corpus</p>
+          <p className="mt-1 text-[10px] text-ink-500">Logarithmic view · ArchiveHunt breach corpus</p>
         </div>
         <span className={cn("font-mono text-sm font-semibold tabular-nums", count === null ? "text-ink-400" : count > 0 ? "text-danger" : "text-signal")}>
           {count === null ? "no count returned" : `${count.toLocaleString()} ${count === 1 ? "match" : "matches"}`}
@@ -122,18 +122,18 @@ function PasswordCountGraph({ result }: { result: BreachResult }) {
         <div className={`h-full rounded-full transition-[width] duration-500 ${tone}`} style={{ width: `${width}%` }} />
       </div>
       <p className="mt-2 text-[10px] leading-relaxed text-ink-500">
-        Counts come from the InfoSight corpus searched through this app's licensed proxy — no third-party password service is queried.
+        Counts come from the ArchiveHunt corpus searched through this app's licensed proxy — no third-party password service is queried.
       </p>
     </section>
   );
 }
 
-/* --------------------------- InfoSight corpora --------------------------- */
+/* --------------------------- ArchiveHunt corpora --------------------------- */
 
 /**
  * Renders one card per corpus plus a card for each module-specific object.
  *
- * InfoSight mixes breaches, stealer logs, social hits and profile objects in
+ * ArchiveHunt mixes breaches, stealer logs, social hits and profile objects in
  * one response. Collapsing that into the single summary card is what made real
  * hits look like "no results" — the summary only had room for one record. Each
  * corpus gets its own card so the operator sees what was actually found.
@@ -788,10 +788,10 @@ const ACKNOWLEDGEMENTS = [
 ];
 const pick = <T,>(items: T[]): T => items[Math.floor(Math.random() * items.length)];
 
-/** Public Discord profile only. The InfoSight Discord endpoint is intentionally
+/** Public Discord profile only. The ArchiveHunt Discord endpoint is intentionally
  * excluded because its own description combines profiles with leaked tokens,
- * IP/device data, and credential hits; this route calls InfoSight's existing
- * public-profile module instead and never submits the ID to InfoSight. */
+ * IP/device data, and credential hits; this route calls ArchiveHunt's existing
+ * public-profile module instead and never submits the ID to ArchiveHunt. */
 async function publicDiscordProfileLookup(id: string): Promise<IntelZLookupResult> {
   const profileModule = planModules(id, "discord", { ...DEFAULT_OPTS, pivots: false }, ["discord profile"])[0];
   if (!profileModule) {
@@ -881,11 +881,11 @@ export function BreachView() {
     setEmailKrypResult(null);
     bumpSession();
     setResults([]);
-    pushEvent("cmd", `email exposure check ${q} · InfoSight`);
+    pushEvent("cmd", `email exposure check ${q} · ArchiveHunt`);
 
     try {
       const kryptonite = await kryptoniteLookup(krypProxy, "email", q);
-      const kryptoniteCard = { ...kryptonite.result, source: "InfoSight · Email" };
+      const kryptoniteCard = { ...kryptonite.result, source: "ArchiveHunt · Email" };
       setEmailKrypData(kryptonite);
       setEmailKrypResult(kryptoniteCard);
       setResults([kryptoniteCard]);
@@ -896,16 +896,16 @@ export function BreachView() {
       const hasHits = (kryptonite.groups ?? []).some((group) => (group.count ?? group.records.length) > 0)
         || !!kryptonite.extras?.length;
       if (hasHits) {
-        pushNotif("Breach exposure found", `${q} appears in InfoSight-indexed records.`);
-        toast("Exposure found — review the InfoSight source card", "warn");
+        pushNotif("Breach exposure found", `${q} appears in ArchiveHunt-indexed records.`);
+        toast("Exposure found — review the ArchiveHunt source card", "warn");
       } else if (kryptoniteCard.status === "err") {
         toast("Email exposure check failed", "info");
       } else {
-        toast("No matches returned by InfoSight", "ok");
+        toast("No matches returned by ArchiveHunt", "ok");
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Email exposure lookup failed.";
-      const failed: BreachResult = { source: "InfoSight · Email", status: "err", rows: [{ k: "status", v: msg }], note: "The source did not return a usable result. This is not evidence that the address is absent from indexed records." };
+      const failed: BreachResult = { source: "ArchiveHunt · Email", status: "err", rows: [{ k: "status", v: msg }], note: "The source did not return a usable result. This is not evidence that the address is absent from indexed records." };
       setEmailKrypResult(failed);
       setResults([failed]);
       pushEvent("err", `email exposure ${q} → ${msg}`);
@@ -992,26 +992,26 @@ export function BreachView() {
     bumpSession();
     setResults([]);
     setPwKryp(null);
-    pushEvent("cmd", "password exposure check · InfoSight");
+    pushEvent("cmd", "password exposure check · ArchiveHunt");
     try {
       const data = await kryptoniteLookup(krypProxy, "password", password);
-      const card = { ...data.result, source: "InfoSight · Password" };
+      const card = { ...data.result, source: "ArchiveHunt · Password" };
       setPwKryp(data);
       setResults([card]);
       pushEvent(card.status === "warn" ? "warn" : card.status === "ok" ? "ok" : "err", `password exposure → ${card.status.toUpperCase()}`);
       const hasHits = (data.groups ?? []).some((group) => (group.count ?? group.records.length) > 0)
         || !!data.extras?.length;
       if (hasHits) {
-        pushNotif("Password exposure found", "This password appears in InfoSight-indexed records.");
-        toast("Exposure found — review the InfoSight source card", "warn");
+        pushNotif("Password exposure found", "This password appears in ArchiveHunt-indexed records.");
+        toast("Exposure found — review the ArchiveHunt source card", "warn");
       } else if (card.status === "err") {
         toast("Password exposure check failed", "info");
       } else {
-        toast("No matches returned by InfoSight", "ok");
+        toast("No matches returned by ArchiveHunt", "ok");
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Password exposure lookup failed.";
-      const failed: BreachResult = { source: "InfoSight · Password", status: "err", rows: [{ k: "status", v: msg }], note: "The source did not return a usable result. This is not evidence that the password is absent from indexed records." };
+      const failed: BreachResult = { source: "ArchiveHunt · Password", status: "err", rows: [{ k: "status", v: msg }], note: "The source did not return a usable result. This is not evidence that the password is absent from indexed records." };
       setResults([failed]);
       pushEvent("err", `password exposure → ${msg}`);
       toast(msg, "err");
@@ -1142,7 +1142,7 @@ export function BreachView() {
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[10px] text-ink-500">
                 <span>Daily lookup limits apply</span>
-                <span>Breach lookups use InfoSight only</span>
+                <span>Breach lookups use ArchiveHunt only</span>
               </div>
             </>
           ) : (
@@ -1150,7 +1150,7 @@ export function BreachView() {
               <div className="flex flex-col sm:flex-row gap-2">
                 <input value={password} onChange={(e) => setPassword(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && runPassword()}
-                  placeholder="type a password — searched against the InfoSight breach corpus" spellCheck={false}
+                  placeholder="type a password — searched against the ArchiveHunt breach corpus" spellCheck={false}
                   autoComplete="off" type="password" autoFocus
                   className={cn(inputCls, "h-10 flex-1 font-mono")} />
                 <Btn kind="solid" className="h-10 px-5" disabled={password.length < 2 || busy || !enabled} onClick={runPassword}>
@@ -1159,7 +1159,7 @@ export function BreachView() {
               </div>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[10px] text-ink-500">
                 <span>Daily lookup limits apply</span>
-                <span>Password lookups use InfoSight only</span>
+                <span>Password lookups use ArchiveHunt only</span>
               </div>
             </>
           )}
@@ -1171,7 +1171,7 @@ export function BreachView() {
                 : <Empty
                     icon={tab === "email" ? <ShieldCheck size={26} /> : <KeyRound size={26} />}
                     title={tab === "email" ? "No check run yet" : "No password checked yet"}
-                    sub={tab === "email" ? "Run a InfoSight email lookup to see its source result and records" : "Run a InfoSight password lookup to see its source result and records"}
+                    sub={tab === "email" ? "Run a ArchiveHunt email lookup to see its source result and records" : "Run a ArchiveHunt password lookup to see its source result and records"}
                   />
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -1187,7 +1187,7 @@ export function BreachView() {
                 )}
                 {tab === "password" && pwKryp && results[0] && (
                   <div className="md:col-span-2">
-                    <GraphDisclosure defaultOpen title="Password exposure lookup graph" summary="Open to view the corpus frequency returned by the InfoSight password search.">
+                    <GraphDisclosure defaultOpen title="Password exposure lookup graph" summary="Open to view the corpus frequency returned by the ArchiveHunt password search.">
                       <PasswordCountGraph result={results[0]} />
                     </GraphDisclosure>
                   </div>

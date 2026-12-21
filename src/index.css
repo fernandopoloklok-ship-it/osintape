@@ -251,7 +251,7 @@ a[href] { transition: color 150ms ease, filter 150ms ease; }
 .intelz-landing::before { content:none; }
 
 /* Compact, starfield search landing inspired by the supplied OathNet reference;
-   InfoSight branding and original illustrations/content remain distinct. */
+   ArchiveHunt branding and original illustrations/content remain distinct. */
 .oath-inspired-home { position:relative; isolation:isolate; min-height:100svh; background:radial-gradient(ellipse at 50% 112%,#5a5a5a25 0%,transparent 40%),radial-gradient(ellipse at 72% 34%,#28282825 0%,transparent 40%),linear-gradient(180deg,#070707 0%,#080808 55%,#080808 100%); }
 .oath-inspired-home::before { content:""; position:absolute; inset:0; z-index:-1; pointer-events:none; opacity:.2; background-image:linear-gradient(#ffffff05 1px,transparent 1px),linear-gradient(90deg,#ffffff05 1px,transparent 1px); background-size:54px 54px; mask-image:linear-gradient(to bottom,#000000,transparent 83%); }
 .oath-stars { position:absolute; inset:0 0 auto; height:100%; overflow:hidden; pointer-events:none; z-index:0; }

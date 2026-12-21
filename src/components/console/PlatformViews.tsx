@@ -37,7 +37,7 @@ export function DiscordView() {
 export function RobloxView() {
   return (
     <div>
-      <Head icon={<RobloxGlyph size={18} />} title="Roblox" sub="account resolution via public relay · id, creation, ban state · InfoSight breach rows" />
+      <Head icon={<RobloxGlyph size={18} />} title="Roblox" sub="account resolution via public relay · id, creation, ban state · ArchiveHunt breach rows" />
       <Runner type="username" only={["roblox"]} label="user" placeholder="Roblox username" examples={["builderman", "Roblox"]} />
     </div>
   );

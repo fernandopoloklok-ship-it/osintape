@@ -1,5 +1,5 @@
 /**
- * kryptonite.ts — InfoSight lookups through a server-side proxy.
+ * kryptonite.ts — ArchiveHunt lookups through a server-side proxy.
  *
  * The `KRYP-` licence key never exists in this file, the bundle, or the
  * browser. It lives in the KRYP_API_KEY environment variable of the
@@ -7,7 +7,7 @@
  *
  * Capability boundary: reachable modules are email, username, name, footprint,
  * telegram, ip, social, phone, discord, roblox, domain and password. Minecraft
- * stays refused by the proxy. Password lookups are a InfoSight corpus search
+ * stays refused by the proxy. Password lookups are a ArchiveHunt corpus search
  * routed through this licensed proxy only — never a third-party password
  * corpus. Discord ID, domain and Roblox lookups are enabled so every lookup
  * plan surfaces source-labeled breach/credential rows; email breach previews
@@ -99,7 +99,7 @@ function sourceOf(rec: unknown): string {
 }
 
 /**
- * Group records by their originating corpus. InfoSight returns one flat
+ * Group records by their originating corpus. ArchiveHunt returns one flat
  * `records` array that mixes breaches, stealer logs, social hits and platform
  * rows; the operator needs to see which corpus each row came from, and rows
  * from the same corpus read best together.

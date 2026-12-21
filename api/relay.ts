@@ -76,7 +76,7 @@ export default async function handler(req: any, res: any) {
       signal: AbortSignal.timeout(8000),
       headers: {
         "Accept": "*/*",
-        "User-Agent": "Mozilla/5.0 (compatible; InfoSight-ReadRelay/1.0)",
+        "User-Agent": "Mozilla/5.0 (compatible; ArchiveHunt-ReadRelay/1.0)",
       },
     });
     const text = await upstream.text();

@@ -27,7 +27,7 @@ export function AgentView() {
   const [pendingUsername, setPendingUsername] = useState<string | null>(null);
   const [meta, setMeta] = useState<{ q: string; type: string; ms: number } | null>(null);
   const [chat, setChat] = useState<Array<{ role: "assistant" | "user"; text: string }>>([
-    { role: "assistant", text: "Good day — I am Intel Agent, InfoSight’s analytical assistant. State your objective in ordinary language: a handle, an email address, a full name, a domain, an IPv4 address, or a platform identifier. I will resolve the identifier, dispatch it across the enabled sources, and consolidate everything that surfaces. When an input could be either conversation or a target, I will confirm before any lookup is spent." }
+    { role: "assistant", text: "Good day — I am Intel Agent, ArchiveHunt’s analytical assistant. State your objective in ordinary language: a handle, an email address, a full name, a domain, an IPv4 address, or a platform identifier. I will resolve the identifier, dispatch it across the enabled sources, and consolidate everything that surfaces. When an input could be either conversation or a target, I will confirm before any lookup is spent." }
   ]);
   const [agentStage, setAgentStage] = useState("");
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -169,7 +169,7 @@ export function AgentView() {
             </div>
           ))}
           {pendingUsername && <div className="intelz-agent-message ml-10 flex flex-wrap items-center gap-2 rounded-2xl border border-zinc-200/10 bg-zinc-300/[.035] px-3.5 py-3" role="group" aria-label={`Confirm username lookup for ${pendingUsername}`}>
-            <span className="mr-auto text-[11px] text-ink-400">Search <span className="font-mono text-zinc-100">@{pendingUsername}</span> with InfoSight?</span>
+            <span className="mr-auto text-[11px] text-ink-400">Search <span className="font-mono text-zinc-100">@{pendingUsername}</span> with ArchiveHunt?</span>
             <Btn kind="solid" className="h-8 px-3 text-[10px]" onClick={() => {
               const target = pendingUsername;
               setPendingUsername(null);
@@ -203,7 +203,7 @@ export function AgentView() {
           <span className="mr-1 font-mono text-[10px] uppercase tracking-wider text-ink-600">Try</span>
           {["Could you look into github.com?", "Check whether 8.8.8.8 has profiles", "What can you find about @torvalds?"].map((suggestion) => <button key={suggestion} type="button" onClick={() => setQ(suggestion)} className="intelz-agent-suggestion focusable rounded-full border border-white/[.08] bg-white/[.025] px-3.5 py-2 text-[12px] text-ink-400 transition-colors hover:border-[#8b5cf6]/40 hover:bg-[#8b5cf6]/[.10] hover:text-zinc-100">{suggestion}</button>)}
         </div>}
-        <p className="px-5 pb-4 text-[12px] leading-relaxed text-ink-600">Username lookups use InfoSight only and show the profile or corpus records it returns. Other lookup types use their enabled public sources. Matches are leads to review, not verified identity.</p>
+        <p className="px-5 pb-4 text-[12px] leading-relaxed text-ink-600">Username lookups use ArchiveHunt only and show the profile or corpus records it returns. Other lookup types use their enabled public sources. Matches are leads to review, not verified identity.</p>
       </section>
 
       {meta && (
