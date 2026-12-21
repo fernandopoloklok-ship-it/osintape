@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { safeExternalUrl } from "../../lib/safe-url";
 import { ExternalLink, Download, RefreshCw, Plus, X, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { LookupRecord, ModuleResult } from "../../lib/engine";
@@ -347,46 +348,102 @@ function IntelZEvidenceCard({ r }: { r: ModuleResult }) {
 }
 
 /* ---------- consolidated Discord Lens dossier ---------- */
-export function DiscordDossier({ results }: { results: ModuleResult[] }) {
+export function DiscordDossier({ results, target }: { results: ModuleResult[]; target: string }) {
+  const [tab, setTab] = useState<"overview" | "usernames" | "avatars" | "servers" | "accounts" | "corpus">("overview");
   const sections = results.filter((result) => result.title !== "Search pivots");
   const profile = sections.find((result) => result.title === "Discord profile");
+  const timeline = sections.find((result) => /snowflake/i.test(result.title));
+  const connections = sections.find((result) => /connected accounts/i.test(result.title));
+  const identity = sections.find((result) => /possible identity/i.test(result.title));
+  const corpus = sections.filter((result) => result.kryptoniteEvidence);
   const avatar = profile?.images?.find((image) => /avatar/i.test(image.label));
-  const labelFor = (result: ModuleResult) => {
-    if (/snowflake/i.test(result.title)) return "Account timeline";
-    if (/discord profile/i.test(result.title)) return "Profile";
-    if (/connected accounts/i.test(result.title)) return "Connected accounts";
-    if (/possible identity/i.test(result.title)) return "Same-handle candidates";
-    if (/discord/i.test(result.title) || result.kryptoniteEvidence) return "Public corpus";
-    return result.title;
-  };
-  return <Panel pad={false} className="md:col-span-2 overflow-hidden border-beam/30">
-    <header className="flex items-center gap-3 border-b border-ink-800 bg-beam/[.06] px-3 py-3">
-      {avatar && safeExternalUrl(avatar.url) && <img src={safeExternalUrl(avatar.url)} alt="Discord avatar" className="size-12 rounded-full border border-ink-700 object-cover" />}
-      <div className="min-w-0 flex-1">
-        <p className="font-mono text-[9px] uppercase tracking-[.18em] text-beam">Discord Lens</p>
-        <h2 className="truncate font-disp text-[16px] font-semibold text-ink-100">User dossier</h2>
-        <p className="text-[10px] text-ink-400">{sections.length} lookup modules · only public information returned by the sources below</p>
-      </div>
-      <span className="rounded-full border border-ink-700 px-2 py-1 font-mono text-[9px] uppercase text-ink-400">source-labeled</span>
+  const publicServers = (connections?.rows ?? []).filter((row) => /^server$/i.test(row.k)).map((row) => ({ name: row.v, source: connections?.source ?? "public profile source", kind: "public or cached" }));
+  const corpusServers = corpus.flatMap((result) => (result.kryptoniteEvidence?.groups ?? []).flatMap((group) => group.records.flatMap((record) => record.fields
+    .filter((field) => /^(?:server|guild|server name|guild name)$/i.test(field.label.trim()))
+    .map((field) => ({ name: field.value, source: group.name, kind: "corpus candidate" })) )));
+  const servers = [...new Map([...publicServers, ...corpusServers].map((server) => [server.name.toLowerCase(), server])).values()];
+  const historyFields = corpus.flatMap((result) => (result.kryptoniteEvidence?.groups ?? []).flatMap((group) => group.records.flatMap((record) => record.fields
+    .filter((field) => /^(?:previous|former|old|past|historical) username|username history$/i.test(field.label.trim()))
+    .map((field) => ({ value: field.value, source: group.name, label: field.label })) )));
+  const avatarHistory = corpus.flatMap((result) => (result.kryptoniteEvidence?.groups ?? []).flatMap((group) => group.records.flatMap((record) => record.fields
+    .filter((field) => /^(?:previous|former|old|past|historical) avatar|avatar history$/i.test(field.label.trim()))
+    .map((field) => ({ value: field.value, source: group.name, label: field.label })) )));
+  const uniqueHistory = (items: typeof historyFields) => [...new Map(items.map((item) => [`${item.value.toLowerCase()}|${item.source}`, item])).values()];
+  const usernames = uniqueHistory(historyFields);
+  const avatars = uniqueHistory(avatarHistory);
+  const accounts = connections?.accounts ?? [];
+  const corpusRecords = corpus.reduce((sum, result) => sum + (result.kryptoniteEvidence?.groups ?? []).reduce((n, group) => n + group.count, 0), 0);
+  const answered = sections.filter((result) => result.status === "ok").length;
+  const tabs = [
+    { id: "overview" as const, label: "Profile", count: undefined },
+    { id: "usernames" as const, label: "Username history", count: usernames.length },
+    { id: "avatars" as const, label: "Avatar history", count: avatars.length },
+    { id: "servers" as const, label: "Servers", count: servers.length },
+    { id: "accounts" as const, label: "Linked accounts", count: accounts.length },
+    { id: "corpus" as const, label: "Corpus", count: corpusRecords },
+  ];
+  const statusTone = (result?: ModuleResult) => result?.status === "ok" ? "text-signal" : result?.status === "warn" ? "text-amberish" : "text-ink-500";
+  const valueCard = (title: string, value: string, sub: string) => <div key={title} className="rounded-xl border border-ink-800 bg-black/20 px-3 py-2.5">
+    <p className="font-mono text-[8px] uppercase tracking-wider text-ink-500">{title}</p><p className="mt-1 font-disp text-[18px] font-semibold text-ink-100">{value}</p><p className="mt-0.5 text-[9px] text-ink-500">{sub}</p>
+  </div>;
+  const sourceCard = (result: ModuleResult | undefined, title: string) => result ? <section key={result.id} className="min-w-0 overflow-hidden rounded-xl border border-ink-800 bg-ink-900/55">
+    <header className="flex items-center gap-2 border-b border-ink-800 px-3 py-2">
+      <h3 className="min-w-0 flex-1 truncate text-[11px] font-semibold text-ink-100">{title}</h3>
+      <span className={cn("font-mono text-[8px] uppercase", statusTone(result))}>{result.status === "ok" ? "returned" : result.status === "warn" ? "partial" : result.status === "run" ? "checking" : "unavailable"}</span>
     </header>
-    {sections.length ? <div className="grid grid-cols-1 gap-2 p-2 md:grid-cols-2">
-      {sections.map((result) => <section key={result.id} className="min-w-0 overflow-hidden rounded-lg border border-ink-800 bg-ink-900/55">
-        <header className="flex items-center gap-2 border-b border-ink-800 px-2.5 py-2">
-          <h3 className="min-w-0 flex-1 truncate text-[11px] font-semibold text-ink-100">{labelFor(result)}</h3>
-          <span className={cn("font-mono text-[8px] uppercase", result.status === "ok" ? "text-signal" : result.status === "warn" ? "text-amberish" : "text-ink-500")}>{result.status === "ok" ? "returned" : result.status === "warn" ? "partial" : result.status === "run" ? "checking" : "unavailable"}</span>
-        </header>
-        {result.kryptoniteEvidence && <div className="p-2"><IntelZEvidenceCard r={result} /></div>}
-        {!result.kryptoniteEvidence && !!result.rows.length && <div className="px-2.5 divide-y divide-ink-850">{result.rows.map((row, index) => <div key={`${row.k}-${index}`} className="grid grid-cols-[minmax(82px,.4fr)_1fr] gap-2 py-1.5">
-          <span className="break-words text-[9px] uppercase tracking-wide text-ink-500">{row.k}</span><span className={cn("break-words text-[10px] leading-snug text-ink-200", row.mono && "font-mono")}>{row.v}</span>
-        </div>)}</div>}
-        {!!result.accounts?.length && <div className="flex flex-wrap gap-1.5 border-t border-ink-800 px-2.5 py-2">{result.accounts.map((account, index) => <span key={`${account.platform}-${index}`} className="rounded-md bg-ink-800 px-2 py-1 text-[9px] text-ink-200">{account.platform}: {account.name}</span>)}</div>}
-        {!!result.list?.length && <div className="space-y-1 border-t border-ink-800 px-2.5 py-2">{result.list.map((item, index) => <p key={index} className="break-words text-[9px] text-ink-300">{item.a}{item.b && <span className="text-ink-500"> · {item.b}</span>}</p>)}</div>}
-        {!!result.links?.length && <div className="flex flex-wrap gap-x-3 gap-y-1 border-t border-ink-800 px-2.5 py-2">{result.links.filter((link) => safeExternalUrl(link.url)).map((link, index) => <a key={`${link.label}-${index}`} href={safeExternalUrl(link.url)} target="_blank" rel="noreferrer" className="focusable inline-flex items-center gap-1 text-[9px] text-ink-300 hover:text-white">{link.label}<ExternalLink size={9}/></a>)}</div>}
-        {result.note && <p className="border-t border-ink-800 px-2.5 py-2 text-[9px] leading-relaxed text-ink-500">{result.note}</p>}
-        <footer className="border-t border-ink-800 px-2.5 py-1.5 font-mono text-[8px] text-ink-600">Source: {result.source}</footer>
-      </section>)}
-    </div> : <p className="p-3 text-[10px] text-ink-400">Discord lookup is starting. Results appear here as sources respond.</p>}
-    <footer className="border-t border-ink-800 px-3 py-2 text-[9px] text-ink-500">A public-source snapshot, not a complete or verified picture of a person. Private account data and messages are not available through this dossier.</footer>
+    {!!result.rows.length && <div className="px-3 divide-y divide-ink-850">{result.rows.map((row, index) => <div key={`${row.k}-${index}`} className="grid grid-cols-[minmax(82px,.4fr)_1fr] gap-2 py-1.5">
+      <span className="break-words text-[9px] uppercase tracking-wide text-ink-500">{row.k}</span><span className={cn("break-words text-[10px] leading-snug text-ink-200", row.mono && "font-mono")}>{row.v}</span>
+    </div>)}</div>}
+    {!!result.links?.length && <div className="flex flex-wrap gap-x-3 gap-y-1 border-t border-ink-800 px-3 py-2">{result.links.filter((link) => safeExternalUrl(link.url)).map((link, index) => <a key={`${link.label}-${index}`} href={safeExternalUrl(link.url)} target="_blank" rel="noreferrer" className="focusable inline-flex items-center gap-1 text-[9px] text-ink-300 hover:text-white">{link.label}<ExternalLink size={9}/></a>)}</div>}
+    {result.note && <p className="border-t border-ink-800 px-3 py-2 text-[9px] leading-relaxed text-ink-500">{result.note}</p>}
+    <footer className="border-t border-ink-800 px-3 py-1.5 font-mono text-[8px] text-ink-600">Source: {result.source}</footer>
+  </section> : null;
+  const empty = (text: string) => <p className="rounded-xl border border-dashed border-ink-700 px-3 py-5 text-center text-[10px] text-ink-500">{text}</p>;
+  return <Panel pad={false} className="md:col-span-2 overflow-hidden border-beam/30">
+    <header className="flex flex-wrap items-center gap-3 border-b border-ink-800 bg-beam/[.06] px-3 py-3">
+      {avatar && safeExternalUrl(avatar.url) && <img src={safeExternalUrl(avatar.url)} alt="Discord avatar" className="size-10 rounded-full border border-ink-700 object-cover" />}
+      <div className="min-w-0 flex-1">
+        <p className="font-mono text-[9px] uppercase tracking-[.18em] text-beam">Discord Lens <span className="text-ink-600">·</span> <span className="text-ink-400">{target}</span></p>
+        <h2 className="truncate font-disp text-[16px] font-semibold text-ink-100">{profile?.rows.find((row) => /^(display name|username)$/i.test(row.k))?.v ?? "User dossier"}</h2>
+      </div>
+      <span className="rounded-lg border border-ink-700 bg-ink-900 px-3 py-2 font-mono text-[10px] text-ink-300">{corpusRecords.toLocaleString()} corpus results</span>
+      <span className="rounded-lg border border-beam/20 bg-beam/[.08] px-3 py-2 font-mono text-[10px] text-beam">{answered}/{sections.length} sources</span>
+    </header>
+    <nav className="flex flex-wrap items-center gap-1 border-b border-ink-800 bg-black/10 p-2" aria-label="Discord dossier sections">
+      {tabs.map(({ id, label, count }) => <button key={id} type="button" onClick={() => setTab(id)} aria-pressed={tab === id}
+        className={cn("focusable rounded-lg border px-3 py-2 text-[10px] font-semibold transition-colors", tab === id ? "border-beam/40 bg-beam/[.12] text-ink-100" : "border-transparent text-ink-400 hover:border-ink-700 hover:text-ink-100")}>
+        {label}{count !== undefined && <span className="ml-2 rounded-full border border-ink-700 bg-ink-850 px-1.5 py-0.5 font-mono text-[9px]">{count.toLocaleString()}</span>}
+      </button>)}
+    </nav>
+    <div className="space-y-3 p-3">
+      {tab === "overview" && <>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {valueCard("Public profile", profile?.status === "ok" ? "Available" : "—", profile?.source ?? "No profile response")}
+          {valueCard("Account created", profile?.rows.find((row) => /created/i.test(row.k))?.v ?? timeline?.rows.find((row) => /created/i.test(row.k))?.v ?? "—", "Snowflake timestamp")}
+          {valueCard("Public links", accounts.length.toLocaleString(), connections?.source ?? "No linked accounts returned")}
+          {valueCard("Corpus records", corpusRecords.toLocaleString(), corpus.length ? corpus.map((result) => result.source).join(" · ") : "No corpus result")}
+        </div>
+        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">{sourceCard(profile, "Profile")}{sourceCard(timeline, "Account timeline")}{sourceCard(identity, "Same-handle candidates")}{sourceCard(connections, "Public connections")}</div>
+      </>}
+      {tab === "usernames" && (usernames.length ? <section className="overflow-hidden rounded-xl border border-ink-800">
+        <header className="border-b border-ink-800 px-3 py-2"><h3 className="text-[11px] font-semibold">Source-reported username history</h3><p className="mt-0.5 text-[9px] text-ink-500">Only fields explicitly labeled as previous or historical usernames are included; corpus mentions are not verified account changes.</p></header>
+        <div className="divide-y divide-ink-800">{usernames.map((entry, index) => <div key={`${entry.value}-${entry.source}-${index}`} className="flex items-center gap-3 px-3 py-2"><span className="font-mono text-[9px] text-ink-500">{String(index + 1).padStart(2, "0")}</span><span className="min-w-0 flex-1 break-words font-mono text-[11px] text-ink-100">{entry.value}</span><span className="max-w-40 truncate font-mono text-[8px] text-ink-600">{entry.source}</span></div>)}</div>
+      </section> : empty("No historical username fields were returned by the checked sources. The current profile name is not presented as history."))}
+      {tab === "avatars" && (avatars.length ? <section className="overflow-hidden rounded-xl border border-ink-800">
+        <header className="border-b border-ink-800 px-3 py-2"><h3 className="text-[11px] font-semibold">Source-reported avatar history</h3><p className="mt-0.5 text-[9px] text-ink-500">Only source fields explicitly labeled as previous or historical avatars are included; these references are not independently verified.</p></header>
+        <div className="divide-y divide-ink-800">{avatars.map((entry, index) => { const url = safeExternalUrl(entry.value); return <div key={`${entry.value}-${entry.source}-${index}`} className="flex items-center gap-3 px-3 py-2"><span className="font-mono text-[9px] text-ink-500">{String(index + 1).padStart(2, "0")}</span><span className="min-w-0 flex-1 break-words font-mono text-[10px] text-ink-200">{entry.value}</span>{url && <a href={url} target="_blank" rel="noreferrer" className="focusable inline-flex shrink-0 items-center gap-1 text-[9px] text-ink-300 hover:text-white">Open reference <ExternalLink size={9}/></a>}<span className="max-w-32 truncate font-mono text-[8px] text-ink-600">{entry.source}</span></div>})}</div>
+      </section> : empty("No historical avatar fields were returned by the checked sources. The current avatar is not presented as history."))}
+      {tab === "servers" && (servers.length ? <section className="overflow-hidden rounded-xl border border-ink-800">
+        <header className="border-b border-ink-800 px-3 py-2"><h3 className="text-[11px] font-semibold">Server references</h3><p className="mt-0.5 text-[9px] text-ink-500">Public/cache entries and source-labeled corpus mentions are separated conceptually; a corpus match does not confirm membership.</p></header>
+        <div className="divide-y divide-ink-800">{servers.map((server, index) => <div key={`${server.name}-${index}`} className="flex items-center gap-3 px-3 py-2"><span className="grid size-7 shrink-0 place-items-center rounded-lg bg-ink-800 font-mono text-[10px] text-ink-300">{String(index + 1).padStart(2, "0")}</span><span className="min-w-0 flex-1 break-words text-[11px] text-ink-100">{server.name}</span><span className="rounded-full border border-ink-700 px-2 py-1 font-mono text-[8px] text-ink-500">{server.kind}</span><span className="max-w-32 truncate font-mono text-[8px] text-ink-600">{server.source}</span></div>)}</div>
+      </section> : empty("No server references were returned. This lookup does not inspect private memberships or server activity."))}
+      {tab === "accounts" && (accounts.length ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">{accounts.map((account, index) => <article key={`${account.platform}-${index}`} className="rounded-xl border border-ink-800 bg-ink-900/50 p-3">
+        <p className="font-mono text-[8px] uppercase tracking-wider text-ink-500">{account.platform}</p><p className="mt-1 break-words text-[12px] font-semibold text-ink-100">{account.name}</p>
+        {account.url && safeExternalUrl(account.url) && <a href={safeExternalUrl(account.url)} target="_blank" rel="noreferrer" className="focusable mt-2 inline-flex items-center gap-1 text-[9px] text-ink-300 hover:text-white">Open public profile <ExternalLink size={9}/></a>}
+      </article>)}</div> : empty("No public connected accounts were returned by the sources that responded."))}
+      {tab === "corpus" && (corpus.length ? <div className="grid grid-cols-1 gap-2">{corpus.map((result) => <ModuleCard key={result.id} r={result} />)}</div> : empty("No ArchiveHunt corpus response is available for this Discord ID."))}
+    </div>
+    <footer className="border-t border-ink-800 px-3 py-2 text-[9px] text-ink-500">Public-source snapshot only. Discord messages, voice sessions, private server activity, and private files are not available in this dossier; absence of a result is not proof of absence.</footer>
   </Panel>;
 }
 
