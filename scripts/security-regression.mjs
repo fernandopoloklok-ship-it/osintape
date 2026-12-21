@@ -1215,6 +1215,26 @@ try {
       'discord plan runs identity and dorks right after the profile, alongside breach and connections');
     const chain = planModules('1493732069170479196', 'discord', DEFAULT_OPTS, ['discord profile', 'Possible identity']);
     assert.deepEqual(chain.map((m) => m.name), ['discord profile', 'Possible identity'], 'identity runs directly after the profile');
+    let discordArchiveUrl = '';
+    globalThis.fetch = async (url) => {
+      discordArchiveUrl = String(url);
+      return { ok: true, status: 200, json: async () => ({
+        ok: true, module: 'discord', found: true, count: 2, records: [],
+        extra: {
+          username_history: [{ username: 'older_handle', changed_at: '2023-04-01' }],
+          avatar_history: [{ avatar_url: 'https://cdn.discordapp.com/avatars/example/old.png', changed_at: '2023-05-01' }],
+          servers: [{ name: 'Public Research Guild' }],
+          connected_accounts: [{ platform: 'GitHub', username: 'older_handle', url: 'https://github.com/older_handle' }],
+        },
+      }) };
+    };
+    const archiveDossier = await planModules('1493732069170479196', 'discord', DEFAULT_OPTS, ['ArchiveHunt · Discord'])[0].run();
+    assert.ok(discordArchiveUrl.includes('module=discord') && discordArchiveUrl.includes('q=1493732069170479196'), 'ArchiveHunt Discord module is queried with the snowflake ID');
+    const archiveEvidence = archiveDossier.kryptoniteEvidence;
+    assert.ok(archiveEvidence.profiles.some((p) => p.fields.some((f) => /username history.*username/i.test(f.label) && f.value === 'older_handle')), 'Discord module profile extras preserve nested username-history records');
+    assert.ok(archiveEvidence.profiles.some((p) => p.fields.some((f) => /avatar history.*avatar url/i.test(f.label) && f.value.includes('old.png'))), 'Discord module profile extras preserve nested avatar-history URLs');
+    assert.ok(archiveEvidence.profiles.some((p) => p.fields.some((f) => /servers.*name/i.test(f.label) && f.value === 'Public Research Guild')), 'Discord module profile extras preserve nested server names');
+    assert.ok(archiveEvidence.accounts.some((a) => a.platform === 'GitHub' && a.name === 'older_handle'), 'Discord module linked accounts are extracted from ArchiveHunt extras');
     globalThis.fetch = async (url) => {
       const u = String(url);
       const json = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
@@ -1806,7 +1826,8 @@ try {
     const discordViewSrc = await readFile('src/components/console/PlatformViews.tsx', 'utf8');
     const discordResultsSrc = await readFile('src/components/console/Results.tsx', 'utf8');
     assert.ok(discordViewSrc.includes('type="discord"') && discordRunnerSrc.includes('<DiscordDossier results={results} target={meta.q} />') && discordResultsSrc.includes('export function DiscordDossier') && discordResultsSrc.includes('Server references') && discordResultsSrc.includes('Discord messages, voice sessions, private server activity, and private files are not available'), 'Discord Lens summarizes public profile, server references, linked accounts and corpus evidence without private activity data');
-    assert.ok(discordResultsSrc.includes('"overview" | "usernames" | "avatars" | "servers" | "accounts" | "corpus"') && discordResultsSrc.includes('Corpus records') && discordResultsSrc.includes('Source-reported username history') && discordResultsSrc.includes('Source-reported avatar history'), 'Discord Lens tabs are source-backed and expose returned corpus counts');
+    assert.ok(discordResultsSrc.includes('"overview" | "usernames" | "avatars" | "servers" | "accounts" | "corpus"') && discordResultsSrc.includes('Corpus records') && discordResultsSrc.includes('Source-reported username history') && discordResultsSrc.includes('Source-reported avatar history') && discordResultsSrc.includes('kryptoniteEvidence?.profiles') && discordResultsSrc.includes('kryptoniteEvidence?.accounts'), 'Discord Lens tabs include module profile extras and linked-account evidence');
+    assert.ok((await readFile('src/components/console/SearchView.tsx', 'utf8')).includes('label="ArchiveHunt corpus sources"'), 'the ArchiveHunt filter label accurately describes its cross-module effect');
     assert.ok(discordRunnerSrc.includes('17–20 digit snowflake'), 'Discord snowflake validation copy matches the supported 17–20 digit range');
     assert.ok(shellBrandSrc.includes('bg-[#8b5cf6]/[.16]') && shellBrandSrc.includes('border-[#8b5cf6]/45'), 'sidebar active row and breadcrumb carry the violet accent');
     assert.ok(/<form className="flex flex-col gap-2 sm:flex-row" onSubmit=/.test(view) && /<Btn type="submit" kind="solid"/.test(view) && !/onClick=\{runEmail\}/.test(view), 'email exposure check is a real submit button and works on click or Enter');
