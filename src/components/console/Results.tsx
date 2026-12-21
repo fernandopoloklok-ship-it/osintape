@@ -357,21 +357,33 @@ export function DiscordDossier({ results, target }: { results: ModuleResult[]; t
   const identity = sections.find((result) => /possible identity/i.test(result.title));
   const corpus = sections.filter((result) => result.kryptoniteEvidence);
   const avatar = profile?.images?.find((image) => /avatar/i.test(image.label));
+  const evidenceFields = corpus.flatMap((result) => [
+    ...(result.kryptoniteEvidence?.profiles ?? []).flatMap((profile) => profile.fields.map((field) => ({ ...field, source: profile.name, kind: "ArchiveHunt profile" }))),
+    ...(result.kryptoniteEvidence?.groups ?? []).flatMap((group) => group.records.flatMap((record) => record.fields.map((field) => ({ ...field, source: group.name, kind: "corpus candidate" })))),
+  ]);
+  const splitValues = (value: string) => value.split(/\s+·\s+/).map((part) => part.trim()).filter(Boolean);
   const publicServers = (connections?.rows ?? []).filter((row) => /^server$/i.test(row.k)).map((row) => ({ name: row.v, source: connections?.source ?? "public profile source", kind: "public or cached" }));
-  const corpusServers = corpus.flatMap((result) => (result.kryptoniteEvidence?.groups ?? []).flatMap((group) => group.records.flatMap((record) => record.fields
-    .filter((field) => /^(?:server|guild|server name|guild name)$/i.test(field.label.trim()))
-    .map((field) => ({ name: field.value, source: group.name, kind: "corpus candidate" })) )));
-  const servers = [...new Map([...publicServers, ...corpusServers].map((server) => [server.name.toLowerCase(), server])).values()];
-  const historyFields = corpus.flatMap((result) => (result.kryptoniteEvidence?.groups ?? []).flatMap((group) => group.records.flatMap((record) => record.fields
-    .filter((field) => /^(?:previous|former|old|past|historical) username|username history$/i.test(field.label.trim()))
-    .map((field) => ({ value: field.value, source: group.name, label: field.label })) )));
-  const avatarHistory = corpus.flatMap((result) => (result.kryptoniteEvidence?.groups ?? []).flatMap((group) => group.records.flatMap((record) => record.fields
-    .filter((field) => /^(?:previous|former|old|past|historical) avatar|avatar history$/i.test(field.label.trim()))
-    .map((field) => ({ value: field.value, source: group.name, label: field.label })) )));
+  const corpusServers = evidenceFields.flatMap((field) => {
+    const leaf = field.label.split("·").pop()?.trim() ?? field.label;
+    const directServer = /^(?:servers?|guilds?|server name|guild name)$/i.test(field.label.trim());
+    const nestedServerName = /server|guild/i.test(field.label) && /^(?:name|title)$/i.test(leaf);
+    return directServer || nestedServerName
+      ? splitValues(field.value).map((name) => ({ name, source: field.source, kind: field.kind }))
+      : [];
+  });
+  const servers = [...new Map([...publicServers, ...corpusServers].filter((server) => server.name).map((server) => [server.name.toLowerCase(), server])).values()];
+  const historyFields = evidenceFields.flatMap((field) => /\b(?:previous|former|old|past|historical)\s+usernames?\b|\busernames?\s+history\b|\busernames\b/i.test(field.label)
+    ? splitValues(field.value).map((value) => ({ value, source: field.source, label: field.label })) : []);
+  const avatarHistory = evidenceFields.flatMap((field) => /\b(?:previous|former|old|past|historical)\s+avatars?\b|\bavatars?\s+history\b|\bavatars\b/i.test(field.label)
+    ? splitValues(field.value).map((value) => ({ value, source: field.source, label: field.label })) : []);
   const uniqueHistory = (items: typeof historyFields) => [...new Map(items.map((item) => [`${item.value.toLowerCase()}|${item.source}`, item])).values()];
   const usernames = uniqueHistory(historyFields);
   const avatars = uniqueHistory(avatarHistory);
-  const accounts = connections?.accounts ?? [];
+  const evidenceAccounts = corpus.flatMap((result) => (result.kryptoniteEvidence?.accounts ?? []).map((account) => {
+    const url = account.fields.find((field) => /^(?:url|profile url|profile link|website)$/i.test(field.label))?.value;
+    return { platform: account.platform, name: account.name, ...(url ? { url } : {}) };
+  }));
+  const accounts = [...new Map([...(connections?.accounts ?? []), ...evidenceAccounts].map((account) => [`${account.platform.toLowerCase()}|${account.name.toLowerCase()}`, account])).values()];
   const corpusRecords = corpus.reduce((sum, result) => sum + (result.kryptoniteEvidence?.groups ?? []).reduce((n, group) => n + group.count, 0), 0);
   const answered = sections.filter((result) => result.status === "ok").length;
   const tabs = [

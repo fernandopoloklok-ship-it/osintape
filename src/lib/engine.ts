@@ -966,7 +966,7 @@ function phonePivotMod(raw: string): ModuleResult {
 
 function evidenceLabel(key: string, prefix = ""): string {
   const canonical: Record<string, string> = {
-    username: "Username", usernames: "Username", handle: "Username", login: "Username",
+    username: "Username", handle: "Username", login: "Username", usernames: "Usernames",
     display_name: "Display name", global_name: "Display name", email: "Email", email_address: "Email",
     password: "Password", passwd: "Password", pwd: "Password", domain: "Domain",
     user_id: "User ID", account_id: "Account ID", created_at: "Created", created: "Created",
@@ -977,7 +977,7 @@ function evidenceLabel(key: string, prefix = ""): string {
   return prefix ? `${prefix} · ${label}` : label;
 }
 
-function evidenceFields(value: unknown, sourceName?: string): Array<{ label: string; value: string }> {
+function evidenceFields(value: unknown, sourceName?: string, expandObjectArrays = false, rootLabel = ""): Array<{ label: string; value: string }> {
   const fields: Array<{ label: string; value: string }> = [];
   const seen = new Set<string>();
   const add = (label: string, raw: unknown) => {
@@ -994,7 +994,18 @@ function evidenceFields(value: unknown, sourceName?: string): Array<{ label: str
     fields.push({ label, value: display });
   };
   const walk = (record: unknown, prefix = "", depth = 0) => {
-    if (!record || typeof record !== "object" || Array.isArray(record)) {
+    if (Array.isArray(record)) {
+      if (expandObjectArrays && depth < 2 && record.some((item) => item && typeof item === "object")) {
+        record.slice(0, 12).forEach((item, index) => {
+          const itemLabel = `${prefix || "Record"} ${index + 1}`;
+          if (item && typeof item === "object" && !Array.isArray(item)) walk(item, itemLabel, depth + 1);
+          else add(itemLabel, item);
+        });
+        if (record.length > 12) add(`${prefix || "Record"} omitted`, `${record.length - 12} additional entries`);
+      } else add(prefix || "Record", record);
+      return;
+    }
+    if (!record || typeof record !== "object") {
       add(prefix || "Record", record);
       return;
     }
@@ -1003,17 +1014,25 @@ function evidenceFields(value: unknown, sourceName?: string): Array<{ label: str
       const provenance = /^(?:source|source_name|origin|breach)$/.test(lower);
       if (sourceName && provenance) continue;
       if (child === null || child === undefined || child === "") continue;
+      const label = evidenceLabel(key, prefix);
       if (child && typeof child === "object" && !Array.isArray(child) && depth < 2) {
-        walk(child, evidenceLabel(key, prefix), depth + 1);
+        walk(child, label, depth + 1);
+      } else if (expandObjectArrays && Array.isArray(child) && depth < 2 && child.some((item) => item && typeof item === "object")) {
+        child.slice(0, 12).forEach((item, index) => {
+          const itemLabel = `${label} ${index + 1}`;
+          if (item && typeof item === "object" && !Array.isArray(item)) walk(item, itemLabel, depth + 1);
+          else add(itemLabel, item);
+        });
+        if (child.length > 12) add(`${label} omitted`, `${child.length - 12} additional entries`);
       } else {
-        add(evidenceLabel(key, prefix), child);
+        add(label, child);
       }
       if (fields.length >= 80) return;
     }
   };
   if (typeof value === "string") {
-    try { walk(JSON.parse(value)); } catch { add("Record", value); }
-  } else walk(value);
+    try { walk(JSON.parse(value), rootLabel); } catch { add(rootLabel || "Record", value); }
+  } else walk(value, rootLabel);
   const priority = (label: string) => {
     const key = label.toLowerCase();
     if (key === "username") return 0;
@@ -1074,7 +1093,8 @@ function accountFrom(item: unknown, platformFallback: string, sourceName: string
   return { platform, name, fields: ordered };
 }
 
-function kryptoniteEvidence(data: Awaited<ReturnType<typeof kryptoniteLookup>>): IntelZEvidence {
+function kryptoniteEvidence(data: Awaited<ReturnType<typeof kryptoniteLookup>>, module: IntelZModule): IntelZEvidence {
+  const expandObjectArrays = module === "discord";
   const extras = data.extras ?? [];
   const accounts: IntelZEvidence["accounts"] = [];
   const accountIndex = new Map<string, number>();
@@ -1112,14 +1132,14 @@ function kryptoniteEvidence(data: Awaited<ReturnType<typeof kryptoniteLookup>>):
   });
   return {
     profiles: extras.filter((_, index) => !consumedExtras.has(index))
-      .map((extra) => ({ name: extra.name, fields: evidenceFields(extra.value) }))
+      .map((extra) => ({ name: extra.name, fields: evidenceFields(extra.value, undefined, expandObjectArrays, expandObjectArrays ? evidenceLabel(extra.name) : "") }))
       .filter((profile) => profile.fields.length > 0),
     accounts,
     groups: (data.groups ?? []).map((group) => ({
       name: group.name,
       count: group.count ?? group.records.length,
       returned: group.records.length,
-      records: group.records.map((record) => ({ fields: evidenceFields(record, group.name) })),
+      records: group.records.map((record) => ({ fields: evidenceFields(record, group.name, expandObjectArrays) })),
     })),
   };
 }
@@ -1135,7 +1155,7 @@ function kryptoniteModuleMod(query: string, module: IntelZModule, label?: string
       return {
         id: uid(), title, source: "ArchiveHunt", status: data.result.status,
         rows, list: [], note: data.result.note, tags: data.result.tags,
-        kryptoniteEvidence: kryptoniteEvidence(data),
+        kryptoniteEvidence: kryptoniteEvidence(data, module),
       };
     } catch (error) {
       return { id: uid(), title, source: "ArchiveHunt", status: "err",
