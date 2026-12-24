@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 import { Check, Copy, X } from "lucide-react";
 import { cn } from "../utils/cn";
 import { seedRand } from "../lib/engine";
-import archivehuntMarkUrl from "../assets/archivehunt-mark.png";
+import openaggregateMarkUrl from "../assets/openaggregate-mark.svg";
 
-export const seeingEyeLogoUrl = archivehuntMarkUrl;
+export const seeingEyeLogoUrl = openaggregateMarkUrl;
 
 /* ---------- flat button, cut corners ---------- */
 export function Btn({ children, onClick, kind = "ghost", className, disabled, title, type }: {
@@ -19,8 +19,8 @@ export function Btn({ children, onClick, kind = "ghost", className, disabled, ti
       className={cn(
         "intelz-control focusable inline-flex items-center justify-center gap-1.5 rounded-lg text-[12.5px] font-medium transition-colors duration-150 select-none",
         "disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer",
-        kind === "solid" && "bg-[#8b5cf6] text-white hover:bg-[#7c3aed] px-3.5 h-8",
-        kind === "fed" && "bg-[#8b5cf6] text-white hover:bg-[#7c3aed] px-3.5 h-8 shadow-[0_0_0_1px_rgba(139,92,246,0.45)]",
+        kind === "solid" && "bg-[#a8a8a8] text-black hover:bg-[#c4c4c4] px-3.5 h-8",
+        kind === "fed" && "bg-[#a8a8a8] text-black hover:bg-[#c4c4c4] px-3.5 h-8 shadow-[0_0_0_1px_rgba(168,168,168,0.45)]",
         kind === "ghost" && "text-ink-300 hover:text-ink-100 hover:bg-ink-750 px-2.5 h-8",
         kind === "line" && "border border-ink-600 text-ink-200 hover:border-ink-500 hover:text-ink-100 bg-ink-850/60 px-3.5 h-8",
         kind === "danger" && "border border-danger/30 text-danger hover:bg-danger/10 px-3.5 h-8",
@@ -270,12 +270,12 @@ export function GoogleGlyph({ size = 14, className }: { size?: number; className
   );
 }
 
-/* ---------- ArchiveHunt wordmark ---------- */
+/* ---------- OpenAggregate wordmark ---------- */
 export function Wordmark({ className, compact }: { className?: string; compact?: boolean }) {
   return (
     <div className={cn("flex items-center gap-2.5 select-none", className)}>
-      <img src={archivehuntMarkUrl} alt="" aria-hidden="true" className="intelz-mark-image size-9 shrink-0 rounded-lg object-cover" />
-      {!compact && <span className="font-disp font-semibold tracking-tight text-[15px] text-ink-100">ArchiveHunt</span>}
+      <img src={openaggregateMarkUrl} alt="" aria-hidden="true" className="intelz-mark-image size-9 shrink-0 rounded-lg object-cover" />
+      {!compact && <span className="font-disp font-semibold tracking-tight text-[15px] text-ink-100">OpenAggregate</span>}
     </div>
   );
 }

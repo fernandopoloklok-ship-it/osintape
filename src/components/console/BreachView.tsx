@@ -1078,7 +1078,7 @@ export function BreachView() {
                   <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Intel Agent lookup modes">
                     {[{ id: "auto" as const, label: "Auto" }, ...KRYPTONITE_MODULES.map(({ id, label }) => ({ id, label })), { id: "discordProfile" as const, label: "Discord public profile" }].map(({ id, label }) => (
                       <button key={id} type="button" onClick={() => setTraceMode(id)} aria-pressed={traceMode === id}
-                        className={cn("focusable rounded-lg border px-2.5 py-1.5 text-[10px] transition-colors", traceMode === id ? "border-[#8b5cf6]/50 bg-[#8b5cf6]/10 text-[#a78bfa]" : "border-ink-700 bg-ink-850 text-ink-400 hover:text-ink-200")}>
+                        className={cn("focusable rounded-lg border px-2.5 py-1.5 text-[10px] transition-colors", traceMode === id ? "border-[#a8a8a8]/50 bg-[#a8a8a8]/10 text-[#d0d0d0]" : "border-ink-700 bg-ink-850 text-ink-400 hover:text-ink-200")}>
                         {label}
                       </button>
                     ))}

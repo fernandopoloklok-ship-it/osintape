@@ -5,7 +5,7 @@ import { Wordmark } from "./ui";
 
 const REPO = "https://github.com/fernandopoloklok-ship-it/osintape";
 
-/* Reference-style backdrop: a violet horizon arc drawn into a 1/7-resolution
+/* Reference-style backdrop: a grayscale horizon arc drawn into a 1/7-resolution
    buffer and scaled up with smoothing disabled, so the bloom reads as a grid
    of pixels instead of a smooth gradient. The ring is alive: the crown
    breathes, a specular highlight sweeps along the band, and each pass
@@ -43,12 +43,12 @@ function ArcGlow() {
       const cy = lh * 1.15;
       const r = lh * 1.0;
       const passes: Array<[number, string]> = [
-        [lh * 0.05, "245,242,255"],
-        [lh * 0.08, "226,220,255"],
-        [lh * 0.12, "196,181,253"],
-        [lh * 0.17, "167,139,250"],
-        [lh * 0.23, "139,92,246"],
-        [lh * 0.3, "109,40,217"],
+        [lh * 0.05, "245,245,245"],
+        [lh * 0.08, "226,226,226"],
+        [lh * 0.12, "196,196,196"],
+        [lh * 0.17, "167,167,167"],
+        [lh * 0.23, "168,168,168"],
+        [lh * 0.3, "109,109,109"],
       ];
       const baseAlpha = [1, 0.92, 0.8, 0.6, 0.42, 0.24];
       passes.forEach(([width, rgb], i) => {
@@ -65,8 +65,8 @@ function ArcGlow() {
       const crownAlpha = 0.47 + 0.11 * Math.sin(t * 0.9);
       const crownR = lh * (0.32 + 0.015 * Math.sin(t * 0.7 + 1.2));
       const crown = g.createRadialGradient(lw / 2, lh * 0.13, 0, lw / 2, lh * 0.13, crownR);
-      crown.addColorStop(0, `rgba(240,236,255,${crownAlpha.toFixed(3)})`);
-      crown.addColorStop(0.5, `rgba(196,181,253,${(crownAlpha * 0.3).toFixed(3)})`);
+      crown.addColorStop(0, `rgba(240,240,240,${crownAlpha.toFixed(3)})`);
+      crown.addColorStop(0.5, `rgba(196,196,196,${(crownAlpha * 0.3).toFixed(3)})`);
       crown.addColorStop(1, "rgba(0,0,0,0)");
       g.globalCompositeOperation = "lighter";
       g.fillStyle = crown;
@@ -137,7 +137,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
         <button
           type="button"
           onClick={enter}
-          className="focusable inline-flex items-center gap-1.5 rounded-md bg-[#8b5cf6] px-3.5 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#7c3aed] sm:px-4"
+          className="focusable inline-flex items-center gap-1.5 rounded-md bg-[#a8a8a8] px-3.5 py-2 text-[13px] font-medium text-black transition-colors hover:bg-[#c4c4c4] sm:px-4"
         >
           Workspace <ArrowRight size={14} />
         </button>
@@ -155,7 +155,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
         <button
           type="button"
           onClick={enter}
-          className="focusable relative z-10 mt-8 inline-flex items-center gap-2 rounded-md bg-[#8b5cf6] px-5 py-2.5 text-[14px] font-medium text-white transition-all hover:bg-[#7c3aed] hover:shadow-[0_0_28px_rgba(139,92,246,0.45)]"
+          className="focusable relative z-10 mt-8 inline-flex items-center gap-2 rounded-md bg-[#a8a8a8] px-5 py-2.5 text-[14px] font-medium text-black transition-all hover:bg-[#777777] hover:shadow-[0_0_28px_rgba(168,168,168,0.45)]"
         >
           Inside <ArrowRight size={15} />
         </button>
@@ -165,7 +165,7 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
       <footer className="relative z-20 border-t border-white/[0.08] px-5 py-5 sm:px-8">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 sm:flex-row">
           <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/40">
-            © 2026 ArchiveHunt · Public-source research · authorized use only
+            © 2026 OpenAggregate · Public-source research · authorized use only
           </span>
           <nav className="flex items-center gap-5 text-[12px] text-white/55" aria-label="Footer navigation">
             <button type="button" onClick={() => { go("breach"); onEnter(); }} className="transition-colors hover:text-white">Breach lookup</button>

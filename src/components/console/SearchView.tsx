@@ -225,7 +225,7 @@ function HomeStats({ history }: { history: HistoryRow[] }) {
                   <div key={label} className="flex items-center gap-2.5">
                     <span className="w-20 shrink-0 truncate text-right text-[10.5px] text-ink-500">{label}</span>
                     <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.05]">
-                      <span className="block h-full rounded-full bg-[#8b5cf6]/80" style={{ width: `${(n / maxType) * 100}%` }} />
+                      <span className="block h-full rounded-full bg-[#a8a8a8]/80" style={{ width: `${(n / maxType) * 100}%` }} />
                     </span>
                     <span className="w-6 shrink-0 font-mono text-[10px] tabular-nums text-ink-400">{n}</span>
                   </div>
@@ -255,7 +255,7 @@ function HomeStats({ history }: { history: HistoryRow[] }) {
               <div key={i} className="flex h-full flex-1 flex-col items-center gap-1.5">
                 <div className="relative w-full flex-1 overflow-hidden rounded-[10px] bg-white/[0.04]">
                   <div
-                    className="absolute inset-x-0 bottom-0 rounded-[10px] bg-[#8b5cf6]/85"
+                    className="absolute inset-x-0 bottom-0 rounded-[10px] bg-[#a8a8a8]/85"
                     style={{ height: b.n ? `${Math.max(6, (b.n / cMax) * 100)}%` : "0%" }}
                     title={`${b.n}`}
                   />
@@ -283,7 +283,7 @@ function HomeStats({ history }: { history: HistoryRow[] }) {
           </div>
           <div className="relative flex-1 pb-5">
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-x-0 top-0 h-[calc(100%-20px)] w-full" aria-hidden="true">
-              <polyline points={linePts} fill="none" stroke="#8b5cf6" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+              <polyline points={linePts} fill="none" stroke="#a8a8a8" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
             </svg>
             <div className="absolute inset-x-0 bottom-0 flex justify-between font-mono text-[10.5px] text-ink-600">
               {sTickIdx.map((i) => <span key={i}>{sPoints[i]?.label}</span>)}
@@ -316,7 +316,7 @@ function HomeStats({ history }: { history: HistoryRow[] }) {
                     key={t}
                     className={cn(
                       "size-[5px] rounded-[1px]",
-                      activeDays.has(t) && t >= yearStart ? "bg-[#8b5cf6]" : "bg-white/[0.05]",
+                      activeDays.has(t) && t >= yearStart ? "bg-[#a8a8a8]" : "bg-white/[0.05]",
                     )}
                   />
                 ))}

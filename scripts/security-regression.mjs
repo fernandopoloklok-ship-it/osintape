@@ -1535,7 +1535,7 @@ try {
     assert.ok(!appSrc.includes('CursorLight'), 'the ambient pointer light is gone');
     const cssSrc = await readFile('src/index.css', 'utf8');
     assert.ok(!cssSrc.includes('.zore-cursor-light') && !cssSrc.includes('.zore-card::before'), 'ambient glow layer is removed');
-    assert.ok(cssSrc.includes('rgba(139,92,246,.55)'), 'search surfaces focus to the reference blue');
+    assert.ok(/rgba\(168,\s*168,\s*168,\.55\)/.test(cssSrc), 'search surfaces focus to the monochrome accent');
     const runnerSrc = await readFile('src/components/console/Runner.tsx', 'utf8');
     assert.ok(runnerSrc.includes('zore-card') && runnerSrc.includes('sources'), 'the runner card carries the glow and a sources footer');
     const platformSrc = await readFile('src/components/console/PlatformViews.tsx', 'utf8');
@@ -1546,8 +1546,8 @@ try {
     }
     assert.ok(searchSrc.includes('lights a pixel here') && searchSrc.includes('Current streak'), 'the year card carries the pixel calendar and streak chips');
     const landingSrc = await readFile('src/components/Landing.tsx', 'utf8');
-    assert.ok(landingSrc.includes('© 2026 ArchiveHunt') && landingSrc.includes('tracking-[-0.045em]'),
-      'landing gets the full-width wordmark header and footer');
+    assert.ok(landingSrc.includes('© 2026 OpenAggregate') && landingSrc.includes('tracking-[-0.045em]'),
+      'landing carries OpenAggregate branding in the wordmark header and footer');
 
     /* Classifier + stat-row unit tests (transpiled: type-only engine import
        erases, so no module rewrite is needed). */
@@ -1753,9 +1753,9 @@ try {
     assert.ok(landing.includes('go("home")') && !/Email preview/.test(landing), 'landing CTAs enter the licensed workspace dashboard');
     assert.ok(/requestAnimationFrame/.test(landing), 'the horizon ring animates');
     const indexSrc = await readFile('index.html', 'utf8');
-    assert.ok(indexSrc.includes('./archivehunt-mark.png') && !indexSrc.includes('intelz-guardian'), 'the favicon is the new ArchiveHunt mark');
+    assert.ok(indexSrc.includes('./openaggregate-mark.svg') && indexSrc.includes('OpenAggregate — Intelligence, clearly'), 'metadata and favicon use the OpenAggregate brand');
     const uiSrc = await readFile('src/components/ui.tsx', 'utf8');
-    assert.ok(uiSrc.includes('archivehunt-mark.png') && !uiSrc.includes('intelz-guardian'), 'the workspace wordmark renders the new mark');
+    assert.ok(uiSrc.includes('openaggregate-mark.svg') && uiSrc.includes('OpenAggregate'), 'the workspace wordmark renders the new OpenAggregate mark');
     const enginePlan = await readFile('src/lib/engine.ts', 'utf8');
     assert.ok(!enginePlan.includes('ArchiveHunt · FiveM'), 'no FiveM breach source remains in the engine');
     const traceRouteSrc = await readFile('src/lib/trace-routing.ts', 'utf8');
@@ -1797,10 +1797,10 @@ try {
     assert.ok(shellBrandSrc.includes('v2.47'), 'the changelog ships the darkweb, proxy, photo-geo and face entry');
 
     // --- minimal-mark round: flat eye asset, quieter chrome, leaner home. ---
-    const markPng = await readFile('public/archivehunt-mark.png');
-    const markAsset = await readFile('src/assets/archivehunt-mark.png');
-    assert.ok(markPng.length < 80000 && markAsset.length < 80000,
-      'the mark is the flat minimal eye, not the ornate raster');
+    const markPublic = await readFile('public/openaggregate-mark.svg', 'utf8');
+    const markAsset = await readFile('src/assets/openaggregate-mark.svg', 'utf8');
+    assert.ok(markPublic === markAsset && markPublic.includes('<svg') && markPublic.includes('#D0D0D0'),
+      'the public favicon and in-app OpenAggregate mark are the same monochrome SVG');
     assert.ok(shellNavSrc.includes('id: "darkweb"') && !shellNavSrc.includes('badge: "Beta"'),
       'the rail carries no Beta pill');
     assert.ok(!shellNavSrc.includes('CircleHelp') && !shellNavSrc.includes('pop === "help"'),
@@ -1821,7 +1821,8 @@ try {
     assert.ok(homeLeanSrc.includes('min-h-[320px]') && homeLeanSrc.includes('${new Date().getDate()}'),
       'cards carry the reference height and the day-first date line');
     assert.ok(shellBrandSrc.includes('v2.49'), 'the changelog ships the zorela-fidelity entry');
-    assert.ok(shellBrandSrc.includes('v2.50'), 'the changelog ships the ArchiveHunt rename and Discord Lens dossier');
+    assert.ok(shellBrandSrc.includes('v2.50'), 'the changelog ships the Discord Lens dossier');
+    assert.ok(shellBrandSrc.includes('v2.51') && shellBrandSrc.includes('OpenAggregate') && shellBrandSrc.includes('monochrome emblem'), 'the changelog records the OpenAggregate rebrand and grayscale palette');
     const discordRunnerSrc = await readFile('src/components/console/Runner.tsx', 'utf8');
     const discordViewSrc = await readFile('src/components/console/PlatformViews.tsx', 'utf8');
     const discordResultsSrc = await readFile('src/components/console/Results.tsx', 'utf8');
@@ -1829,7 +1830,7 @@ try {
     assert.ok(discordResultsSrc.includes('"overview" | "usernames" | "avatars" | "servers" | "accounts" | "corpus"') && discordResultsSrc.includes('Corpus records') && discordResultsSrc.includes('Source-reported username history') && discordResultsSrc.includes('Source-reported avatar history') && discordResultsSrc.includes('kryptoniteEvidence?.profiles') && discordResultsSrc.includes('kryptoniteEvidence?.accounts') && discordResultsSrc.includes('No ArchiveHunt Discord-ID result was recorded in this run.'), 'Discord Lens tabs include module profile extras and linked-account evidence');
     assert.ok((await readFile('src/components/console/SearchView.tsx', 'utf8')).includes('label="ArchiveHunt corpus sources"'), 'the ArchiveHunt filter label accurately describes its cross-module effect');
     assert.ok(discordRunnerSrc.includes('17–20 digit snowflake'), 'Discord snowflake validation copy matches the supported 17–20 digit range');
-    assert.ok(shellBrandSrc.includes('bg-[#8b5cf6]/[.16]') && shellBrandSrc.includes('border-[#8b5cf6]/45'), 'sidebar active row and breadcrumb carry the violet accent');
+    assert.ok(shellBrandSrc.includes('bg-[#a8a8a8]/[.16]') && shellBrandSrc.includes('border-[#a8a8a8]/45'), 'sidebar active row and breadcrumb use grayscale accents');
     assert.ok(/<form className="flex flex-col gap-2 sm:flex-row" onSubmit=/.test(view) && /<Btn type="submit" kind="solid"/.test(view) && !/onClick=\{runEmail\}/.test(view), 'email exposure check is a real submit button and works on click or Enter');
     const dropdownStyles = await readFile('src/index.css', 'utf8');
     const graphParts = await readFile('src/components/console/ExposureGraphParts.tsx', 'utf8');

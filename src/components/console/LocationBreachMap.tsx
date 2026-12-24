@@ -77,8 +77,8 @@ function StaticWorldMap({ locations }: { locations: BreachMarker[] }) {
           const radius = 4 + (marker.count / maxCount) * 6;
           return (
             <g key={marker.key}>
-              <circle cx={x} cy={y} r={radius} fill="#8cbfff" fillOpacity={0.28} stroke="#8cbfff" strokeWidth={1.2} />
-              <circle cx={x} cy={y} r={1.8} fill="#e7f2ff" />
+              <circle cx={x} cy={y} r={radius} fill="#bdbdbd" fillOpacity={0.28} stroke="#bdbdbd" strokeWidth={1.2} />
+              <circle cx={x} cy={y} r={1.8} fill="#f3f3f3" />
               <title>{marker.label ? `${marker.label} — ` : ""}{marker.count} located record{marker.count === 1 ? "" : "s"}</title>
             </g>
           );
@@ -162,9 +162,9 @@ export default function LocationBreachMap({ locations }: { locations: BreachMark
     for (const marker of locations) {
       circleMarker([marker.lat, marker.lng], {
         radius: markerRadius(marker.count, maxCount),
-        color: "#8cbfff",
+        color: "#bdbdbd",
         weight: 1.5,
-        fillColor: "#8cbfff",
+        fillColor: "#bdbdbd",
         fillOpacity: 0.35,
       }).bindPopup(buildPopup(marker)).addTo(layer);
     }
