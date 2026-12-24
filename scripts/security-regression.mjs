@@ -1746,11 +1746,15 @@ try {
     const styles = await readFile('src/index.css', 'utf8');
     assert.ok(/intelz-panel/.test(ui) && /intelz-control/.test(ui) && /\.anim-card/.test(styles) && /prefers-reduced-motion/.test(styles), 'shared UI motion stays consistent and honors reduced-motion preferences');
     const landing = await readFile('src/components/Landing.tsx', 'utf8');
-    assert.ok(/ArcGlow/.test(landing) && /font-serif/.test(landing) && /See through/.test(landing) && /Inside/.test(landing), 'the landing is the animated pixel-arc serif hero with the Inside CTA');
-    assert.ok(/Breach lookup/.test(landing) && /go\("breach"\)/.test(landing) && !/bg-emerald-300|animate-ping|shadow-\[0_0_12px/.test(landing), 'home links directly to breach lookup and has no glowing status indicators');
+    assert.ok(/ArcGlow/.test(landing) && /font-serif/.test(landing) && /See through/.test(landing) && /Enter workspace/.test(landing), 'the landing is the animated pixel-arc serif hero with a workspace CTA');
+    assert.ok(/Breach lookup/.test(landing) && /enter\("breach"\)/.test(landing) && !/bg-emerald-300|animate-ping|shadow-\[0_0_12px/.test(landing), 'home links directly to breach lookup and has no glowing status indicators');
+    assert.ok(['Find public profiles', 'Ask across sources', 'Review exposure'].every((label) => landing.includes(label)) && landing.includes('trackPointer'), 'landing offers interactive tool shortcuts and pointer-responsive atmosphere');
+    const landingMotion = await readFile('src/styles/landing-motion.css', 'utf8');
+    assert.ok(landingMotion.includes('oa-page-out') && landingMotion.includes('oa-workspace-in') && landingMotion.includes('prefers-reduced-motion'), 'landing-to-workspace transitions honor reduced-motion preferences');
+    assert.ok((await readFile('src/App.tsx', 'utf8')).includes('oa-workspace-enter'), 'the workspace animates into view after entering');
     assert.ok(!/60 lookups/.test(landing) && !/Access workspace/.test(landing), 'the landing carries no limits caption and no retired CTA label');
     assert.ok(!/Contact/.test(landing) && !/guestPreview|free redacted email lookup|No account required/.test(landing), 'the landing has no Contact affordance and no anonymous previews');
-    assert.ok(landing.includes('go("home")') && !/Email preview/.test(landing), 'landing CTAs enter the licensed workspace dashboard');
+    assert.ok(landing.includes('go(destination)') && !/Email preview/.test(landing), 'landing CTAs route into the licensed workspace before entering');
     assert.ok(/requestAnimationFrame/.test(landing), 'the horizon ring animates');
     const indexSrc = await readFile('index.html', 'utf8');
     assert.ok(indexSrc.includes('./openaggregate-mark.svg') && indexSrc.includes('OpenAggregate — Intelligence, clearly'), 'metadata and favicon use the OpenAggregate brand');

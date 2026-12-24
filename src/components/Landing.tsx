@@ -1,5 +1,5 @@
-import { useEffect, useRef } from "react";
-import { ArrowRight } from "lucide-react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { ArrowRight, Bot, Search, ShieldAlert } from "lucide-react";
 import { useStore } from "../lib/store";
 import { Wordmark } from "./ui";
 
@@ -122,29 +122,74 @@ function ArcGlow() {
     };
   }, []);
 
-  return <canvas ref={ref} className="pointer-events-none absolute inset-0 size-full" aria-hidden="true" />;
+  return <canvas ref={ref} className="oa-arc-glow pointer-events-none absolute inset-0 size-full" aria-hidden="true" />;
 }
+
+const LANDING_SHORTCUTS = [
+  { label: "Search", detail: "Find public profiles", view: "search", icon: Search },
+  { label: "Intel Agent", detail: "Ask across sources", view: "agent", icon: Bot },
+  { label: "Breach lookup", detail: "Review exposure", view: "breach", icon: ShieldAlert },
+] as const;
 
 export default function Landing({ onEnter }: { onEnter: () => void }) {
   const { go } = useStore();
-  const enter = () => { go("home"); onEnter(); };
+  const [leaving, setLeaving] = useState(false);
+  const leavingRef = useRef(false);
+  const timerRef = useRef<number | null>(null);
+  const sceneRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => () => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+  }, []);
+
+  const enter = (destination = "home") => {
+    if (leavingRef.current) return;
+    leavingRef.current = true;
+    go(destination);
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      onEnter();
+      return;
+    }
+    setLeaving(true);
+    timerRef.current = window.setTimeout(onEnter, 420);
+  };
+
+  const trackPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch" || !sceneRef.current) return;
+    const bounds = sceneRef.current.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
+    const y = Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height));
+    sceneRef.current.style.setProperty("--oa-pointer-x", `${(x * 100).toFixed(1)}%`);
+    sceneRef.current.style.setProperty("--oa-pointer-y", `${(y * 100).toFixed(1)}%`);
+    sceneRef.current.style.setProperty("--oa-drift-x", `${((x - 0.5) * 14).toFixed(1)}px`);
+    sceneRef.current.style.setProperty("--oa-drift-y", `${((y - 0.5) * 10).toFixed(1)}px`);
+  };
+
+  const resetPointer = () => {
+    if (!sceneRef.current) return;
+    sceneRef.current.style.setProperty("--oa-pointer-x", "50%");
+    sceneRef.current.style.setProperty("--oa-pointer-y", "42%");
+    sceneRef.current.style.setProperty("--oa-drift-x", "0px");
+    sceneRef.current.style.setProperty("--oa-drift-y", "0px");
+  };
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-hidden bg-black text-white">
+    <div ref={sceneRef} onPointerMove={trackPointer} onPointerLeave={resetPointer} className={`oa-landing-scene relative flex min-h-screen flex-col overflow-hidden bg-black text-white${leaving ? " is-leaving" : ""}`}>
       {/* header */}
-      <header className="relative z-20 flex items-center justify-between gap-4 px-5 py-4 sm:px-8">
+      <header className="oa-landing-header relative z-20 flex items-center justify-between gap-4 px-5 py-4 sm:px-8">
         <Wordmark className="tracking-[-0.045em]" />
         <button
           type="button"
-          onClick={enter}
-          className="focusable inline-flex items-center gap-1.5 rounded-md bg-[#a8a8a8] px-3.5 py-2 text-[13px] font-medium text-black transition-colors hover:bg-[#c4c4c4] sm:px-4"
+          onClick={() => enter()}
+          disabled={leaving}
+          className="oa-landing-nav-cta focusable group inline-flex items-center gap-1.5 rounded-md bg-[#a8a8a8] px-3.5 py-2 text-[13px] font-medium text-black transition-colors hover:bg-[#c4c4c4] disabled:pointer-events-none sm:px-4"
         >
-          Workspace <ArrowRight size={14} />
+          Workspace <ArrowRight size={14} className="oa-arrow-nudge" />
         </button>
       </header>
 
       {/* hero */}
-      <main className="relative flex flex-1 flex-col items-center justify-end overflow-hidden px-6 pb-[9vh] pt-8 text-center">
+      <main className="oa-landing-hero relative flex flex-1 flex-col items-center justify-end overflow-hidden px-6 pb-[6vh] pt-8 text-center">
         <ArcGlow />
         <h1 className="relative z-10 font-serif text-[clamp(2.5rem,6.5vw,5rem)] font-normal leading-[1.04] tracking-tight text-white">
           See through<br />every alias
@@ -154,21 +199,42 @@ export default function Landing({ onEnter }: { onEnter: () => void }) {
         </p>
         <button
           type="button"
-          onClick={enter}
-          className="focusable relative z-10 mt-8 inline-flex items-center gap-2 rounded-md bg-[#a8a8a8] px-5 py-2.5 text-[14px] font-medium text-black transition-all hover:bg-[#777777] hover:shadow-[0_0_28px_rgba(168,168,168,0.45)]"
+          onClick={() => enter()}
+          disabled={leaving}
+          className="oa-hero-cta focusable group relative z-10 mt-8 inline-flex items-center gap-2 rounded-md bg-[#a8a8a8] px-5 py-2.5 text-[14px] font-medium text-black transition-all hover:bg-[#c4c4c4] disabled:pointer-events-none"
         >
-          Inside <ArrowRight size={15} />
+          Enter workspace <ArrowRight size={15} className="oa-arrow-nudge" />
         </button>
+        <div className="oa-landing-shortcuts relative z-10 mt-8 grid w-full max-w-[660px] grid-cols-1 gap-2.5 sm:grid-cols-3" aria-label="Explore research tools">
+          {LANDING_SHORTCUTS.map(({ label, detail, view, icon: Icon }) => (
+            <button
+              key={view}
+              type="button"
+              onClick={() => enter(view)}
+              disabled={leaving}
+              className="oa-landing-shortcut focusable group flex min-h-[62px] items-center gap-3 rounded-xl border border-white/[.09] bg-white/[.025] px-4 py-3 text-left transition-colors hover:border-white/[.2] hover:bg-white/[.06] disabled:pointer-events-none"
+            >
+              <span className="grid size-9 shrink-0 place-items-center rounded-lg border border-white/[.09] bg-white/[.04] text-ink-200 transition-colors group-hover:border-white/[.18] group-hover:bg-white/[.08]">
+                <Icon size={15} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[12px] font-medium text-ink-100">{label}</span>
+                <span className="mt-0.5 block text-[10px] text-ink-500">{detail}</span>
+              </span>
+              <ArrowRight size={13} className="oa-shortcut-arrow shrink-0 text-ink-500 transition-colors group-hover:text-white" />
+            </button>
+          ))}
+        </div>
       </main>
 
       {/* footer */}
-      <footer className="relative z-20 border-t border-white/[0.08] px-5 py-5 sm:px-8">
+      <footer className="oa-landing-footer relative z-20 border-t border-white/[0.08] px-5 py-5 sm:px-8">
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 sm:flex-row">
           <span className="font-mono text-[10px] uppercase tracking-[0.16em] text-white/40">
             © 2026 OpenAggregate · Public-source research · authorized use only
           </span>
           <nav className="flex items-center gap-5 text-[12px] text-white/55" aria-label="Footer navigation">
-            <button type="button" onClick={() => { go("breach"); onEnter(); }} className="transition-colors hover:text-white">Breach lookup</button>
+            <button type="button" onClick={() => enter("breach")} disabled={leaving} className="transition-colors hover:text-white disabled:pointer-events-none">Breach lookup</button>
             <a href={REPO} target="_blank" rel="noreferrer" className="transition-colors hover:text-white">About</a>
           </nav>
         </div>
