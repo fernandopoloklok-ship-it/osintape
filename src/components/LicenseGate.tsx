@@ -82,7 +82,7 @@ export default function LicenseGate({ children }: { children: ReactNode }) {
         ) : (
           <form onSubmit={submit}>
             <label htmlFor="ownership-key" className="mb-2 block text-[11px] font-medium text-ink-300">Ownership key</label>
-            <div className="mb-4 flex h-11 items-center gap-2 rounded-xl border border-white/[.12] bg-black/40 px-3 transition-all focus-within:border-[#8b5cf6]/60 focus-within:shadow-[0_0_0_1px_rgba(139,92,246,0.2),0_0_18px_rgba(139,92,246,0.15)]">
+            <div className="mb-4 flex h-11 items-center gap-2 rounded-xl border border-white/[.12] bg-black/40 px-3 transition-all focus-within:border-[#a8a8a8]/60 focus-within:shadow-[0_0_0_1px_rgba(168,168,168,0.2),0_0_18px_rgba(168,168,168,0.15)]">
               <KeyRound size={15} className="shrink-0 text-white/45"/>
               <input
                 id="ownership-key"
@@ -98,7 +98,7 @@ export default function LicenseGate({ children }: { children: ReactNode }) {
               />
             </div>
             <label htmlFor="license-key" className="mb-2 block text-[11px] font-medium text-ink-300">License key</label>
-            <div className="flex h-11 items-center gap-2 rounded-xl border border-white/[.12] bg-black/40 px-3 transition-all focus-within:border-[#8b5cf6]/60 focus-within:shadow-[0_0_0_1px_rgba(139,92,246,0.2),0_0_18px_rgba(139,92,246,0.15)]">
+            <div className="flex h-11 items-center gap-2 rounded-xl border border-white/[.12] bg-black/40 px-3 transition-all focus-within:border-[#a8a8a8]/60 focus-within:shadow-[0_0_0_1px_rgba(168,168,168,0.2),0_0_18px_rgba(168,168,168,0.15)]">
               <KeyRound size={15} className="shrink-0 text-white/45"/>
               <input
                 id="license-key"

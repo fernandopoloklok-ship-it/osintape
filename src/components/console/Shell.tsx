@@ -146,10 +146,10 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
                           onClick={() => nav(it.children ? it.children[0].id : it.id)}
                           className={cn(
                             "focusable relative flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 h-[31px] text-left text-[12.5px] transition-colors group",
-                            active ? "bg-[#8b5cf6]/[.16] text-white shadow-[inset_0_0_0_1px_rgba(139,92,246,.28)]" : "text-ink-300 hover:text-ink-100 hover:bg-ink-900",
+                            active ? "bg-[#a8a8a8]/[.16] text-white shadow-[inset_0_0_0_1px_rgba(168,168,168,.28)]" : "text-ink-300 hover:text-ink-100 hover:bg-ink-900",
                           )}
                         >
-                          <Ico size={14} className={cn("shrink-0", active ? "text-[#a78bfa]" : "text-ink-400 group-hover:text-ink-200")} />
+                          <Ico size={14} className={cn("shrink-0", active ? "text-[#d0d0d0]" : "text-ink-400 group-hover:text-ink-200")} />
                           <span className="flex-1 truncate">{it.label}</span>
                           {it.badge && (
                             <span className="shrink-0 font-mono text-[8px] uppercase tracking-wider px-1.5 py-px rounded-full border border-ink-700 text-ink-400">{it.badge}</span>
@@ -208,6 +208,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.51", date: "2026-12-11", items: ["Rebranded the product as OpenAggregate across the landing page, workspace wordmark, metadata and monochrome emblem", "Replaced colored interface accents with a black-and-gray palette throughout the workspace", "Kept existing lookup behavior and historical release notes intact"] },
   { v: "v2.50", date: "2026-12-11", items: ["Product renamed ArchiveHunt across the live product, metadata, source labels and mark; shipped history remains intact", "Discord lookup restored and consolidated into the Discord Lens dossier with profile, account timeline, linked accounts, candidate profiles, corpus results and source links", "Snowflake validation copy aligned to Discord's 17–20 digit range"] },
   { v: "v2.49", date: "2026-12-20", items: ["Usage cards follow the reference layout — checkerboard grid (narrow|wide, wide|narrow), taller cards, day-first date line", "Charts redrawn as slim airy columns with a four-tick zero-based axis and softer bar caps"] },
   { v: "v2.48", date: "2026-12-20", items: ["Minimal mark — the emblem is reduced to a flat violet eye outline and pupil, shared by header, license gate and favicon", "Quieter chrome — shortcuts popover and Beta pill removed from the rail, notifications and credits alone in the top bar", "Leaner workspace — tool list drops the eyebrow and hint row, plain icons, shorter view descriptors"] },
@@ -318,7 +319,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
         {/* segmented pill breadcrumb */}
         <div className="flex min-w-0 max-w-[54vw] items-center gap-1 rounded-full border border-ink-700 bg-ink-900 p-1 text-[12.5px] sm:max-w-[62vw]">
           {crumb.section && <span className="shrink-0 truncate px-2.5 py-1 text-ink-400">{crumb.section}</span>}
-          <span className="flex min-w-0 shrink items-center gap-1.5 rounded-full border border-[#8b5cf6]/45 bg-[#8b5cf6]/[.15] px-3 py-1 font-medium text-white">
+          <span className="flex min-w-0 shrink items-center gap-1.5 rounded-full border border-[#a8a8a8]/45 bg-[#a8a8a8]/[.15] px-3 py-1 font-medium text-white">
             <span className="truncate">{crumb.label}</span>
             {crumb.sub && (
               <>
@@ -359,7 +360,7 @@ export function Topbar({ onMenu }: { onMenu: () => void }) {
         >
           <span className="flex items-center gap-[3px]" aria-hidden="true">
             {Array.from({ length: 9 }, (_, i) => (
-              <i key={i} className={cn("size-1 rounded-full", i < litDots ? "bg-[#8b5cf6]" : "bg-ink-700")} />
+              <i key={i} className={cn("size-1 rounded-full", i < litDots ? "bg-[#a8a8a8]" : "bg-ink-700")} />
             ))}
           </span>
           <span className="font-mono text-[11px] tabular-nums text-white">{credits}</span>

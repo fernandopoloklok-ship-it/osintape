@@ -86,16 +86,16 @@ export default function LiveSignalGlobe({ className = "", scanning = false }: { 
       const sweep = seconds * (scanning ? 32 : 18) - 160;
 
       const aura = context.createRadialGradient(cx, cy, radius * 0.35, cx, cy, radius * 1.35);
-      aura.addColorStop(0, "rgba(62, 130, 220, .10)");
-      aura.addColorStop(0.58, "rgba(30, 70, 120, .035)");
+      aura.addColorStop(0, "rgba(137, 137, 137, .10)");
+      aura.addColorStop(0.58, "rgba(73, 73, 73, .035)");
       aura.addColorStop(1, "rgba(0, 0, 0, 0)");
       context.fillStyle = aura;
       context.fillRect(0, 0, width, height);
 
       const sphere = context.createRadialGradient(cx - radius * 0.38, cy - radius * 0.42, radius * 0.05, cx, cy, radius * 1.12);
-      sphere.addColorStop(0, "rgba(14, 20, 30, .8)");
-      sphere.addColorStop(0.72, "rgba(4, 7, 12, .94)");
-      sphere.addColorStop(1, "rgba(1, 2, 5, .98)");
+      sphere.addColorStop(0, "rgba(21, 21, 21, .8)");
+      sphere.addColorStop(0.72, "rgba(8, 8, 8, .94)");
+      sphere.addColorStop(1, "rgba(3, 3, 3, .98)");
       context.beginPath();
       context.arc(cx, cy, radius, 0, Math.PI * 2);
       context.fillStyle = sphere;
@@ -107,7 +107,7 @@ export default function LiveSignalGlobe({ className = "", scanning = false }: { 
 
       // Subtle projected graticule: enough structure to read as a globe without implying data points.
       context.lineWidth = 0.55;
-      context.strokeStyle = "rgba(160, 180, 205, .10)";
+      context.strokeStyle = "rgba(182, 182, 182, .10)";
       for (const latitude of [-60, -30, 0, 30, 60]) {
         context.beginPath();
         let drawing = false;
@@ -144,7 +144,7 @@ export default function LiveSignalGlobe({ className = "", scanning = false }: { 
         const alpha = Math.min(0.92, landAlpha + scanGlow * 0.52);
         context.beginPath();
         context.arc(point.x, point.y, dot.land ? 0.65 + point.depth * 0.45 + scanGlow * 0.45 : 0.42 + point.depth * 0.18, 0, Math.PI * 2);
-        context.fillStyle = scanGlow > 0.12 ? `rgba(83, 161, 255, ${alpha})` : `rgba(182, 198, 219, ${alpha})`;
+        context.fillStyle = scanGlow > 0.12 ? `rgba(166, 166, 166, ${alpha})` : `rgba(200, 200, 200, ${alpha})`;
         context.fill();
       }
 
@@ -159,7 +159,7 @@ export default function LiveSignalGlobe({ className = "", scanning = false }: { 
           context.beginPath();
           context.moveTo(a.x, a.y);
           context.quadraticCurveTo((a.x + b.x) / 2, Math.min(a.y, b.y) - radius * 0.1, b.x, b.y);
-          context.strokeStyle = `rgba(75, 150, 245, ${0.08 + (scanning ? 0.08 : 0)})`;
+          context.strokeStyle = `rgba(157, 157, 157, ${0.08 + (scanning ? 0.08 : 0)})`;
           context.setLineDash([2, 5]);
           context.stroke();
         }
@@ -168,14 +168,14 @@ export default function LiveSignalGlobe({ className = "", scanning = false }: { 
       for (const node of visibleNodes) {
         context.beginPath();
         context.arc(node.x, node.y, 2.6, 0, Math.PI * 2);
-        context.fillStyle = "rgba(87, 164, 255, 0.7)";
+        context.fillStyle = "rgba(169, 169, 169, 0.7)";
         context.fill();
       }
       context.restore();
 
       context.beginPath();
       context.arc(cx, cy, radius, 0, Math.PI * 2);
-      context.strokeStyle = "rgba(180, 195, 215, .24)";
+      context.strokeStyle = "rgba(197, 197, 197, .24)";
       context.lineWidth = 1;
       context.stroke();
 
@@ -185,7 +185,7 @@ export default function LiveSignalGlobe({ className = "", scanning = false }: { 
       context.rotate(-0.32);
       context.beginPath();
       context.ellipse(0, 0, radius * 1.17, radius * 0.33, 0, 0, Math.PI * 2);
-      context.strokeStyle = "rgba(150, 178, 210, .13)";
+      context.strokeStyle = "rgba(179, 179, 179, .13)";
       context.lineWidth = 0.8;
       context.stroke();
       if (!reducedMotion) {
@@ -194,7 +194,7 @@ export default function LiveSignalGlobe({ className = "", scanning = false }: { 
         const y = Math.sin(angle) * radius * 0.33;
         context.beginPath();
         context.arc(x, y, 2, 0, Math.PI * 2);
-        context.fillStyle = "rgba(103, 174, 255, .95)";
+        context.fillStyle = "rgba(177, 177, 177, .95)";
         context.fill();
       }
       context.restore();
