@@ -37,7 +37,7 @@ function Shell() {
 
   return (
     <div className="relative h-full bg-ink-950 text-ink-100">
-      {screen === "landing" ? <Landing onEnter={enter} /> : <Console onExit={exit} />}
+      {screen === "landing" ? <Landing onEnter={enter} /> : <div key="workspace" className="oa-workspace-enter h-full"><Console onExit={exit} /></div>}
     </div>
   );
 }
