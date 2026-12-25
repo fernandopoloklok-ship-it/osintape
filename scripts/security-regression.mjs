@@ -1215,6 +1215,27 @@ try {
       'discord ID ArchiveHunt lookup is prioritized immediately after the profile and ahead of slower pivots');
     const chain = planModules('1493732069170479196', 'discord', DEFAULT_OPTS, ['discord profile', 'Possible identity']);
     assert.deepEqual(chain.map((m) => m.name), ['discord profile', 'Possible identity'], 'identity runs directly after the profile');
+    const discordRobloxPlan = planModules('1493732069170479196', 'discord', DEFAULT_OPTS, ['Discord → Roblox']);
+    assert.deepEqual(discordRobloxPlan.map((m) => m.name), ['connected accounts', 'Discord → Roblox'], 'Discord-to-Roblox resolves only after an explicit public connected-account lookup');
+    const engineSource = await readFile('src/lib/engine.ts', 'utf8');
+    assert.ok(engineSource.includes('No username was guessed from the Discord profile') && engineSource.includes('came from a public Discord connected-account record'), 'Discord-to-Roblox never guesses a handle and keeps the candidate provenance visible');
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url);
+      const json = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) });
+      if (u.includes('dcdn.dstn.to/profile/')) return json({ user: { id: '1493732069170479196' }, connected_accounts: [{ type: 'roblox', id: '1', name: 'Builderman', verified: true }] });
+      if (u.includes('japi.rest/discord/v1/user/')) return json({ data: [{ type: 'roblox', id: '1', name: 'Builderman', verified: true }] });
+      if (u.includes('users.roproxy.com/v1/usernames/users')) return json({ data: [{ id: 1, name: 'Builderman', displayName: 'Builderman' }] });
+      if (u.includes('users.roblox.com/v1/users/1')) return json({ id: 1, name: 'Builderman', created: '2006-02-27', isBanned: false });
+      if (u.includes('thumbnails.roblox.com')) return json({ data: [] });
+      if (u.includes('friends.roproxy.com')) return json({ count: 1 });
+      return json({});
+    };
+    const linkedAccounts = await discordRobloxPlan[0].run();
+    assert.ok(linkedAccounts.accounts?.some((account) => account.platform === 'Roblox' && account.name === 'Builderman'), 'focused Roblox chain reads the public Roblox account link');
+    const linkedRoblox = await discordRobloxPlan[1].run();
+    assert.equal(linkedRoblox.status, 'ok');
+    assert.equal(linkedRoblox.title, 'Discord → Roblox');
+    assert.ok(linkedRoblox.note.includes('public Discord connected-account record'), 'Roblox candidate result preserves the originating source');
     let discordArchiveUrl = '';
     globalThis.fetch = async (url) => {
       discordArchiveUrl = String(url);
@@ -1830,8 +1851,8 @@ try {
     const discordRunnerSrc = await readFile('src/components/console/Runner.tsx', 'utf8');
     const discordViewSrc = await readFile('src/components/console/PlatformViews.tsx', 'utf8');
     const discordResultsSrc = await readFile('src/components/console/Results.tsx', 'utf8');
-    assert.ok(discordViewSrc.includes('type="discord"') && discordRunnerSrc.includes('<DiscordDossier results={results} target={meta.q} archiveEnabled={opts.breach !== false}') && discordResultsSrc.includes('export function DiscordDossier') && discordResultsSrc.includes('Server references') && discordResultsSrc.includes('Discord messages, voice sessions, private server activity, and private files are not available'), 'Discord Lens summarizes public profile, server references, linked accounts and corpus evidence without private activity data');
-    assert.ok(discordResultsSrc.includes('"overview" | "usernames" | "avatars" | "servers" | "accounts" | "corpus"') && discordResultsSrc.includes('Corpus records') && discordResultsSrc.includes('Source-reported username history') && discordResultsSrc.includes('Source-reported avatar history') && discordResultsSrc.includes('kryptoniteEvidence?.profiles') && discordResultsSrc.includes('kryptoniteEvidence?.accounts') && discordResultsSrc.includes('No ArchiveHunt Discord-ID result was recorded in this run.'), 'Discord Lens tabs include module profile extras and linked-account evidence');
+    assert.ok(discordViewSrc.includes('type="discord"') && discordRunnerSrc.includes('<DiscordDossier results={results} target={meta.q} archiveEnabled={opts.breach !== false && opts.live}') && discordRunnerSrc.includes('const nextOpts = { ...opts, breach: true, live: true }') && discordResultsSrc.includes('export function DiscordDossier') && discordResultsSrc.includes('Server references') && discordResultsSrc.includes('Discord messages, voice sessions, private server activity, and private files are not available'), 'Discord Lens summarizes public profile, server references, linked accounts and corpus evidence without private activity data');
+    assert.ok(discordResultsSrc.includes('"overview" | "usernames" | "avatars" | "servers" | "accounts" | "corpus"') && discordResultsSrc.includes('Corpus records') && discordResultsSrc.includes('Source-reported username history') && discordResultsSrc.includes('Source-reported avatar history') && discordResultsSrc.includes('kryptoniteEvidence?.profiles') && discordResultsSrc.includes('kryptoniteEvidence?.accounts') && discordResultsSrc.includes('No ArchiveHunt Discord-ID result was recorded in this run.') && discordResultsSrc.includes('whether matching records exist is undetermined') && discordResultsSrc.includes('a timeout is not a no-match'), 'Discord Lens tabs include module profile extras and linked-account evidence without treating timeouts as no matches');
     assert.ok((await readFile('src/components/console/SearchView.tsx', 'utf8')).includes('label="ArchiveHunt corpus sources"'), 'the ArchiveHunt filter label accurately describes its cross-module effect');
     assert.ok(discordRunnerSrc.includes('17–20 digit snowflake'), 'Discord snowflake validation copy matches the supported 17–20 digit range');
     assert.ok(shellBrandSrc.includes('bg-[#a8a8a8]/[.16]') && shellBrandSrc.includes('border-[#a8a8a8]/45'), 'sidebar active row and breadcrumb use grayscale accents');

@@ -439,7 +439,10 @@ export default async function handler(req: any, res: any) {
   // limit, while reserving enough time per attempt that one slow response does
   // not consume the whole window and starve all retries.
   const SLOW = new Set(["email", "username", "name", "footprint", "social", "roblox"]);
-  const budget = SLOW.has(module) ? 280000 : 40000;
+  // Discord's graph can be slower than the other short lookups. Give this
+  // source a bounded extra window without making the client mistake a slow
+  // provider response for a missing result.
+  const budget = SLOW.has(module) ? 280000 : module === "discord" ? 85000 : 40000;
 
   // Dedupe fan-out paths so one query does not double-bill an upstream route.
   const paths = [...new Set(FANOUT[module] ? FANOUT[module].map(upstreamUrl) : [url])];
@@ -453,8 +456,8 @@ export default async function handler(req: any, res: any) {
   // chances instead of a single request consuming the entire invocation.
   // Four 60s attempts plus backoff fit inside the 280s slow-module budget.
   const deadline = Date.now() + budget;
-  const maxAttempts = SLOW.has(module) ? 4 : 2;
-  const attemptCap = SLOW.has(module) ? 60000 : 12000;
+  const maxAttempts = SLOW.has(module) || module === "discord" ? 4 : 2;
+  const attemptCap = SLOW.has(module) ? 60000 : module === "discord" ? 20000 : 12000;
 
   const oneAttempt = async (u: string, cap: number) => {
     const r = await fetch(u, {
