@@ -2730,7 +2730,7 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
       /* Prioritize the ID-keyed ArchiveHunt lookup immediately after the
          profile so slower identity and connection pivots cannot leave the
          requested Discord corpus source queued at the end of the run. */
-      const trace: { handle: string | null } = { handle: null };
+      const trace: { handle: string | null; robloxHandle: string | null } = { handle: null, robloxHandle: null };
       mods.push({ name: "snowflake", run: snowflakeMod(q) });
       live("discord profile", discordProfileMod(q, trace));
       if (opts.breach !== false) live("ArchiveHunt · Discord", kryptoniteModuleMod(q, "discord"));
@@ -2741,7 +2741,31 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
           id: uid(), title: "dorks", source: "engine", status: "warn",
           rows: [{ k: "status", v: "skipped — Discord profile handle unavailable" }],
         }));
-      live("connected accounts", connectionsMod(q));
+      live("connected accounts", async () => {
+        const result = await connectionsMod(q)();
+        const account = result.accounts?.find((entry) => /roblox/i.test(entry.platform) && entry.name.trim());
+        trace.robloxHandle = account?.name.trim() ?? null;
+        return result;
+      });
+      // The focused Discord → Roblox view follows only an explicit public
+      // Roblox link returned by the Discord connection source. It never guesses
+      // a Roblox username from the Discord handle or display name.
+      if (only?.some((name) => /discord\s*→\s*roblox/i.test(name))) {
+        live("Discord → Roblox", async () => {
+          const candidate = trace.robloxHandle;
+          if (!candidate) return {
+            id: uid(), title: "Discord → Roblox", source: "public connection sources", status: "warn",
+            rows: [{ k: "status", v: "No public Roblox account link was returned for this Discord ID." }],
+            note: "No username was guessed from the Discord profile. This checks only Roblox handles explicitly returned as linked by a public profile source.",
+          };
+          const result = await robloxLookup(candidate);
+          return {
+            ...result,
+            title: "Discord → Roblox",
+            note: [result.note, `Lookup target ${candidate} came from a public Discord connected-account record. A matching Roblox profile is a candidate link, not proof the accounts share an owner.`].filter(Boolean).join(" "),
+          };
+        });
+      }
       pivot("guild dorks", () => dorkModule(q, "discord"));
       break;
     }
@@ -2755,7 +2779,9 @@ export function planModules(q: string, type: Exclude<SelType, "auto">, opts: Eng
   // Filters match by substring so a platform view (`only: ["roblox"]`) also
   // receives its dedicated ArchiveHunt module (`ArchiveHunt · Roblox`).
   if (!only) return mods;
-  return mods.filter((m) => only.some((name) => m.name.toLowerCase().includes(name.toLowerCase())));
+  const wantsDiscordRoblox = type === "discord" && only.some((name) => /discord\s*→\s*roblox/i.test(name));
+  return mods.filter((m) => wantsDiscordRoblox && m.name === "connected accounts"
+    || only.some((name) => m.name.toLowerCase().includes(name.toLowerCase())));
 }
 
 export async function runLookup(

@@ -228,7 +228,7 @@ async function fetchOne(base: URL, module: IntelZModule, q: string): Promise<One
   const slow = module === "username" || module === "name"
     || module === "footprint" || module === "social"
     || module === "email" || module === "roblox";
-  const capSeconds = slow ? 290 : 45;
+  const capSeconds = slow ? 290 : module === "discord" ? 95 : 45;
 
   /**
    * One attempt. A browser timeout is not a final answer: the request may

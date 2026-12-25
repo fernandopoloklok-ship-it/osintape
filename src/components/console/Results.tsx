@@ -341,7 +341,7 @@ function IntelZEvidenceCard({ r }: { r: ModuleResult }) {
           </div>;
         })}
       </section>}
-      {!evidence.profiles.length && !evidence.accounts.length && !evidence.groups.some((group) => group.count > 0 || group.returned > 0) && <p className="rounded-lg border border-white/[.055] px-3 py-3 text-[10px] leading-relaxed text-ink-500">ArchiveHunt returned no profile or corpus details for this {moduleLabel} query. That is not proof the information is absent elsewhere.</p>}
+      {!evidence.profiles.length && !evidence.accounts.length && !evidence.groups.some((group) => group.count > 0 || group.returned > 0) && <p className="rounded-lg border border-white/[.055] px-3 py-3 text-[10px] leading-relaxed text-ink-500">{r.status === "err" ? `ArchiveHunt did not return a usable response for this ${moduleLabel} lookup, so whether matching records exist is undetermined. Retry later; a timeout is not a no-match.` : `ArchiveHunt returned no profile or corpus details for this ${moduleLabel} query. That is not proof the information is absent elsewhere.`}</p>}
     </div>
     <footer className="border-t border-ink-800 px-3.5 py-2 font-mono text-[9px] text-ink-600">Source: ArchiveHunt · {moduleLabel} module · candidate data only</footer>
   </Panel>;

@@ -37,6 +37,7 @@ export const NAV: NavSection[] = [
     title: "Platforms",
     items: [
       { id: "discord", label: "Discord", icon: DiscordGlyph },
+      { id: "discord-roblox", label: "Discord to Roblox", icon: DiscordGlyph },
       { id: "roblox", label: "Roblox", icon: RobloxGlyph },
       { id: "tiktok", label: "TikTok", icon: TikTokGlyph },
       { id: "github", label: "GitHub", icon: GithubGlyph },
@@ -208,6 +209,7 @@ export function Sidebar({ onNavigate, onExit }: { onNavigate?: () => void; onExi
 /* ============================= changelog ============================= */
 
 const CHANGELOG: Array<{ v: string; date: string; items: string[] }> = [
+  { v: "v2.52", date: "2026-12-11", items: ["Discord corpus requests get a longer bounded response window, with timeouts shown as source delays rather than empty evidence", "Added Discord to Roblox: resolves a Roblox profile only from a public Discord connected-account link, never a guessed handle"] },
   { v: "v2.51", date: "2026-12-11", items: ["Rebranded the product as OpenAggregate across the landing page, workspace wordmark, metadata and monochrome emblem", "Replaced colored interface accents with a black-and-gray palette throughout the workspace", "Kept existing lookup behavior and historical release notes intact"] },
   { v: "v2.50", date: "2026-12-11", items: ["Product renamed ArchiveHunt across the live product, metadata, source labels and mark; shipped history remains intact", "Discord lookup restored and consolidated into the Discord Lens dossier with profile, account timeline, linked accounts, candidate profiles, corpus results and source links", "Snowflake validation copy aligned to Discord's 17–20 digit range"] },
   { v: "v2.49", date: "2026-12-20", items: ["Usage cards follow the reference layout — checkerboard grid (narrow|wide, wide|narrow), taller cards, day-first date line", "Charts redrawn as slim airy columns with a four-tick zero-based axis and softer bar caps"] },

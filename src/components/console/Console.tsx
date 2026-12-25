@@ -5,7 +5,7 @@ import { Sidebar, Topbar } from "./Shell";
 import SearchView, { HomeView } from "./SearchView";
 import { AgentView, MachineView, MonitorView, DeepSearchView, EmailView, DomainView } from "./IntelligenceViews";
 import {
-  DiscordView, RobloxView, TikTokView, GithubView, RedditView,
+  DiscordView, DiscordRobloxView, RobloxView, TikTokView, GithubView, RedditView,
   PhoneView,
 } from "./PlatformViews";
 import { GeolocationView, PersonView, DoubleCounterView, CryptoView, NetworkView } from "./ToolViews";
@@ -32,6 +32,7 @@ function ViewRouter() {
   if (view === "face") return <FaceMatchView />;
   if (view === "domain") return <DomainView />;
   if (view === "discord") return <DiscordView />;
+  if (view === "discord-roblox") return <DiscordRobloxView />;
   if (view === "roblox") return <RobloxView />;
   if (view === "tiktok") return <TikTokView />;
   if (view === "github") return <GithubView />;

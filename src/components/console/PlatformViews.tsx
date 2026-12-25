@@ -34,6 +34,15 @@ export function DiscordView() {
   );
 }
 
+export function DiscordRobloxView() {
+  return (
+    <div>
+      <Head icon={<DiscordGlyph size={20} />} title="Discord to Roblox" sub="Follows only an explicit Roblox link returned by a public Discord profile source · no username guessing" />
+      <Runner type="discord" only={["Discord → Roblox"]} label="id" placeholder="Discord user ID" examples={["175928847299117063", "80351110224678912"]} />
+    </div>
+  );
+}
+
 export function RobloxView() {
   return (
     <div>

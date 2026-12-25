@@ -129,7 +129,7 @@ export default function Runner({ type, placeholder, examples, only, label }: {
             onRerun={() => run(meta.q)}
           />
           <ResultTabs q={meta.q} type={meta.type as SelType} results={results} running={running}>
-            {meta.type === "discord" && <DiscordDossier results={results} target={meta.q} archiveEnabled={opts.breach !== false && opts.live} running={running} onEnableArchiveHunt={() => { const nextOpts = { ...opts, breach: true, live: true }; setOpts(nextOpts); void run(meta.q, nextOpts); }} />}
+            {meta.type === "discord" && !only?.some((name) => /discord\s*→\s*roblox/i.test(name)) && <DiscordDossier results={results} target={meta.q} archiveEnabled={opts.breach !== false && opts.live} running={running} onEnableArchiveHunt={() => { const nextOpts = { ...opts, breach: true, live: true }; setOpts(nextOpts); void run(meta.q, nextOpts); }} />}
             <LookupTraceGraph target={meta.q} names={planNames} results={results} running={running} />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
               {organizeResults(results).map((r, i) => <ModuleCard key={r.id} r={r} index={i} />)}
